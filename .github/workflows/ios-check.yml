@@ -24,8 +24,15 @@ jobs:
       - run: bun install --frozen-lockfile --minimum-release-age 0
       - run: bun run build --mode native
         env:
-          # Simulator compilation does not request map tiles.
-          MAPBOX_APP_TOKEN: pk.test.test
+          MAPBOX_APP_TOKEN: ${{ vars.MAPBOX_APP_TOKEN || 'pk.test.test' }}
       - run: bun run ios:sync
       - name: Compile iOS app and native bridge
-        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' build CODE_SIGNING_ALLOWED=NO
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/DerivedData" build CODE_SIGNING_ALLOWED=NO
+      - name: Package simulator app
+        run: ditto -c -k --keepParent "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/App.app" "$RUNNER_TEMP/asius-simulator.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: asius-ios-simulator
+          path: ${{ runner.temp }}/asius-simulator.zip
+          if-no-files-found: error
+          retention-days: 7
