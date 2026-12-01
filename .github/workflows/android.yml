@@ -132,7 +132,7 @@ jobs:
               echo "Start a new workflow run after 99 attempts" >&2
               exit 1
             fi
-            version_code=$((2031000000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))
+            version_code=$((2031010000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))
           fi
           case "$version_code" in
             *[!0-9]*|'') echo "version_code must be a positive integer" >&2; exit 1 ;;
@@ -220,8 +220,16 @@ jobs:
           cp "$bundle" "dist/android/asius-${VERSION_NAME}-${VERSION_CODE}.aab"
           cp "$apk" "dist/android/asius-${VERSION_NAME}-${VERSION_CODE}.apk"
 
+      - name: Save signed build
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish_to_play && inputs.play_track != 'internal-sharing'
+        uses: actions/upload-artifact@v4
+        with:
+          name: asius-android-signed
+          path: dist/android/*
+          if-no-files-found: error
+
       - name: Create GitHub prerelease
-        if: inputs.play_track != 'internal-sharing'
+        if: (github.event_name == 'push' || inputs.publish_to_play) && inputs.play_track != 'internal-sharing'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_CODE: ${{ steps.release.outputs.version_code }}

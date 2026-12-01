@@ -70,7 +70,7 @@ jobs:
         run: |
           build_number="$REQUESTED_BUILD_NUMBER"
           if test -z "$build_number"; then
-            build_number=$((200000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
+            build_number=$((201000 + GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT))
           fi
           case "$build_number" in
             *[!0-9]*|'') echo "build_number must be a positive integer" >&2; exit 1 ;;
@@ -249,7 +249,16 @@ jobs:
           ditto -c -k --keepParent "$RUNNER_TEMP/Asius.xcarchive/dSYMs" "$PWD/dist/ios/asius-$VERSION_NAME-$BUILD_NUMBER-dSYMs.zip"
           echo "ipa_path=$release_ipa" >> "$GITHUB_OUTPUT"
 
+      - name: Save signed build
+        if: inputs.distribution == 'build-only'
+        uses: actions/upload-artifact@v4
+        with:
+          name: asius-ios-signed
+          path: dist/ios/*
+          if-no-files-found: error
+
       - name: Create GitHub prerelease
+        if: inputs.distribution != 'build-only'
         env:
           BUILD_NUMBER: ${{ steps.release.outputs.build_number }}
           GH_TOKEN: ${{ github.token }}
