@@ -1,0 +1,553 @@
+.device-route-preview:has(.route-cabana),
+.public-route-page:has(.route-cabana) {
+  overflow: hidden;
+  padding-bottom: var(--page-gutter);
+}
+.public-route-page:has(.route-cabana) {
+  height: 100dvh;
+  min-height: 0;
+}
+.route-viewer-content:has(.route-cabana) {
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  container-type: size;
+}
+.route-recording.route-cabana {
+  display: grid;
+  grid-template-columns: minmax(460px, 1fr) minmax(0, 1.1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+  align-items: stretch;
+}
+.route-cabana .route-player:not([data-fullscreen="true"]) .route-video-frame {
+  max-height: 40cqh;
+}
+.route-viewer-heading .route-dbc-name {
+  font-size: 12px;
+  margin-top: 4px;
+}
+/* Panel chrome follows the app. Payload and signal colors retain Cabana's palette. */
+.route-can-panels {
+  display: contents;
+  --can-text: var(--sheet-text);
+  --can-muted: var(--sheet-muted);
+  --can-surface: var(--sheet-raised);
+  --can-line: var(--sheet-border);
+  --can-selected: #60a5fa1a;
+  --can-hover: #60a5fa0a;
+  --can-accent: #60a5fa;
+}
+.route-cabana > .route-playback-column {
+  grid-column: 2;
+  grid-row: 1;
+}
+.route-can-details {
+  grid-column: 2;
+  grid-row: 2;
+}
+.route-can-list,
+.route-can-details {
+  min-width: 0;
+  min-height: 0;
+  color: var(--can-text);
+  background: var(--can-surface);
+  border: 1px solid var(--can-line);
+  border-radius: 12px;
+  overflow: hidden;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+}
+.route-can-details > header {
+  flex-shrink: 0;
+}
+.route-can-detail-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.route-can-list {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  height: 100%;
+}
+.route-can-message-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  flex: 1;
+  scrollbar-width: thin;
+}
+.route-can-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px;
+  color: var(--can-muted);
+  font-size: 12px;
+}
+.route-can-notice {
+  padding: 10px 16px;
+  font-size: 11px;
+  color: var(--can-muted);
+}
+.route-can-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+}
+.route-can-name-col {
+  width: auto;
+}
+.route-can-bus-col {
+  width: 40px;
+}
+.route-can-id-col {
+  width: 68px;
+}
+.route-can-freq-col {
+  width: 44px;
+}
+.route-can-bytes-col {
+  width: 172px;
+}
+.route-can-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--can-surface);
+}
+.route-can-table th {
+  font-weight: 600;
+  color: var(--can-muted);
+  padding: 0;
+}
+.route-can-table th button,
+.route-can-column-label {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 4px;
+  text-align: left;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.route-can-table th button span {
+  font-size: 10px;
+}
+.route-can-table td,
+.route-can-table th {
+  border-bottom: 1px solid var(--can-line);
+}
+.route-can-table th:first-child button,
+.route-can-table tbody td:first-child {
+  padding-left: 12px;
+}
+.route-can-table thead td {
+  padding: 10px 3px;
+}
+.route-can-table thead td:first-child {
+  padding-left: 10px;
+}
+.route-can-table thead td:last-child {
+  padding-right: 10px;
+}
+.route-can-table input,
+.route-can-signal-toolbar input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--can-line);
+  border-radius: 8px;
+  background: var(--sheet-bg);
+  color: var(--can-text);
+  padding: 7px 5px;
+  font-size: 12px;
+  outline: none;
+}
+.route-can-table input:focus,
+.route-can-signal-toolbar input:focus {
+  border-color: var(--can-accent);
+}
+.route-can-message:focus-visible {
+  outline: 1px solid var(--can-accent);
+  outline-offset: -1px;
+}
+.route-can-table input::placeholder,
+.route-can-signal-toolbar input::placeholder {
+  color: var(--can-muted);
+}
+.route-can-message {
+  cursor: pointer;
+}
+.route-can-message td {
+  height: 32px;
+  padding: 4px 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.route-can-message td:nth-child(2),
+.route-can-message td:nth-child(4) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.route-can-message .route-can-bytes-cell {
+  padding: 2px 4px;
+  white-space: normal;
+}
+.route-can-live-bytes {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  font:
+    11px / 20px ui-monospace,
+    monospace;
+}
+.route-can-live-bytes > span {
+  text-align: center;
+  background: var(--byte-fill);
+}
+.theme-light .route-can-live-bytes > span {
+  background: var(--byte-fill-light);
+}
+.route-can-live-bytes > .active {
+  color: var(--can-text);
+}
+.route-can-message:hover {
+  background: var(--can-hover);
+}
+.route-can-message[aria-selected="true"] {
+  background: var(--can-selected);
+}
+.route-can-message[aria-selected="true"] td:first-child {
+  box-shadow: inset 3px 0 var(--can-accent);
+  color: var(--can-accent);
+}
+.route-can-no-results {
+  padding: 24px 8px;
+  color: var(--can-muted);
+  text-align: center;
+}
+.route-can-details > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--can-line);
+}
+.route-can-details > header > div {
+  min-width: 0;
+  flex: 1;
+}
+.route-can-details h3 {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.route-can-details header span {
+  font-size: 11px;
+  color: var(--can-muted);
+}
+.route-can-details .route-can-back {
+  display: none;
+}
+.route-can-view {
+  flex-shrink: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--can-line);
+  border-radius: 8px;
+  background: var(--sheet-bg);
+  color: var(--can-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.route-can-bits {
+  margin: 16px 20px;
+  overflow: auto;
+  border-top: 1px solid var(--can-line);
+  border-left: 1px solid var(--can-line);
+}
+.route-can-bit-row {
+  display: grid;
+  grid-template-columns: minmax(24px, 0.8fr) repeat(8, minmax(22px, 1fr)) minmax(30px, 1fr);
+  min-width: 240px;
+  text-align: center;
+}
+.route-can-bit-row > span,
+.route-can-bit-row > strong {
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-right: 1px solid var(--can-line);
+  border-bottom: 1px solid var(--can-line);
+  font-size: 12px;
+}
+.route-can-byte-index {
+  color: var(--can-muted);
+}
+.route-can-byte-hex {
+  font-family: ui-monospace, monospace;
+  background: var(--byte-fill);
+}
+.route-can-bit {
+  position: relative;
+  --bit-edge: var(--signal-edge);
+}
+.route-can-bit {
+  background: var(--signal-fill);
+}
+.theme-light .route-can-bit {
+  --bit-edge: var(--signal-edge-light);
+}
+.theme-light .route-can-bit {
+  background: var(--signal-fill-light);
+}
+.route-can-bit.defined::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 0 solid var(--bit-edge);
+}
+.route-can-bit.defined[data-left="true"]::after {
+  border-left-width: 1px;
+}
+.route-can-bit.defined[data-right="true"]::after {
+  border-right-width: 1px;
+}
+.route-can-bit.defined[data-top="true"]::after {
+  border-top-width: 1px;
+}
+.route-can-bit.defined[data-bottom="true"]::after {
+  border-bottom-width: 1px;
+}
+.route-can-bit.defined.highlighted {
+  background: var(--signal-highlight);
+  color: #ffffff;
+}
+.route-can-bit.overlap {
+  background-image: repeating-linear-gradient(45deg, transparent 0 4px, #80808038 4px 5px);
+}
+.route-can-bit small {
+  position: absolute;
+  bottom: 1px;
+  right: 2px;
+  font-size: 7px;
+  opacity: 0.8;
+}
+.route-can-signal-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--can-line);
+}
+.route-can-signal-toolbar span {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.route-can-signal-toolbar input {
+  max-width: 220px;
+}
+.route-can-signal-scroll {
+  padding-bottom: 12px;
+}
+.route-can-signal summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 20px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12px;
+}
+.route-can-signal summary::-webkit-details-marker {
+  display: none;
+}
+.route-can-signal summary > svg {
+  flex-shrink: 0;
+  color: var(--can-muted);
+}
+.route-can-signal[open] summary > svg {
+  transform: rotate(90deg);
+}
+.route-can-swatch {
+  width: 14px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--signal-color);
+  flex-shrink: 0;
+}
+.route-can-signal.highlighted {
+  background: var(--can-hover);
+}
+.route-can-signal-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.route-can-signal-value {
+  margin-left: auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.route-can-signal-value small {
+  color: var(--can-muted);
+  margin-left: 4px;
+}
+.route-can-signal dl {
+  margin: 2px 20px 12px 52px;
+  font-size: 11px;
+}
+.route-can-signal dl > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+  gap: 12px;
+}
+.route-can-signal dt {
+  color: var(--can-muted);
+}
+.route-can-history button {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 20px;
+  min-height: 30px;
+  border-bottom: 1px solid var(--can-line);
+  width: 100%;
+  text-align: left;
+  font-size: 11px;
+}
+.route-can-history button:hover {
+  background: var(--can-hover);
+}
+.route-can-history time {
+  flex-shrink: 0;
+  color: var(--can-accent);
+}
+.route-can-history code {
+  overflow-wrap: anywhere;
+}
+.route-can-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--can-muted);
+  font-size: 12px;
+}
+.route-can-empty button {
+  color: var(--can-accent);
+  min-height: 36px;
+}
+.route-can-pick {
+  flex: 1;
+  min-height: 0;
+}
+.route-can-pick h3 {
+  color: var(--can-text);
+}
+@container route-viewer (max-width: 800px) {
+  .route-recording.route-cabana {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .route-cabana > .route-playback-column {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .route-can-list,
+  .route-can-details {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .route-can-list {
+    height: 100%;
+  }
+  .route-can-details {
+    display: none;
+  }
+  .route-can-panels.has-selection .route-can-list {
+    display: none;
+  }
+  .route-can-panels.has-selection .route-can-details {
+    display: flex;
+  }
+  .route-can-details .route-can-back {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: -6px;
+  }
+  .route-can-message td {
+    height: 36px;
+  }
+  .route-can-signal summary {
+    min-height: 36px;
+  }
+  .route-can-table input,
+  .route-can-signal-toolbar input {
+    font-size: 16px;
+  }
+}
+
+@container route-viewer (max-width: 440px) {
+  .route-can-bytes-col {
+    width: 92px;
+  }
+  .route-can-live-bytes {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container route-viewer (max-height: 400px) {
+  .route-cabana .route-player:not([data-fullscreen="true"]) .route-video-frame {
+    max-height: max(104px, 30cqh);
+  }
+  .route-can-details > header {
+    padding: 8px 16px;
+  }
+}
+
+@container route-viewer (min-width: 600px) and (max-width: 800px) and (max-height: 400px) {
+  .route-recording.route-cabana {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .route-cabana > .route-playback-column {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+  }
+  .route-can-list,
+  .route-can-details {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .route-cabana .route-player:not([data-fullscreen="true"]) .route-video-frame {
+    max-height: 70cqh;
+  }
+  .route-can-bytes-col {
+    width: 92px;
+  }
+  .route-can-live-bytes {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.theme-light .route-can-byte-hex {
+  background: var(--byte-fill-light);
+}

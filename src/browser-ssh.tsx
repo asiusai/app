@@ -1,0 +1,174 @@
+import { FitAddon } from '@xterm/addon-fit'
+import { Terminal } from '@xterm/xterm'
+import '@xterm/xterm/css/xterm.css'
+import { fromBase64, toBase64 } from './base64'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { AppClient } from './app-client.ts'
+import { Button } from './ui.tsx'
+
+type BrowserSshProps = {
+  client: AppClient
+  disabled?: boolean
+  devicePublicKey?: string
+  colorScheme?: 'light' | 'dark'
+  ignitionOff: boolean
+  terminalEnabled?: boolean
+}
+
+type TerminalEvent = {
+  action?: 'opened' | 'data' | 'closed' | 'error'
+  sessionId?: string
+  data?: string
+  error?: string
+}
+
+export const BrowserSsh = ({ client, disabled, devicePublicKey, ignitionOff, terminalEnabled, colorScheme = 'dark' }: BrowserSshProps) => {
+  const terminalRef = useRef<HTMLDivElement>(null)
+  const fitRef = useRef<FitAddon | undefined>(undefined)
+  const termRef = useRef<Terminal | undefined>(undefined)
+  const cleanupRef = useRef<(() => void) | undefined>(undefined)
+  const [status, setStatus] = useState('disconnected')
+  const [connected, setConnected] = useState(false)
+
+  useEffect(() => {
+    const terminal = new Terminal({
+      convertEol: true,
+      cursorBlink: true,
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      fontSize: 13,
+      theme: colorScheme === 'light' ? { background: '#f4f4f5', foreground: '#18181b', cursor: '#2563eb', selectionBackground: '#93c5fd66' } : { background: '#09090b', foreground: '#f4f4f5', cursor: '#22c55e' },
+    })
+    const fit = new FitAddon()
+    terminal.loadAddon(fit)
+    termRef.current = terminal
+    fitRef.current = fit
+    if (terminalRef.current) {
+      terminal.open(terminalRef.current)
+      fit.fit()
+    }
+
+    const resize = () => fit.fit()
+    window.addEventListener('resize', resize)
+    return () => {
+      window.removeEventListener('resize', resize)
+      cleanupRef.current?.()
+      terminal.dispose()
+    }
+  }, [colorScheme])
+
+  const disconnect = useCallback(() => {
+    cleanupRef.current?.()
+    cleanupRef.current = undefined
+    setConnected(false)
+    setStatus('disconnected')
+  }, [])
+
+  const connect = useCallback(async () => {
+    const term = termRef.current
+    if (!term) return
+    if (disabled || (!ignitionOff && !terminalEnabled)) {
+      setStatus(disabled ? 'select an online device first' : 'Open the terminal with ignition off to enable it until the manager restarts.')
+      return
+    }
+    const terminal = term
+    disconnect()
+    terminal.reset()
+    terminal.writeln('Opening encrypted device terminal...')
+    setStatus('opening')
+
+    try {
+      if (!devicePublicKey) throw new Error('select a device first')
+      const sessionId = crypto.randomUUID().replaceAll('-', '')
+      let inputDispose: { dispose: () => void } | undefined
+      let resizeDispose: { dispose: () => void } | undefined
+      let cleanupSession: ((notify?: boolean) => void) | undefined
+      let cleaned = false
+      let writeChain = Promise.resolve()
+      let resolveOpened: (() => void) | undefined
+      let rejectOpened: ((error: Error) => void) | undefined
+      const opened = new Promise<void>((resolve, reject) => {
+        resolveOpened = resolve
+        rejectOpened = reject
+      })
+      const unsubscribe = client.subscribeEvents((name, payload, from) => {
+        if (name !== 'terminal' || from !== devicePublicKey || !payload || typeof payload !== 'object') return
+        const message = payload as TerminalEvent
+        if (message.sessionId !== sessionId) return
+        if (message.action === 'opened') resolveOpened?.()
+        else if (message.action === 'data' && message.data) terminal.write(fromBase64(message.data))
+        else if (message.action === 'error') {
+          const error = new Error(message.error || 'terminal error')
+          rejectOpened?.(error)
+          terminal.writeln(`\r\n${error.message}`)
+          setStatus(error.message)
+          setConnected(false)
+          cleanupSession?.(false)
+        } else if (message.action === 'closed') {
+          terminal.writeln('\r\nTerminal closed.')
+          setStatus('closed')
+          setConnected(false)
+          cleanupSession?.(false)
+        }
+      })
+      const cleanup = (notify = true) => {
+        if (cleaned) return
+        cleaned = true
+        inputDispose?.dispose()
+        resizeDispose?.dispose()
+        unsubscribe()
+        if (notify) void client.sendEvent(devicePublicKey, 'terminal', { action: 'close', sessionId })
+      }
+      cleanupSession = cleanup
+      cleanupRef.current = cleanup
+
+      const sent = await client.sendEvent(devicePublicKey, 'terminal', { action: 'open', sessionId, cols: terminal.cols || 80, rows: terminal.rows || 24 })
+      if (!sent) throw new Error('Device transport is not connected')
+      const timer = setTimeout(() => rejectOpened?.(new Error('terminal open timed out')), 10000)
+      await opened.finally(() => clearTimeout(timer))
+
+      inputDispose = terminal.onData((data) => {
+        writeChain = writeChain.then(async () => {
+          const sent = await client.sendEvent(devicePublicKey, 'terminal', { action: 'input', sessionId, data: toBase64(data) })
+          if (!sent) throw new Error('terminal transport disconnected')
+        })
+        writeChain.catch((error) => {
+          terminal.writeln(`\r\n${error instanceof Error ? error.message : String(error)}`)
+          cleanup(false)
+          setConnected(false)
+          setStatus('disconnected')
+        })
+      })
+      resizeDispose = terminal.onResize(({ cols, rows }) => {
+        void client.sendEvent(devicePublicKey, 'terminal', { action: 'resize', sessionId, cols, rows })
+      })
+      setConnected(true)
+      setStatus('connected')
+    } catch (error) {
+      cleanupRef.current?.()
+      cleanupRef.current = undefined
+      setConnected(false)
+      const message = error instanceof Error ? error.message : String(error)
+      setStatus(message)
+      term.writeln(`\r\n${message}`)
+    }
+  }, [client, devicePublicKey, disabled, disconnect, ignitionOff, terminalEnabled])
+
+  return (
+    <section className={`relative -mx-4 -my-4 overflow-hidden ${colorScheme === 'light' ? 'bg-[#f4f4f5]' : 'bg-[#09090b]'}`}>
+      <div ref={terminalRef} className="h-[calc(100svh-8rem)] min-h-[28rem] p-3" />
+      {!connected ? (
+        <div className={`absolute inset-0 grid place-items-center ${colorScheme === 'light' ? 'bg-[#f4f4f5]' : 'bg-[#09090b]'}`}>
+          <Button
+            variant="primary"
+            className="min-h-12 min-w-40 rounded-full bg-blue-600 px-8 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-50"
+            onClick={() => void connect()}
+            disabled={disabled || (!ignitionOff && !terminalEnabled) || status === 'opening'}
+          >
+            {status === 'opening' ? 'Connecting…' : !ignitionOff && !terminalEnabled ? 'Enable with ignition off' : 'Connect'}
+          </Button>
+          <p className="max-w-sm px-4 text-center text-sm text-zinc-500">{status !== 'disconnected' ? status : 'Opening with ignition off enables the terminal until the device manager restarts.'}</p>
+        </div>
+      ) : null}
+    </section>
+  )
+}

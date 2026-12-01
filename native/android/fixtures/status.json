@@ -1,0 +1,64 @@
+{
+  "owner": "9etsDxqTTCzRpR849Pzg5UT23CoA5jbgTsKJkBDxQKtD",
+  "installation": {
+    "type": "status-key",
+    "epoch": "G-DeLFc4ULQEFt5iNB_Gzw",
+    "key": "urrZ0KxNYYY-psvL3-D6w6fenPHwFxzU6Pnl66YT5dE",
+    "mac": "G8q9-DjGMh_ytL606EgDpEo_pcAMqZbI9lAiIBI5Pr4",
+    "after": 0,
+    "expires": 86400
+  },
+  "first": {
+    "v": 1,
+    "type": "status",
+    "from": "9etsDxqTTCzRpR849Pzg5UT23CoA5jbgTsKJkBDxQKtD",
+    "epoch": "G-DeLFc4ULQEFt5iNB_Gzw",
+    "n": 1,
+    "ciphertext": "DnIcQCoVGZiqfU9iTdFz6lkCqvoTjJp3ij-Gz7lZ5jUj6rG891aITNouw4DOcF7msr_knJ5bC_3L07K19gy5QL2DBlL3n0eBRvKpaKNciwT13sdcNCSdHPqakzmRnz7YRo5QseLXhDWN-RwF7St8n0S3C4VqfKlhK1ldHbX-2Ldk1nKtv_aBc08ux1wW_pQ8B7IosNOT5jTYO_gMAUY2ajEsnycnzcWGNuf8ylg7ZssEKAIw8ZudY4k75TgDXYOf9-h0",
+    "tag": "K3JM_4l758IaoksQBBRC48MNZ9I8cYN4PDajGa-YWec"
+  },
+  "second": {
+    "v": 1,
+    "type": "status",
+    "from": "9etsDxqTTCzRpR849Pzg5UT23CoA5jbgTsKJkBDxQKtD",
+    "epoch": "G-DeLFc4ULQEFt5iNB_Gzw",
+    "n": 2,
+    "ciphertext": "GYURXzBCQCitpL4YaBYSwrPGvEjzI8Y3PQExAyOZikiCyOxMowwnM12s_t4rkn4smICVO5IRwfKeISFsR41dqZ3CFgRkMbdiD3yfqpCZThCOMO4WP-RkuR2HN55PlOicS8XhWXF1yA7PZukvE47FN1Ud5asu4WgLPjJSwOA0-Nui4ziTCcD-PTSW1LfxSPsEQ-KXqTFYY3sC4lMNzSJmZR0MHck",
+    "tag": "P80wJ1ySrsGLWEp5OSc5Oc1hNIa_fG5SmWdd1UTzP48"
+  },
+  "late": {
+    "type": "status-key",
+    "epoch": "G-DeLFc4ULQEFt5iNB_Gzw",
+    "key": "urrZ0KxNYYY-psvL3-D6w6fenPHwFxzU6Pnl66YT5dE",
+    "mac": "w8lNishx07A734Uj_IANtBPpMohrhJwCf7213I8mA6w",
+    "after": 2,
+    "expires": 86400,
+    "baseline": {
+      "stream": "565df3184257467d9fc3b599de066ff4",
+      "sequence": 2,
+      "base": null,
+      "full": true,
+      "changes": {
+        "speed": 2,
+        "deviceName": "Test õäöü"
+      }
+    }
+  },
+  "replacement": {
+    "type": "status-key",
+    "epoch": "Ztq6uZy7m8BjscBcYu4flg",
+    "key": "wnZV20E-c7AtfnFP6b94APbaHGg23wFEkHKc2qDLcEI",
+    "mac": "k5bcGbxd1ScLg_uX2UIbSbrmLxZcac7jArdlsPgeCDs",
+    "after": 0,
+    "expires": 86400
+  },
+  "third": {
+    "v": 1,
+    "type": "status",
+    "from": "9etsDxqTTCzRpR849Pzg5UT23CoA5jbgTsKJkBDxQKtD",
+    "epoch": "Ztq6uZy7m8BjscBcYu4flg",
+    "n": 1,
+    "ciphertext": "lqKJmXQhLdFVCcoLpbJk8N8S9tsy9WnOq4bZrF1NC5clyVmiMUj_z1cIesC8Ee1gTX_WBYPGpLrkZhyMwu70ciZHj-SpHYgPouQcoEpatWKz_R8QjRSdgruPwFLLuoQD5QNyjjCR7k8D25BbQrIjE5WmcDTFdAmotwO4JGQjV9C-JyZB9xfb_mHZ1u_pybnSu_fMru7F9Vl8SrVsu6cPMaMEcbV5gQ",
+    "tag": "0Z6ExZpoo9FOXQ91dFqmZYFq02q0RCeRB9hkD3WKMQY"
+  }
+}

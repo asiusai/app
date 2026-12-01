@@ -1,0 +1,31 @@
+name: iOS validation
+
+on:
+  push:
+    branches: [master]
+    paths: ['native/ios/**', 'scripts/configure-ios.ts', '.github/workflows/ios-check.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: swift test --package-path native/ios --disable-automatic-resolution
+      - run: bun install --frozen-lockfile --minimum-release-age 0
+      - run: bun run build --mode native
+        env:
+          # Simulator compilation does not request map tiles.
+          MAPBOX_APP_TOKEN: pk.test.test
+      - run: bun run ios:sync
+      - name: Compile iOS app and native bridge
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' build CODE_SIGNING_ALLOWED=NO

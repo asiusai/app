@@ -1,0 +1,212 @@
+@import "tailwindcss";
+
+html {
+  background: #09090b;
+  overflow-x: hidden;
+  width: 100vw;
+}
+
+body {
+  margin: 0;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  min-height: 100vh;
+  padding-bottom: env(safe-area-inset-bottom);
+  color: #f4f4f5;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus {
+  outline: none;
+}
+
+:where(button, a):focus-visible {
+  filter: brightness(1.2);
+}
+
+.app-select-menu {
+  background-color: #18181b;
+}
+
+.app-select-option {
+  color: #a1a1aa;
+}
+
+.app-select-option.is-selected {
+  background-color: rgb(255 255 255 / 0.07);
+  color: #fff;
+}
+
+main .bg-white,
+main .bg-white\/95 {
+  background-color: #18181b;
+}
+
+main .bg-zinc-50 {
+  background-color: #202023;
+}
+
+main .border-zinc-200,
+main .border-zinc-300 {
+  border-color: rgb(255 255 255 / 0.1);
+}
+
+main input,
+main textarea {
+  background: #18181b;
+  color: #f4f4f5;
+}
+
+.app-input-group {
+  background: rgb(0 0 0 / 0.2);
+}
+
+.app-input-group:has(input:disabled) {
+  opacity: 0.5;
+}
+
+.app-content {
+  padding: var(--page-top) var(--page-gutter) var(--page-bottom);
+  gap: var(--page-gap);
+}
+.app-content > * {
+  flex-shrink: 0;
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin-inline: auto;
+}
+
+main.theme-light,
+main.theme-light > div,
+main.theme-light > div > header {
+  background-color: #f4f4f5;
+  color: #18181b;
+}
+
+.theme-light [class*="bg-zinc-900"] {
+  background-color: rgb(255 255 255 / 0.94);
+}
+
+.theme-light .app-select-menu {
+  background-color: #fff;
+  border-color: rgb(24 24 27 / 0.12);
+  box-shadow: 0 18px 45px rgb(24 24 27 / 0.16);
+}
+
+.theme-light .app-select-option {
+  color: #52525b;
+}
+
+.theme-light .app-select-option.is-selected {
+  background-color: rgb(59 130 246 / 0.1);
+  color: #18181b;
+}
+
+.theme-light [class*="bg-zinc-800"] {
+  background-color: #e4e4e7;
+}
+
+.theme-light [class*="bg-zinc-700"] {
+  background-color: #d4d4d8;
+}
+
+.theme-light [class*="border-white"] {
+  border-color: rgb(0 0 0 / 0.1);
+}
+
+.theme-light .text-zinc-100,
+.theme-light .text-zinc-200,
+.theme-light .text-zinc-300 {
+  color: #27272a;
+}
+
+.theme-light .text-zinc-400 {
+  color: #52525b;
+}
+
+.theme-light .text-zinc-500 {
+  color: #71717a;
+}
+
+.theme-light .text-zinc-600,
+.theme-light .text-zinc-700 {
+  color: #a1a1aa;
+}
+
+.theme-light input,
+.theme-light textarea {
+  background-color: #fff;
+  color: #18181b;
+}
+
+.theme-light .app-input-group {
+  background-color: #fff;
+}
+
+.theme-light .app-switch-track {
+  box-shadow: inset 0 0 0 1px rgb(24 24 27 / 0.06);
+}
+
+.theme-light .app-switch-thumb {
+  background-color: #fff;
+  box-shadow: 0 1px 3px rgb(24 24 27 / 0.25);
+}
+
+.theme-light img[src="/asius-logo.svg"] {
+  filter: none;
+}
+/* Keep app surfaces clean while preserving touch, wheel, and keyboard scrolling. */
+.app-content {
+  scrollbar-width: none;
+}
+
+.app-content::-webkit-scrollbar {
+  display: none;
+}
+
+.landing {
+  padding: max(var(--page-top), env(safe-area-inset-top)) var(--page-gutter) max(var(--page-bottom), env(safe-area-inset-bottom));
+}
+
+.landing-content {
+  gap: clamp(1rem, 4dvh, 2.5rem);
+}
+
+.landing-logo {
+  width: clamp(3rem, 10dvh, 5rem);
+  height: clamp(3rem, 10dvh, 5rem);
+}
+
+.landing:has(.landing-back) {
+  padding-top: max(3.5rem, calc(var(--safe-area-inset-top, env(safe-area-inset-top)) + 3.5rem));
+}
+
+@media (max-height: 560px) and (min-width: 600px) {
+  .landing-content {
+    max-width: var(--page-max-width);
+    flex-direction: row;
+    align-items: center;
+    gap: 2rem;
+  }
+
+  .landing-intro,
+  .landing-options {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* Icon actions use the icon itself for focus, without a square button frame. */
+button[aria-label]:has(> svg):not(:has(> span, > small, > div)),
+button[aria-label]:has(> svg):not(:has(> span, > small, > div)):is(:focus, :focus-visible, :hover, [aria-pressed="true"], [aria-expanded="true"]) {
+  outline: none;
+  box-shadow: none;
+  border-color: transparent;
+  background: transparent;
+}
+button[aria-label]:has(> svg):not(:has(> span, > small, > div)):focus-visible > svg {
+  filter: drop-shadow(0 0 3px #60a5fa);
+  stroke: #60a5fa;
+}

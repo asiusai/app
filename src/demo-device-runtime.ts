@@ -1,0 +1,632 @@
+import { DemoNavigation, type DemoMapRequest } from './demo-navigation.ts'
+import { demoParameters } from './demo-parameters.ts'
+import { DEMO_DEVICE_PUBLIC_KEY, DEMO_INVITATION_PREFIX } from './demo-device.ts'
+import { OPENPILOT_METHODS, type OpenpilotMethod } from './openpilot-methods.ts'
+import { encodeParameterChunk, decodeParameterChunk } from './parameter-values.ts'
+
+const restricted = new Set(['SshEnabled', 'AdbEnabled', 'PhysicalPasswordLogin', 'JoystickDebugMode', 'LongitudinalManeuverMode', 'LateralManeuverMode', 'UpdaterTargetBranch', 'DoUninstall', 'DoFactoryReset'])
+const protectedParams = new Set(['DongleId', 'HardwareSerial', 'DeviceName', 'IsOnroad', 'IsOffroad', 'CarDetected', 'HasAcceptedTerms', 'CompletedTrainingVersion', 'GithubUsername', 'GithubSshKeys', 'AppTerminalEnabled', 'NavDestination'])
+const defaults = () => ({
+  DemoIgnition: true,
+  OpenpilotEnabledToggle: true,
+  IsLdwEnabled: true,
+  AlwaysOnDM: false,
+  InitialCruiseSpeedKph: 40,
+  VoiceAlertsEnabled: false,
+  DisengageOnAccelerator: true,
+  RecordFront: false,
+  RecordAudio: false,
+  IsMetric: true,
+  SshEnabled: false,
+  AdbEnabled: false,
+  PhysicalPasswordLogin: true,
+  AppTerminalEnabled: false,
+  JoystickDebugMode: false,
+  LongitudinalManeuverMode: false,
+  LateralManeuverMode: false,
+  ShowDebugInfo: false,
+  GsmRoaming: false,
+  GsmMetered: true,
+  GsmApn: '',
+  SoundVolume: 80,
+  LongitudinalPersonality: 1,
+  StorageUploadEnabled: true,
+  ShareDrivingData: false,
+  HasAcceptedTerms: 'demo',
+  CompletedTrainingVersion: 'demo',
+  GithubUsername: '',
+  GithubSshKeys: '',
+  ApiHost: 'https://api.asius.ai',
+  StorageHost: 'https://storage.asius.ai',
+  ApiEnabled: true,
+  CalibrationParams: 'demo-calibration',
+  LiveTorqueParameters: null,
+  LiveParametersV2: null,
+  LiveDelay: null,
+  DoReboot: false,
+  DoShutdown: false,
+  DoUninstall: false,
+  DoFactoryReset: false,
+  OnroadCycleRequested: false,
+})
+type Peer = { publicKey: string; label: string; createdAt: number }
+type StreamParams = { sdp: string; cameras: ('road' | 'wideRoad' | 'driver')[]; bridge_services_out: string[]; enabled?: boolean; inCar?: boolean }
+type Options = {
+  publicKey: string
+  label: string
+  emit: (name: string, payload: unknown) => void
+  changed: () => void
+  stream: (params: StreamParams) => Promise<unknown>
+  sound?: (volume: number) => Promise<void>
+  fetchMap?: DemoMapRequest
+  clock?: () => number
+}
+
+/** A local virtual device. All mutations belong to this instance, never a real peer or hosted service. */
+export class DemoDevice {
+  readonly navigation: DemoNavigation
+  readonly params: Record<string, unknown> = defaults()
+  readonly peers = new Map<string, Peer>()
+  name = 'Asius v0 demo'
+  private clock: () => number
+  private startedAt: number
+  private bootAt: number
+  private uptimeOffset = 193260
+  private offlineUntil = 0
+  private poweredOff = false
+  private calibrationProgress = 30000
+  private calibrationTick: number
+  private branch = 'master'
+  private version = '1.0.0-demo'
+  private update: { phase: 'checking' | 'downloading'; since: number } | undefined
+  private software: Record<string, unknown> = { UpdaterState: 'idle', UpdaterProgress: 0, UpdateAvailable: false, UpdaterFetchAvailable: false, UpdateFailedCount: 0, UpdaterAvailableBranches: ['master', 'staging'], LastUpdateException: '' }
+  private wifi = 'Asius Demo Wi-Fi'
+  private savedNetworks = new Set(['Asius Demo Wi-Fi'])
+  private networks = ['Asius Demo Wi-Fi', 'Garage']
+  private metered = false
+  private tailscale = false
+  private networkOperation: Record<string, unknown> | undefined
+  private lighting?: { lease: string; led: unknown; irMa: number | null; expires: number }
+  private timeChallenge?: { value: string; expires: number }
+  private upload?: { paths: string[]; since: number }
+  private uploaded = new Set(['qcamera.mp4', 'ecamera.mp4', 'dcamera.mp4', 'rlog.zst'].map((name) => `routes/demo-drive/0/${name}`))
+  private terminal?: { id: string; input: string }
+  private parameterMethods: ReturnType<typeof demoParameters>
+  constructor(private options: Options) {
+    this.clock = options.clock ?? (() => performance.now())
+    this.startedAt = this.bootAt = this.calibrationTick = this.clock()
+    this.navigation = new DemoNavigation(options.fetchMap, this.clock)
+    this.addPeer(options.publicKey, options.label)
+    const readOnly = new Set([...protectedParams, ...Object.keys(this.software), 'UpdaterCurrentDescription', 'UpdaterNewDescription', 'UpdaterNewReleaseNotes', 'UpdaterLastFetchTime', 'LastUpdateTime'])
+    this.parameterMethods = demoParameters(
+      () => this.values(),
+      () => !this.ignition,
+      (name, value) => {
+        const error = this.save(name, value)
+        if (error) throw new Error(error)
+      },
+      { restricted, protected: readOnly },
+    )
+  }
+  get connected() {
+    return !this.poweredOff && this.clock() >= this.offlineUntil && this.peers.has(this.options.publicKey)
+  }
+  get ignition() {
+    return this.params.DemoIgnition === true
+  }
+  addPeer(publicKey: string, label = 'Demo app') {
+    this.peers.set(publicKey, { publicKey, label, createdAt: Date.now() / 1000 })
+  }
+  private parked() {
+    if (this.ignition) throw new Error('Turn DemoIgnition off in Settings > Developer > Parameters first.')
+  }
+  private setup() {
+    const termsAccepted = this.params.HasAcceptedTerms === 'demo',
+      trainingCompleted = this.params.CompletedTrainingVersion === 'demo'
+    return { termsVersion: 'demo', trainingVersion: 'demo', termsAccepted, trainingCompleted, complete: termsAccepted && trainingCompleted }
+  }
+  private advance() {
+    const now = this.clock()
+    if (this.ignition && this.connected) this.calibrationProgress = Math.min(30000, this.calibrationProgress + Math.max(0, now - this.calibrationTick))
+    this.calibrationTick = now
+    if (this.calibrationProgress === 30000 && this.params.CalibrationParams === null) this.params.CalibrationParams = 'demo-calibration'
+    if (this.lighting && this.clock() >= this.lighting.expires) this.lighting = undefined
+    if (!this.update) return
+    const elapsed = (this.clock() - this.update.since) / 1000
+    if (this.update.phase === 'checking' && elapsed >= 1) {
+      Object.assign(this.software, {
+        UpdaterState: 'idle',
+        UpdaterFetchAvailable: true,
+        UpdaterLastFetchTime: Date.now() / 1000,
+        UpdaterNewDescription: `1.0.1-demo / ${this.branch} / demo002 / Asius demo`,
+        UpdaterNewReleaseNotes: 'Demo software update\n\nImproved navigation and device controls.',
+      })
+      this.update = undefined
+    } else if (this.update.phase === 'downloading') {
+      this.software.UpdaterProgress = Math.min(100, Math.floor(elapsed * 20))
+      if (elapsed >= 5) {
+        Object.assign(this.software, { UpdaterState: 'idle', UpdateAvailable: true, UpdaterFetchAvailable: false })
+        this.update = undefined
+      }
+    }
+  }
+  private values() {
+    this.advance()
+    return {
+      ...this.params,
+      ...this.software,
+      DongleId: DEMO_DEVICE_PUBLIC_KEY,
+      HardwareSerial: 'ASIUS-DEMO-V1',
+      DeviceName: this.name,
+      IsOnroad: this.ignition,
+      IsOffroad: !this.ignition,
+      CarDetected: true,
+      NavDestination: this.navigation.destination ?? null,
+      UpdaterTargetBranch: this.branch,
+      UpdaterCurrentDescription: `${this.version} / ${this.branch} / demo001 / Asius demo`,
+    }
+  }
+  snapshot() {
+    this.advance()
+    const elapsed = Math.max(0, (this.clock() - this.startedAt) / 1000)
+    const ignition = this.ignition && this.connected
+    const nav = this.navigation.tick(ignition)
+    const warning = ignition && elapsed % 60 >= 35 && elapsed % 60 < 39
+    const speed = !ignition ? 0 : this.navigation.destination ? nav.gps.speed : 24.2 + 1.4 * Math.sin(elapsed / 9) + 0.4 * Math.sin(elapsed / 3)
+    const power = 8.7 + 0.5 * Math.sin(elapsed / 3) + 0.2 * Math.sin(elapsed / 1.2)
+    const voltage = (ignition ? 13.8 : 12.4) + 0.15 * Math.sin(elapsed / 7)
+    const temperature = 49 + 2 * Math.sin(elapsed / 23)
+    const calibrated = Math.floor(this.calibrationProgress / 300)
+    const calibration = { calStatus: calibrated >= 100 ? 1 : 0, calPerc: calibrated, rpyCalib: [0.01, -0.02, 0.015], height: [1.22] }
+    const enabled = ignition && this.params.OpenpilotEnabledToggle === true && this.setup().complete && calibrated === 100
+    return {
+      ts: Date.now() / 1000,
+      ignition,
+      gpu: ignition ? 'active' : 'ready',
+      dongleId: DEMO_DEVICE_PUBLIC_KEY,
+      serial: 'ASIUS-DEMO-V1',
+      deviceName: this.name,
+      bootId: `demo-${this.bootAt}`,
+      sampledAt: (this.clock() - this.bootAt) / 1000,
+      version: { fork: 'openpilot', version: this.version, termsVersion: 'demo', trainingVersion: 'demo', branch: this.branch, commit: 'demo001', remote: 'https://github.com/asiusai/openpilot' },
+      params: this.values(),
+      software: this.values(),
+      onboarding: this.setup(),
+      navigation: this.navigation.state(),
+      savedCalibration: !ignition && calibrated === 100 ? calibration : null,
+      services: {
+        gpsLocation: { ...nav.gps, unixTimestampMillis: Date.now(), sampleMonoTime: (this.clock() - this.bootAt) / 1000, connected: true, hasFix: true, horizontalAccuracy: 5.5 + 1.5 * Math.sin(Math.floor(elapsed) / 9), source: 'external' },
+        navInstruction: nav.instruction,
+        deviceState: {
+          started: ignition,
+          chestnutPresent: true,
+          usbState: { connected: true },
+          deviceType: 'asius-v0',
+          networkType: this.wifi ? 1 : 0,
+          networkMetered: this.metered,
+          powerDrawW: power,
+          memoryUsagePercent: 36 + 1.5 * Math.sin(elapsed / 13),
+          uptime: this.uptimeOffset + Math.floor((this.clock() - this.bootAt) / 1000),
+          thermalStatus: 0,
+          freeSpacePercent: 76,
+          cpuTempC: [temperature - 1, temperature, temperature - 2, temperature - 3],
+          gpuTempC: [temperature - 4, temperature - 3],
+          memoryTempC: temperature - 5,
+        },
+        peripheralState: { voltage: voltage * 1000, current: (power / voltage) * 1000, pandaType: 1 },
+        selfdriveState: {
+          enabled,
+          active: enabled,
+          state: enabled ? 'enabled' : 'disabled',
+          engageable: calibrated === 100,
+          alertText1: warning ? 'Pay attention' : '',
+          alertText2: warning ? 'Driver distracted' : '',
+          alertStatus: warning ? 'userPrompt' : 'normal',
+          alertSize: warning ? 'mid' : 'none',
+        },
+        driverMonitoringState: {
+          activePolicy: ignition ? 'vision' : 'inactive',
+          isRHD: false,
+          visionPolicyState: { faceDetected: true, isDistracted: warning, awarenessPercent: warning ? 85 : 100, pose: { pitch: -0.08, yaw: Math.sin(elapsed / 3) * 0.12 } },
+        },
+        carState: {
+          vEgo: speed,
+          vEgoCluster: speed > 0 ? speed + 0.3 : 0,
+          gearShifter: ignition ? 'drive' : 'park',
+          canValid: true,
+          cruiseState: { enabled, speed: 25 },
+          vCruiseCluster: 90,
+          carName: 'toyota',
+          carFingerprint: 'TOYOTA RAV4 2019',
+        },
+        carParams: { carName: 'toyota', carFingerprint: 'TOYOTA RAV4 2019', notCar: false },
+        extrinsicsCalibration: ignition ? calibration : undefined,
+        onroadEvents: [],
+        managerState: { processes: [{ name: 'ui', running: true, shouldBeRunning: true }] },
+      },
+      offroadAlerts: [],
+      authorizedPeers: [...this.peers.keys()],
+    }
+  }
+  private network() {
+    return {
+      capabilities: { hotspot: false, cellular: false },
+      networkType: this.wifi ? 1 : 0,
+      networkMetered: this.metered,
+      wifi: { ssid: this.wifi, status: this.wifi ? 100 : 0 },
+      networks: this.networks.map((ssid, index) => ({ ssid, strength: 92 - index * 12, securityType: 3, saved: this.savedNetworks.has(ssid), connected: this.wifi === ssid })),
+      localIp: this.wifi ? '192.0.2.42' : '',
+      localIps: this.wifi ? [{ interface: 'wlan0', address: '192.0.2.42' }] : [],
+      currentNetworkMetered: this.metered ? 1 : 2,
+      tetheringActive: false,
+      tetheringPassword: '',
+      tetheringSsid: '',
+      gsmApn: String(this.params.GsmApn),
+      gsmMetered: !!this.params.GsmMetered,
+      gsmRoaming: !!this.params.GsmRoaming,
+      operation: this.networkOperation,
+    }
+  }
+  private reboot() {
+    this.uptimeOffset = 0
+    this.bootAt = this.clock()
+    this.offlineUntil = this.clock() + 1500
+    this.params.AppTerminalEnabled = false
+    this.params.DoReboot = false
+    this.params.OnroadCycleRequested = false
+    this.navigation.reset()
+    this.lighting = undefined
+    this.timeChallenge = undefined
+    if (this.terminal) this.options.emit('terminal', { action: 'closed', sessionId: this.terminal.id, exitCode: 0 })
+    this.terminal = undefined
+  }
+  private save(name: string, value: unknown): string | undefined {
+    if (!Object.hasOwn(this.params, name) && name !== 'UpdaterTargetBranch') return 'Unknown or managed parameter'
+    if (protectedParams.has(name) || /^(AppAuthorized|StorageUploadState|AsiusIdentity)/.test(name)) return 'This parameter is protected'
+    if (restricted.has(name) && this.ignition) return 'Turn demo ignition off before changing this parameter'
+    if (name === 'SoundVolume' && value !== null && (typeof value !== 'number' || !Number.isInteger(value) || value < 10 || value > 100)) return 'Volume must be an integer from 10 to 100'
+    if (name === 'LongitudinalPersonality' && value !== null && ![0, 1, 2].includes(value as number)) return 'Invalid driving personality'
+    const initial = defaults() as Record<string, unknown>
+    if (value !== null && typeof initial[name] === 'boolean' && typeof value !== 'boolean') return 'Expected a boolean'
+    this.advance()
+    if (name === 'DemoIgnition') {
+      this.navigation.tick(this.ignition)
+      this.lighting = undefined
+    }
+    this.params[name] = value === null ? (initial[name] ?? null) : value
+    if (name === 'CalibrationParams' && value === null) {
+      this.params.CalibrationParams = null
+      this.calibrationProgress = 0
+    }
+    if (name === 'UpdaterTargetBranch' && typeof value === 'string') this.branch = value
+    if (name === 'DoReboot' && value === true) this.reboot()
+    if (name === 'DoShutdown' && value === true) {
+      this.poweredOff = true
+      this.params.DoShutdown = false
+    }
+    if (name === 'DoFactoryReset' && value === true) {
+      Object.assign(this.params, defaults(), { DemoIgnition: false, HasAcceptedTerms: '0', CompletedTrainingVersion: '0' })
+      this.reboot()
+    }
+    if (name === 'DoUninstall' && value === true) {
+      this.params.OpenpilotEnabledToggle = false
+      this.params.DoUninstall = false
+      this.reboot()
+    }
+    this.options.changed()
+  }
+  resume() {
+    if (this.poweredOff) {
+      this.poweredOff = false
+      this.reboot()
+    }
+  }
+  cameraBrightness(camera: string) {
+    this.advance()
+    return camera === 'driver' && this.lighting?.irMa != null ? 0.25 + this.lighting.irMa / 185 : 1
+  }
+  async call(method: string, raw?: unknown): Promise<unknown> {
+    if (!this.connected) throw new Error('Demo device is offline. Reconnect to power it on.')
+    if (!Object.hasOwn(OPENPILOT_METHODS, method)) throw new Error(`Unknown OpenPilot method: ${method}`)
+    const schema = OPENPILOT_METHODS[method as OpenpilotMethod]
+    const params = schema.params.parse(raw)
+    const result = await this.dispatch(method as OpenpilotMethod, params as any)
+    return schema.result.parse(result)
+  }
+  private async dispatch(method: OpenpilotMethod, p: any): Promise<unknown> {
+    switch (method) {
+      case 'echo':
+        return p.s
+      case 'getVersion':
+        return this.snapshot().version
+      case 'getAllParams':
+        return this.values()
+      case 'getParams': {
+        const values = this.values() as Record<string, unknown>
+        return Object.fromEntries(p.names.map((name: string) => [name, values[name] ?? null]))
+      }
+      case 'getParamCatalog':
+      case 'readParamValue':
+      case 'writeParamValue':
+        return this.parameterMethods(method, p)
+      case 'saveParams':
+        return Object.fromEntries(
+          Object.entries(p.params_to_update).map(([name, value]) => {
+            const error = this.save(name, value)
+            return [name, error ? `error: ${error}` : value === null ? 'ok: removed' : 'ok']
+          }),
+        )
+      case 'setDeviceName': {
+        const name = p.name.trim()
+        if (!name || name.length > 40 || [...name].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) throw new Error('Use 1-40 printable characters')
+        this.name = name
+        this.options.changed()
+        return { name }
+      }
+      case 'getMessage': {
+        const services = this.snapshot().services as Record<string, unknown>
+        if (!(p.service in services) || services[p.service] === undefined) throw new Error('Service is unavailable')
+        return { valid: true, logMonoTime: Math.floor(this.clock() * 1e6), [p.service]: services[p.service] }
+      }
+      case 'getTimeChallenge': {
+        this.timeChallenge = { value: crypto.randomUUID(), expires: this.clock() + 5000 }
+        return { challenge: this.timeChallenge.value }
+      }
+      case 'syncTime': {
+        const valid = this.timeChallenge && this.timeChallenge.value === p.challenge && this.timeChallenge.expires > this.clock()
+        this.timeChallenge = undefined
+        if (!valid) throw new Error('Time challenge expired or was already used')
+        return { accepted: true, correction: 'none' }
+      }
+      case 'getNetworkState':
+      case 'refreshNetworks':
+        return this.network()
+      case 'connectNetwork': {
+        if (!p.ssid.trim() || p.ssid.length > 32) throw new Error('Invalid Wi-Fi name')
+        if (!this.savedNetworks.has(p.ssid) && (p.password?.length ?? 0) < 8) throw new Error('Enter a Wi-Fi password with at least eight characters')
+        if (!this.networks.includes(p.ssid)) this.networks.push(p.ssid)
+        this.savedNetworks.add(p.ssid)
+        this.wifi = p.ssid
+        break
+      }
+      case 'disconnectNetwork':
+        if (!p?.ssid || p.ssid === this.wifi) this.wifi = ''
+        break
+      case 'forgetNetwork':
+        this.savedNetworks.delete(p.ssid)
+        if (this.wifi === p.ssid) this.wifi = ''
+        break
+      case 'setCurrentNetworkMetered': {
+        if (![0, 1, 2, 'default', 'metered', 'unmetered'].includes(p.metered)) throw new Error('Invalid metering mode')
+        this.metered = p.metered === 1 || p.metered === 'metered'
+        break
+      }
+      case 'setTethering':
+      case 'setTetheringPassword':
+        throw new Error('Asius v0 does not support a hotspot')
+      case 'getTailscaleState':
+        return { running: this.tailscale, connected: this.tailscale, online: this.tailscale, hostname: 'asius-demo', user: this.tailscale ? 'demo' : null, ips: this.tailscale ? ['100.64.0.42'] : [], authUrl: null }
+      case 'configureTailscale':
+        this.tailscale = !p?.disconnect
+        return null
+      case 'setGithubUsername': {
+        this.parked()
+        if (p.username && !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(p.username)) throw new Error('Invalid GitHub username')
+        this.params.GithubUsername = p.username
+        this.params.GithubSshKeys = p.username ? 'Demo SSH key configured. No real device access.' : ''
+        this.options.changed()
+        return { GithubUsername: 'ok', GithubSshKeys: 'ok' }
+      }
+      case 'getAuthorizedPeers':
+        return { peers: [...this.peers.values()] }
+      case 'removeAuthorizedPeer': {
+        const removed = this.peers.delete(p.publicKey)
+        this.options.changed()
+        return { removed }
+      }
+      case 'getPairingUrl': {
+        this.parked()
+        // This namespace opens another local demo only. It is never accepted as real device authorization.
+        const invitation = DEMO_INVITATION_PREFIX + btoa(JSON.stringify({ device: DEMO_DEVICE_PUBLIC_KEY, expires: Date.now() + 300000, nonce: crypto.randomUUID() }))
+        return `https://app.asius.ai/pair#token=${encodeURIComponent(invitation)}`
+      }
+      case 'getServiceRegistration':
+        throw new Error('The local demo does not register with hosted services')
+      case 'setServiceHosts': {
+        this.parked()
+        for (const [field, value] of [
+          ['ApiHost', p.api],
+          ['StorageHost', p.storage],
+        ]) {
+          if (value) {
+            const url = new URL(value)
+            if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('Invalid service origin')
+          }
+          this.params[field] = value
+        }
+        this.params.ApiEnabled = !!p.api
+        this.params.StorageUploadEnabled = !!p.storage
+        return { api: p.api, storage: p.storage }
+      }
+      case 'acceptTerms':
+        this.parked()
+        if (p.version !== 'demo') throw new Error('Terms version changed')
+        this.params.HasAcceptedTerms = 'demo'
+        this.options.changed()
+        return this.setup()
+      case 'completeTraining':
+        this.parked()
+        if (!this.setup().termsAccepted || p.version !== 'demo') throw new Error('Accept the current terms first')
+        Object.assign(this.params, { CompletedTrainingVersion: 'demo', RecordFront: p.recordFront, ShareDrivingData: p.shareDrivingData })
+        this.options.changed()
+        return this.setup()
+      case 'resetOnboarding':
+        this.parked()
+        this.params.HasAcceptedTerms = '0'
+        this.params.CompletedTrainingVersion = '0'
+        this.options.changed()
+        return this.setup()
+      case 'checkSoftwareUpdate':
+      case 'downloadSoftwareUpdate':
+      case 'setUpdateBranch': {
+        this.parked()
+        if (!this.wifi) throw new Error('Connect the demo device to Wi-Fi first')
+        if (this.update) throw new Error('A software operation is already running')
+        if (method === 'setUpdateBranch') {
+          if (!['master', 'staging'].includes(p.branch)) throw new Error('Unknown update branch')
+          this.branch = p.branch
+        }
+        const phase = method === 'downloadSoftwareUpdate' ? 'downloading' : 'checking'
+        this.update = { phase, since: this.clock() }
+        this.software.UpdaterState = phase
+        this.software.UpdaterProgress = 0
+        this.options.changed()
+        return { success: 1 }
+      }
+      case 'installSoftwareUpdate':
+        this.parked()
+        this.advance()
+        if (!this.software.UpdateAvailable) throw new Error('Download the update first')
+        this.version = '1.0.1-demo'
+        Object.assign(this.software, { UpdateAvailable: false, LastUpdateTime: Date.now() / 1000 })
+        this.reboot()
+        this.options.changed()
+        return { success: 1 }
+      case 'previewSound':
+        this.parked()
+        await this.options.sound?.(Number(this.params.SoundVolume))
+        return { queued: true }
+      case 'getLiveLighting':
+        return { capabilities: { leds: true, ir: true, maxLedBrightness: 255, maxIrMa: 185 }, canEdit: !this.ignition }
+      case 'setLiveLighting': {
+        this.advance()
+        if (p.led !== null || p.irMa !== null) this.parked()
+        if (this.lighting && this.lighting.lease !== p.lease) throw new Error('Another live view controls the lights')
+        this.lighting = p.led === null && p.irMa === null ? undefined : { ...p, expires: this.clock() + 5000 }
+        return { expiresIn: this.lighting ? 5 : 0 }
+      }
+      case 'prepareLive':
+        return { mode: 'internet', expiresAt: Date.now() + 60000, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] }
+      case 'startStream':
+        return this.options.stream(p)
+      case 'searchNavigation':
+        return this.navigation.search(p)
+      case 'retrieveNavigationLocation':
+        return this.navigation.retrieve(p)
+      case 'previewNavigation':
+        return this.navigation.preview(p)
+      case 'getNavigationPreview':
+      case 'getNavigationRoute':
+        return this.navigation.chunk(method, p.revision, p.offset)
+      case 'getNavigationState':
+        return this.navigation.state()
+      case 'getRecentNavDestinations':
+        return structuredClone(this.navigation.recent)
+      case 'setNavDestination': {
+        const result = await this.navigation.navigate(p)
+        this.options.changed()
+        return result
+      }
+      case 'clearNavDestination': {
+        const result = this.navigation.stop()
+        this.options.changed()
+        return result
+      }
+      case 'claimNavigationRequest':
+        return { accepted: false }
+      case 'releaseNavigationRequest':
+        return { released: false }
+      case 'writeNavigationResponse':
+        throw new Error('No navigation forwarding request is pending')
+      case 'requestRouteUpload': {
+        if (!this.params.StorageUploadEnabled) throw new Error('Storage uploads are disabled')
+        const paths = [...new Set<string>(p.paths)]
+        if (paths.some((path) => !/^routes\/demo-drive\/0\/(?:[qfed]camera\.mp4|[rq]log\.zst)$/.test(path))) throw new Error('Recording is unavailable')
+        const queued = paths.filter((path) => !this.uploaded.has(path))
+        if (queued.length) this.upload = { paths: [...new Set([...(this.upload?.paths ?? []), ...queued])], since: this.upload?.since ?? this.clock() }
+        return { queued, uploaded: paths.filter((path) => this.uploaded.has(path)) }
+      }
+      case 'getRouteUploadProgress': {
+        if (!this.upload?.paths.length) return null
+        const progress = Math.min(1, (this.clock() - this.upload.since) / 3000)
+        const result = { path: this.upload.paths[0], sent: Math.floor(progress * 1000000), total: 1000000, updated: this.clock() / 1000 }
+        if (progress === 1) {
+          this.upload.paths.forEach((path) => this.uploaded.add(path))
+          this.upload = undefined
+        }
+        return result
+      }
+      default:
+        throw new Error(`Demo method is not implemented: ${method}`)
+    }
+    this.networkOperation = { action: method.replace('Network', ''), ssid: p?.ssid ?? '', state: 'complete', error: '', updatedAt: Date.now() / 1000 }
+    this.options.changed()
+    return { success: 1 }
+  }
+  event(name: string, payload: unknown) {
+    if (!this.connected) throw new Error('Demo device is offline')
+    if (name !== 'terminal' || !payload || typeof payload !== 'object') throw new Error('Unknown demo event')
+    const p = payload as { action: string; sessionId: string; data?: string }
+    const send = (action: string, extra: object = {}) => this.options.emit('terminal', { action, sessionId: p.sessionId, ...extra })
+    if (!/^[\w-]{1,64}$/.test(p.sessionId)) throw new Error('Invalid terminal session')
+    if (p.action === 'open') {
+      if (!this.params.AppTerminalEnabled) this.parked()
+      this.params.AppTerminalEnabled = true
+      this.terminal = { id: p.sessionId, input: '' }
+      send('opened')
+      send('data', { data: encodeParameterChunk(new TextEncoder().encode('Asius demo terminal. Type help for commands.\r\ncomma@asius-demo:~$ ')) })
+      this.options.changed()
+      return true
+    }
+    if (this.terminal?.id !== p.sessionId) throw new Error('Terminal session is closed')
+    if (p.action === 'close') {
+      this.terminal = undefined
+      send('closed', { exitCode: 0 })
+      return true
+    }
+    if (p.action === 'resize') return true
+    if (p.action !== 'input' || !p.data) throw new Error('Invalid terminal action')
+    const input = new TextDecoder().decode(decodeParameterChunk(p.data))
+    if (input.length + this.terminal.input.length > 16384) throw new Error('Terminal input is too large')
+    for (const char of input) {
+      if (!this.terminal) return true
+      if (char === '\r' || char === '\n') {
+        const line = this.terminal.input.trim()
+        this.terminal.input = ''
+        if (line === 'exit') {
+          this.terminal = undefined
+          send('closed', { exitCode: 0 })
+          return true
+        }
+        let output = ''
+        if (line === 'help') output = 'help, pwd, whoami, uname -a, uptime, ls, echo TEXT, cat /data/params/d/NAME, params get NAME, params put NAME JSON, exit'
+        else if (line === 'pwd') output = '/home/comma'
+        else if (line === 'whoami') output = 'comma'
+        else if (line === 'uname -a') output = 'Linux asius-demo 6.1.0 aarch64 GNU/Linux (simulated)'
+        else if (line === 'uptime') output = `${Math.floor((this.clock() - this.bootAt) / 1000)} seconds`
+        else if (line === 'ls' || line === 'ls /data/params/d') output = Object.keys(this.values()).join('  ')
+        else if (line.startsWith('echo ')) output = line.slice(5)
+        else if (/^(params get |cat \/data\/params\/d\/)/.test(line)) {
+          const name = line.replace(/^(params get |cat \/data\/params\/d\/)/, '')
+          output = JSON.stringify((this.values() as Record<string, unknown>)[name] ?? null)
+        } else if (line.startsWith('params put ')) {
+          const match = /^params put (\w+) (.+)$/.exec(line)
+          try {
+            if (!match) throw new Error('Use params put NAME JSON')
+            output = this.save(match[1], JSON.parse(match[2])) ?? ''
+          } catch (error) {
+            output = String(error)
+          }
+        } else if (line) output = `${line.split(' ')[0]}: command is unavailable in the simulated terminal`
+        send('data', { data: encodeParameterChunk(new TextEncoder().encode(`\r\n${output}${output ? '\r\n' : ''}comma@asius-demo:~$ `)) })
+      } else if (char === '\x7f' || char === '\b') {
+        this.terminal.input = this.terminal.input.slice(0, -1)
+        send('data', { data: encodeParameterChunk(new TextEncoder().encode('\b \b')) })
+      } else if (char >= ' ') {
+        this.terminal.input += char
+        send('data', { data: encodeParameterChunk(new TextEncoder().encode(char)) })
+      }
+    }
+    return true
+  }
+}

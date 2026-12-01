@@ -1,0 +1,38 @@
+name: TestFlight internal testing
+on:
+  workflow_dispatch:
+    inputs:
+      tester_email:
+        description: Existing App Store Connect user to add as an internal tester
+        required: true
+        type: string
+      build_number:
+        description: Build number (empty selects the latest processed build)
+        type: string
+      distribute:
+        description: Add the tester and build to Asius Internal
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: testflight-internal-testing
+  cancel-in-progress: false
+jobs:
+  distribute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Configure internal testing
+        env:
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ vars.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_ID: ${{ vars.APP_STORE_CONNECT_KEY_ID }}
+          TESTER_EMAIL: ${{ inputs.tester_email }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          DISTRIBUTE: ${{ inputs.distribute }}
+        run: bun scripts/testflight.ts

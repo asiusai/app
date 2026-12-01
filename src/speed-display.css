@@ -1,0 +1,41 @@
+.home-current-speed {
+  width: var(--home-circle-size);
+  height: var(--home-circle-size);
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #1c1e22;
+  color: white;
+}
+.home-current-speed strong {
+  font-size: 28px;
+  line-height: 1;
+  font-weight: 700;
+}
+.home-current-speed > span {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1;
+  color: #ccc;
+}
+.home-cruise-speed {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  top: -20px;
+  right: -20px;
+  border: 3px solid #64b3ff;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #1c1e22;
+  color: #64b3ff;
+  line-height: 1;
+}
+.home-cruise-speed strong {
+  font-size: 20px;
+  line-height: 1;
+}

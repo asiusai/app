@@ -1,0 +1,64 @@
+name: App Store review
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Check Apple status or resume public submission of an uploaded build
+        type: choice
+        options: [status, submit]
+        default: status
+        required: true
+      version_name:
+        description: Exact uploaded marketing version (required for submission)
+        type: string
+      build_number:
+        description: Exact uploaded build number (required for submission)
+        type: string
+      release_notes:
+        description: Public What's New text (defaults to store/app-store/release-notes.txt)
+        type: string
+  workflow_call:
+    inputs:
+      action:
+        type: string
+        required: true
+      version_name:
+        type: string
+        required: true
+      build_number:
+        type: string
+        required: true
+      release_notes:
+        type: string
+        default: ''
+    secrets:
+      APP_STORE_CONNECT_API_KEY_BASE64:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-store-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Check or submit the exact App Store build
+        env:
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ vars.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_ID: ${{ vars.APP_STORE_CONNECT_KEY_ID }}
+          ACTION: ${{ inputs.action }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: bun scripts/app-store.ts "$ACTION"

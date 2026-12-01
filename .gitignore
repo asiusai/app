@@ -1,0 +1,20 @@
+
+# Retired local build artifacts. Never include these in a source release.
+.cabana-build/
+
+# Local public tokens for web and native maps
+.env.native.local
+
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.dev.vars
+.wrangler/
+*.tsbuildinfo
+.DS_Store
+/android/
+/ios/
+/store/google-play/Pasted image*.png
+__pycache__/

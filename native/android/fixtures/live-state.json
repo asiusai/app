@@ -1,0 +1,134 @@
+{
+  "frames": [
+    {
+      "stream": "83f411f7cf464699b8d11c5215b4ac15",
+      "sequence": 1,
+      "base": null,
+      "changes": {
+        "bootId": "boot-a",
+        "sampledAt": 10,
+        "deviceName": "Asius 1",
+        "params": {
+          "IsMetric": true
+        },
+        "services": {
+          "carState": {
+            "vEgo": 10
+          },
+          "driverMonitoringState": {
+            "activePolicy": "vision"
+          }
+        }
+      },
+      "full": true
+    },
+    {
+      "stream": "83f411f7cf464699b8d11c5215b4ac15",
+      "sequence": 2,
+      "base": 1,
+      "changes": {
+        "sampledAt": 10.2,
+        "services": {
+          "driverMonitoringState": null,
+          "carState": {
+            "vEgo": 12
+          }
+        }
+      },
+      "full": false
+    },
+    {
+      "stream": "83f411f7cf464699b8d11c5215b4ac15",
+      "sequence": 3,
+      "base": 2,
+      "changes": {
+        "sampledAt": 10.4,
+        "params": {
+          "IsMetric": false
+        },
+        "services": {
+          "carState": {
+            "vEgo": 0
+          }
+        }
+      },
+      "full": false
+    },
+    {
+      "stream": "83f411f7cf464699b8d11c5215b4ac15",
+      "sequence": 4,
+      "base": null,
+      "changes": {
+        "bootId": "boot-a",
+        "sampledAt": 13.1,
+        "deviceName": "Asius 1",
+        "params": {
+          "IsMetric": false
+        },
+        "services": {
+          "carState": {
+            "vEgo": 0
+          }
+        }
+      },
+      "full": true
+    }
+  ],
+  "states": [
+    {
+      "bootId": "boot-a",
+      "sampledAt": 10,
+      "deviceName": "Asius 1",
+      "params": {
+        "IsMetric": true
+      },
+      "services": {
+        "carState": {
+          "vEgo": 10
+        },
+        "driverMonitoringState": {
+          "activePolicy": "vision"
+        }
+      }
+    },
+    {
+      "bootId": "boot-a",
+      "sampledAt": 10.2,
+      "deviceName": "Asius 1",
+      "params": {
+        "IsMetric": true
+      },
+      "services": {
+        "carState": {
+          "vEgo": 12
+        }
+      }
+    },
+    {
+      "bootId": "boot-a",
+      "sampledAt": 10.4,
+      "deviceName": "Asius 1",
+      "params": {
+        "IsMetric": false
+      },
+      "services": {
+        "carState": {
+          "vEgo": 0
+        }
+      }
+    },
+    {
+      "bootId": "boot-a",
+      "sampledAt": 13.1,
+      "deviceName": "Asius 1",
+      "params": {
+        "IsMetric": false
+      },
+      "services": {
+        "carState": {
+          "vEgo": 0
+        }
+      }
+    }
+  ]
+}

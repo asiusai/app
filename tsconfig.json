@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowSyntheticDefaultImports": true,
+    "allowImportingTsExtensions": true,
+    "esModuleInterop": true,
+    "jsx": "preserve",
+    "jsxImportSource": "react",
+    "allowJs": true,
+    "noEmit": true,
+    "strict": true,
+    "types": ["bun", "vite/client", "vite-plugin-pwa/client", "vite-plugin-pwa/pwa-assets", "web-bluetooth", "geojson"],
+    "skipLibCheck": true,
+    "incremental": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts", "tools/**/*.ts", "tools/**/*.tsx", "*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

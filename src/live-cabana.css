@@ -1,0 +1,102 @@
+.device-app .device-page .app-content:has(.live-cabana) {
+  max-width: none;
+  overflow: hidden;
+  padding-bottom: 16px;
+}
+.device-app .device-page .app-content:has(.live-cabana) > .device-panel-header {
+  flex-shrink: 0;
+  max-width: none;
+  width: 100%;
+}
+.device-app .device-page .app-content > .live-cabana {
+  max-width: none;
+  flex: 1;
+  min-height: 0;
+}
+.live-cabana {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  container: live-cabana / inline-size;
+}
+.live-can-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--sheet-muted);
+}
+.live-can-toolbar > span:first-child,
+.live-can-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.live-can-toolbar button {
+  color: var(--sheet-text);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--sheet-raised);
+}
+.live-can-toolbar button:disabled {
+  opacity: 0.4;
+}
+.live-can-status {
+  color: #34d399;
+}
+.live-can-dbc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 40%;
+}
+.live-can-history-label {
+  margin-left: auto;
+}
+.live-can-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(460px, 1fr) minmax(0, 1.1fr);
+  gap: 16px;
+}
+.live-can-grid .route-can-list,
+.live-can-grid .route-can-details {
+  grid-row: 1;
+}
+@container live-cabana (max-width: 800px) {
+  .live-can-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .live-can-grid .route-can-details {
+    grid-column: 1;
+    display: none;
+  }
+  .live-can-grid .has-selection .route-can-list {
+    display: none;
+  }
+  .live-can-grid .has-selection .route-can-details {
+    display: flex;
+  }
+  .live-can-grid .route-can-back {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: -6px;
+  }
+  .live-can-grid input {
+    font-size: 16px;
+  }
+}
+@container live-cabana (max-width: 440px) {
+  .live-can-grid .route-can-bytes-col {
+    width: 92px;
+  }
+  .live-can-grid .route-can-live-bytes {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

@@ -1,0 +1,120 @@
+import { useEffect, useRef, useState } from 'react'
+import { Pause, Radio } from 'lucide-react'
+import type { AppClient } from './app-client.ts'
+import { CabanaConnection } from './cabana-connection.ts'
+import { CanPanels } from './can-panels.tsx'
+import { freezeCanSnapshot, LiveCanData, type LiveCanSnapshot } from './live-can-data.ts'
+import { useCanDbc } from './use-can-dbc.ts'
+import './live-cabana.css'
+
+const emptySnapshot = (): LiveCanSnapshot => ({ messages: [], time: 0, count: 0 })
+
+export default function LiveCabana({ client, device, connected }: { client: AppClient; device: string; connected: boolean }) {
+  const [snapshot, setSnapshot] = useState(emptySnapshot)
+  const [paused, setPaused] = useState<LiveCanSnapshot>()
+  const [open, setOpen] = useState(false)
+  const [receiving, setReceiving] = useState(false)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const [fingerprint, setFingerprint] = useState<string>()
+  const latest = useRef(snapshot)
+  const dbc = useCanDbc(fingerprint)
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Retry starts a fresh stream with a new sequence and history.
+  useEffect(() => {
+    const data = new LiveCanData()
+    latest.current = emptySnapshot()
+    setSnapshot(latest.current)
+    setPaused(undefined)
+    setError('')
+    setOpen(false)
+    setReceiving(false)
+    setFingerprint(undefined)
+    if (!connected) return
+    let active = true
+    let failed = false
+    let receivedAt: number | undefined
+    const connection = new CabanaConnection(
+      client,
+      device,
+      (packet) => {
+        data.receive(packet)
+        receivedAt = performance.now()
+      },
+      (error) => {
+        if (active) {
+          failed = true
+          setError(error.message)
+          setReceiving(false)
+        }
+      },
+      undefined,
+      () => {
+        if (active) setOpen(true)
+      },
+      (fingerprint) => {
+        if (active) setFingerprint(fingerprint)
+      },
+    )
+    void connection.start()
+    const timer = window.setInterval(() => {
+      if (failed) return
+      const idle = receivedAt === undefined ? Infinity : (performance.now() - receivedAt) / 1000
+      latest.current = data.snapshot(data.time + (Number.isFinite(idle) ? idle : 0))
+      setSnapshot(latest.current)
+      setReceiving(idle < 2 && latest.current.count > 0)
+    }, 200)
+    const stop = () => connection.stop()
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) setRetry((value) => value + 1)
+    }
+    window.addEventListener('pagehide', stop)
+    window.addEventListener('pageshow', restore)
+    return () => {
+      active = false
+      clearInterval(timer)
+      window.removeEventListener('pagehide', stop)
+      window.removeEventListener('pageshow', restore)
+      connection.stop()
+    }
+  }, [client, device, connected, retry])
+
+  const view = paused ?? snapshot
+  const seek = (time: number) => setPaused((current) => ({ ...(current ?? freezeCanSnapshot(latest.current)), time }))
+  const available = connected && !error
+  const status = error ? 'Disconnected' : !connected ? 'Offline' : paused ? 'Paused' : !open ? 'Connecting…' : receiving ? 'Live' : 'Waiting for CAN messages…'
+  return (
+    <div className="live-cabana">
+      <div className="live-can-toolbar">
+        <span role="status" className={receiving && !paused ? 'live-can-status' : undefined}>
+          <Radio size={15} />
+          {status}
+        </span>
+        {dbc?.dbc ? (
+          <span className="live-can-dbc" title={`${dbc.dbc.name}.dbc`}>
+            {dbc.dbc.name}.dbc
+          </span>
+        ) : null}
+        <span className="live-can-history-label">Last 60 s</span>
+        <button disabled={!view.count || !available} onClick={() => setPaused((current) => (current ? undefined : freezeCanSnapshot(latest.current)))}>
+          {paused ? <Radio size={16} /> : <Pause size={16} />}
+          {paused ? 'Resume live' : 'Pause'}
+        </button>
+      </div>
+      <div className="live-can-grid">
+        <CanPanels
+          messages={view.messages}
+          dbc={dbc?.dbc}
+          time={view.time}
+          ready={!!paused || (available && receiving)}
+          onSeek={seek}
+          loading={available && !open ? 'Connecting to CAN…' : undefined}
+          error={error}
+          onRetry={connected ? () => setRetry((value) => value + 1) : undefined}
+          notice={dbc?.error}
+          empty={!connected ? 'Connect the device over the internet to view live CAN.' : open && !view.count ? 'Waiting for CAN messages…' : undefined}
+        />
+      </div>
+    </div>
+  )
+}

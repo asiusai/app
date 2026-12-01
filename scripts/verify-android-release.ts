@@ -1,0 +1,38 @@
+import { join } from 'node:path'
+
+const apk = process.argv[2]
+if (!apk) throw new Error('Supply the release APK path')
+const sdk = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT
+if (!sdk) throw new Error('Set ANDROID_HOME to the Android SDK directory')
+const buildTools = join(sdk, 'build-tools', '35.0.0')
+const run = async (tool: string, args: string[]) => {
+  const result = Bun.spawn([join(buildTools, tool), ...args], { stdout: 'pipe', stderr: 'pipe' })
+  const [stdout, stderr, code] = await Promise.all([new Response(result.stdout).text(), new Response(result.stderr).text(), result.exited])
+  if (code !== 0) throw new Error(`${tool} failed: ${stderr.trim()}`)
+  return stdout
+}
+await run('apksigner', ['verify', apk])
+const badging = await run('aapt', ['dump', 'badging', apk])
+if (!badging.includes("package: name='ai.asius.app'")) throw new Error('Unexpected Android package')
+if (/^application-debuggable\b/m.test(badging)) throw new Error('Release APK must not allow debugging')
+for (const permission of ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_CONNECTED_DEVICE', 'POST_NOTIFICATIONS']) {
+  if (!badging.includes(`uses-permission: name='android.permission.${permission}'`)) throw new Error(`Connection notification permission missing: ${permission}`)
+}
+for (const [variable, attribute] of [
+  ['VERSION_CODE', 'versionCode'],
+  ['VERSION_NAME', 'versionName'],
+] as const) {
+  const expected = process.env[variable]
+  if (expected && !badging.includes(`${attribute}='${expected}'`)) throw new Error(`Unexpected ${attribute}`)
+}
+const manifest = await run('aapt', ['dump', 'xmltree', apk, 'AndroidManifest.xml'])
+for (const declaration of ['AsiusCarAppService', 'androidx.car.app.CarAppService', 'androidx.car.app.category.NAVIGATION', 'androidx.car.app.category.FEATURE_CLUSTER', 'com.google.android.gms.car.application']) {
+  if (!manifest.includes(declaration)) throw new Error(`Android Auto declaration missing: ${declaration}`)
+}
+// Release resource optimization shortens file paths. Resolve the compiled resource.
+const resources = await run('aapt', ['dump', '--values', 'resources', apk])
+const descriptor = resources.match(/^[ \t]*resource (0x[0-9a-f]+) ai\.asius\.app:xml\/automotive_app_desc:[^\n]*\n[ \t]*\(string8?\) "([^"]+)"/m)
+if (!descriptor) throw new Error('Android Auto descriptor resource is missing')
+const automotive = await run('aapt', ['dump', 'xmltree', apk, descriptor[2]])
+if (!automotive.includes('"template"')) throw new Error('Android Auto template support is missing')
+console.log('Verified signed, non-debuggable release APK with connection notification permissions, Android Auto and cluster declarations.')

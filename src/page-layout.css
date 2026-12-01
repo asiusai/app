@@ -1,0 +1,61 @@
+:root {
+  --page-max-width: 920px;
+  --page-gutter: 16px;
+  --page-top: 16px;
+  --page-bottom: 32px;
+  --page-gap: 16px;
+  --page-title-size: 20px;
+}
+@media (min-width: 700px) {
+  :root {
+    --page-gutter: 24px;
+  }
+}
+@media (min-width: 1200px) {
+  :root {
+    --page-gutter: 40px;
+    --page-top: 36px;
+    --page-bottom: 48px;
+    --page-gap: 24px;
+    --page-title-size: 28px;
+  }
+}
+.page-back {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  color: var(--sheet-text, inherit);
+  background: transparent;
+  outline: none;
+}
+.page-back > svg {
+  flex-shrink: 0;
+}
+.page-back:hover {
+  background: var(--sheet-raised, #ffffff0a);
+}
+.standalone-page-header {
+  padding: max(var(--page-top), var(--safe-area-inset-top, env(safe-area-inset-top))) var(--page-gutter) 0;
+  flex-shrink: 0;
+}
+.standalone-page-header > .device-panel-header {
+  max-width: var(--page-max-width);
+  margin-inline: auto;
+}
+.landing-back-row {
+  position: absolute;
+  top: max(var(--page-top), var(--safe-area-inset-top, env(safe-area-inset-top)));
+  inset-inline: var(--page-gutter);
+  max-width: var(--page-max-width);
+  margin-inline: auto;
+  z-index: 20;
+}
+
+.standalone-page-header + div .app-content {
+  padding-top: var(--page-gap);
+}

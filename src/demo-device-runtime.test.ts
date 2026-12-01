@@ -1,0 +1,261 @@
+import { expect, test } from 'bun:test'
+import { DemoDevice } from './demo-device-runtime.ts'
+import { DemoCan } from './demo-can.ts'
+import { LiveCanData } from './live-can-data.ts'
+import { createDemoClient } from './demo-client.ts'
+import { WebAppClient } from './core/web-client.ts'
+import { DEMO_DEVICE_PUBLIC_KEY, demoInvitation } from './demo-device.ts'
+import { readDevicePreview, readDeviceRoute } from './navigation-route.ts'
+import { loadParameterCatalog, loadParameterValue, saveParameterValue } from './parameter-values.ts'
+import type { AppClient } from './app-client.ts'
+import type { DeviceParameter } from './openpilot-methods.ts'
+
+const destination = { latitude: 59.437, longitude: 24.7736, name: 'Main Street', address: 'Tallinn' }
+const route = {
+  distance: 1100,
+  duration: 120,
+  geometry: {
+    coordinates: [
+      [24.7536, 59.437],
+      [24.7636, 59.437],
+      [24.7736, 59.437],
+    ],
+  },
+  legs: [
+    {
+      steps: [
+        { distance: 500, duration: 60, maneuver: { type: 'depart', instruction: 'Head east' }, bannerInstructions: [{ distanceAlongGeometry: 500, primary: { text: 'Main Street', type: 'turn', modifier: 'right' } }] },
+        { distance: 600, duration: 60, maneuver: { type: 'turn', modifier: 'right', instruction: 'Turn right onto Main Street' } },
+        { distance: 0, duration: 0, maneuver: { type: 'arrive', instruction: 'You have arrived' } },
+      ],
+    },
+  ],
+}
+function setup() {
+  let now = 0
+  const events: { name: string; payload: unknown }[] = []
+  const requests: { path: string; params: Record<string, string> }[] = []
+  const device = new DemoDevice({
+    publicKey: 'app',
+    label: 'Test app',
+    emit: (name, payload) => events.push({ name, payload }),
+    changed: () => {},
+    clock: () => now,
+    stream: async () => ({ sdp: 'answer', type: 'answer' }),
+    fetchMap: async (path, params) => {
+      requests.push({ path, params })
+      if (path.endsWith('/suggest')) return Response.json({ suggestions: [{ mapbox_id: 'place.test', name: 'Main Street' }] })
+      if (path.includes('/retrieve/')) return Response.json({ features: [{ geometry: { coordinates: [24.7736, 59.437] } }] })
+      return Response.json({ routes: [route, { ...route, duration: 180 }] })
+    },
+  })
+  const call = (method: string, params?: unknown) => device.call(method, params)
+  const app = { callMethod: (_peer: string, method: string, params?: unknown) => call(method, params) } as AppClient
+  const save = (params_to_update: Record<string, unknown>) => call('saveParams', { params_to_update })
+  return {
+    device,
+    call,
+    save,
+    app,
+    requests,
+    events,
+    advance: (ms: number) => {
+      now += ms
+    },
+  }
+}
+
+test('demo navigation uses normal device previews, selected routes, transfers, and cancellation', async () => {
+  const { app, call, device, requests, advance, save } = setup()
+  expect(await call('searchNavigation', { query: 'Main Street', session: 'session' })).toMatchObject({ suggestions: [{ mapbox_id: 'place.test' }] })
+  expect(await call('retrieveNavigationLocation', { mapboxId: 'place.test', session: 'session' })).toEqual({ latitude: destination.latitude, longitude: destination.longitude })
+  const preview = await readDevicePreview(app, DEMO_DEVICE_PUBLIC_KEY, destination, new AbortController().signal)
+  expect(preview.routes).toHaveLength(2)
+  expect(await call('setNavDestination', { ...destination, previewRevision: preview.revision, routeIndex: 1 })).toEqual({ success: 1 })
+  const state = device.snapshot()
+  const active = await readDeviceRoute(app, DEMO_DEVICE_PUBLIC_KEY, state.navigation.revision!, new AbortController().signal)
+  expect(active.duration).toBe(180)
+  expect(requests.filter(({ path }) => path.startsWith('directions'))).toHaveLength(1)
+  advance(1000)
+  expect(device.snapshot().services.gpsLocation.longitude).toBeGreaterThan(24.7536)
+  await save({ DemoIgnition: false })
+  const position = device.snapshot().services.gpsLocation.longitude
+  advance(5000)
+  expect(device.snapshot().services.gpsLocation.longitude).toBe(position)
+  await save({ DemoIgnition: true })
+  advance(120000)
+  expect(device.snapshot().services.navInstruction?.maneuverType).toBe('arrive')
+  await call('clearNavDestination')
+  expect(device.snapshot().navigation.status).toBe('idle')
+  await expect(call('getNavigationRoute', { revision: state.navigation.revision })).rejects.toThrow('unavailable')
+})
+
+test('demo parameters use the normal paged, chunked editor and reject stale writes', async () => {
+  const { app, call, save, device } = setup()
+  const signal = new AbortController().signal
+  let catalog: DeviceParameter[] = []
+  await loadParameterCatalog(app, DEMO_DEVICE_PUBLIC_KEY, signal, (value) => {
+    catalog = value
+  })
+  const find = (name: string) => catalog.find((entry) => entry.name === name)!
+  expect(find('DongleId').readOnlyReason).toBeTruthy()
+  await expect(saveParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, find('SshEnabled'), 'true', signal)).rejects.toThrow('ignition')
+  await saveParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, find('DemoIgnition'), 'false', signal)
+  expect(device.snapshot().ignition).toBe(false)
+  await saveParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, find('SshEnabled'), 'true', signal)
+  await save({ SshEnabled: false })
+  await expect(saveParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, find('SshEnabled'), 'true', signal)).rejects.toThrow('changed')
+  const large = await loadParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, find('DemoLargeText'), signal)
+  expect(large.length).toBeGreaterThan(8192)
+  const changed = await saveParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, find('DemoLargeText'), large + 'Saved', signal)
+  expect(await loadParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, changed, signal)).toBe(large + 'Saved')
+  expect(await call('saveParams', { params_to_update: { SoundVolume: 101, HasAcceptedTerms: 'bad' } })).toMatchObject({ SoundVolume: expect.stringContaining('error:'), HasAcceptedTerms: expect.stringContaining('error:') })
+})
+
+test('demo Wi-Fi, updates, reboot, calibration and setup have confirmed state transitions', async () => {
+  const { call, save, device, advance } = setup()
+  await expect(call('connectNetwork', { ssid: 'Garage', password: 'short' })).rejects.toThrow('password')
+  expect(await call('connectNetwork', { ssid: 'Garage', password: 'demo-password' })).toEqual({ success: 1 })
+  await call('setCurrentNetworkMetered', { metered: 'metered' })
+  expect(await call('refreshNetworks')).toMatchObject({ wifi: { ssid: 'Garage' }, networkMetered: true, tetheringSsid: '' })
+  await call('disconnectNetwork')
+  expect(await call('getNetworkState')).toMatchObject({ wifi: { ssid: '' } })
+  await call('connectNetwork', { ssid: 'Garage' })
+  await expect(call('checkSoftwareUpdate')).rejects.toThrow('DemoIgnition')
+  await save({ DemoIgnition: false })
+  await call('checkSoftwareUpdate')
+  advance(1100)
+  expect(await call('getAllParams')).toMatchObject({ UpdaterFetchAvailable: true, UpdaterState: 'idle' })
+  await call('downloadSoftwareUpdate')
+  advance(2500)
+  expect(await call('getAllParams')).toMatchObject({ UpdaterProgress: 50 })
+  advance(2500)
+  await call('installSoftwareUpdate')
+  expect(device.connected).toBe(false)
+  advance(1500)
+  expect(await call('getVersion')).toMatchObject({ version: '1.0.1-demo' })
+  await call('resetOnboarding')
+  expect(device.snapshot().onboarding.complete).toBe(false)
+  await call('acceptTerms', { version: 'demo' })
+  await call('completeTraining', { version: 'demo', recordFront: true, shareDrivingData: false })
+  expect(device.snapshot().onboarding.complete).toBe(true)
+  await save({ DemoIgnition: true, CalibrationParams: null })
+  expect(device.snapshot().services.extrinsicsCalibration?.calPerc).toBe(0)
+  advance(30000)
+  expect(device.snapshot().services.extrinsicsCalibration?.calStatus).toBe(1)
+  await save({ DoShutdown: true })
+  expect(device.connected).toBe(false)
+  device.resume()
+  advance(1500)
+  expect(device.connected).toBe(true)
+})
+
+test('demo terminal reaches subscribers, edits device state, and stays isolated from real peers', async () => {
+  const base = await WebAppClient.fromRandomKeys()
+  const demo = createDemoClient(base)
+  const output: any[] = []
+  const unsubscribe = demo.subscribeEvents((name, payload, from) => {
+    if (name === 'terminal' && from === DEMO_DEVICE_PUBLIC_KEY) output.push(payload)
+  })
+  try {
+    await demo.callMethod(DEMO_DEVICE_PUBLIC_KEY, 'saveParams', { params_to_update: { DemoIgnition: false } })
+    await demo.sendEvent(DEMO_DEVICE_PUBLIC_KEY, 'terminal', { action: 'open', sessionId: 'test' })
+    await demo.sendEvent(DEMO_DEVICE_PUBLIC_KEY, 'terminal', { action: 'input', sessionId: 'test', data: btoa('params put IsMetric false\rparams get IsMetric\r') })
+    expect(output[0].action).toBe('opened')
+    expect(
+      output
+        .filter((message) => message.action === 'data')
+        .map((message) => atob(message.data))
+        .join(''),
+    ).toContain('\r\nfalse\r\n')
+    expect(await demo.callMethod(DEMO_DEVICE_PUBLIC_KEY, 'getParams', { names: ['IsMetric'] })).toEqual({ IsMetric: false })
+    expect(base.peers[DEMO_DEVICE_PUBLIC_KEY]).toBeUndefined()
+    expect(demo.transportConnected('bluetooth', DEMO_DEVICE_PUBLIC_KEY)).toBe(false)
+    await expect(demo.callMethod(DEMO_DEVICE_PUBLIC_KEY, 'notImplemented')).rejects.toThrow('Unknown')
+  } finally {
+    unsubscribe()
+    demo.close()
+  }
+})
+
+test('demo CAN replay preserves frames, applies acknowledgement backpressure and loops monotonically', () => {
+  const source = new DemoCan({
+    count: 2,
+    fingerprint: 'TOYOTA RAV4 2019',
+    messages: [
+      {
+        key: '0:100',
+        address: 100,
+        bus: 0,
+        samples: [
+          { time: 0, hex: '01AB', valid: true },
+          { time: 0.01, hex: '02CD', valid: true },
+        ],
+      },
+    ],
+  })
+  const receiver = new LiveCanData()
+  for (let sequence = 1; sequence <= 8; sequence++) {
+    const packet = source.next(10)!
+    expect(packet.sequence).toBe(sequence)
+    receiver.receive(packet)
+  }
+  expect(source.next(10)).toBeUndefined()
+  source.ack(8)
+  const packet = source.next(10)!
+  receiver.receive(packet)
+  expect(packet.sequence).toBe(9)
+  expect(receiver.snapshot().count).toBe(9)
+  expect(receiver.snapshot().messages[0].samples[1].hex).toBe('02CD')
+  expect(() => source.ack(100)).toThrow('acknowledgement')
+})
+
+test('parked leases, time challenges, invitations, revocation and uploads enforce their lifecycle', async () => {
+  const { device, call, save, advance } = setup()
+  const lease = 'a'.repeat(32)
+  await expect(call('getPairingUrl')).rejects.toThrow('DemoIgnition')
+  await save({ DemoIgnition: false })
+  await call('setLiveLighting', { lease, led: { color: '#112233', brightness: 50 }, irMa: 0 })
+  expect(device.cameraBrightness('driver')).toBe(0.25)
+  await expect(call('setLiveLighting', { lease: 'b'.repeat(32), led: null, irMa: 10 })).rejects.toThrow('Another')
+  advance(5000)
+  expect(device.cameraBrightness('driver')).toBe(1)
+  await call('setLiveLighting', { lease: 'b'.repeat(32), led: null, irMa: 185 })
+  expect(device.cameraBrightness('driver')).toBe(1.25)
+  const challenge = (await call('getTimeChallenge')) as { challenge: string }
+  expect(await call('syncTime', { ...challenge, unixTimeMs: Date.now() })).toMatchObject({ accepted: true })
+  await expect(call('syncTime', { ...challenge, unixTimeMs: Date.now() })).rejects.toThrow('already used')
+  const invitation = (await call('getPairingUrl')) as string
+  expect(demoInvitation(new URLSearchParams(new URL(invitation).hash.slice(1)).get('token')!)?.publicKey).toBe(DEMO_DEVICE_PUBLIC_KEY)
+  expect(demoInvitation('real-device-token')).toBeUndefined()
+  const paths = ['routes/demo-drive/0/fcamera.mp4']
+  expect(await call('requestRouteUpload', { paths })).toEqual({ queued: paths, uploaded: [] })
+  advance(3000)
+  expect(await call('getRouteUploadProgress', {})).toMatchObject({ sent: 1000000, total: 1000000 })
+  expect(await call('requestRouteUpload', { paths })).toEqual({ queued: [], uploaded: paths })
+  await expect(call('requestRouteUpload', { paths: ['routes/real-device/0/fcamera.mp4'] })).rejects.toThrow('unavailable')
+  await call('removeAuthorizedPeer', { publicKey: 'app' })
+  expect(device.connected).toBe(false)
+  await expect(call('getAllParams')).rejects.toThrow('offline')
+})
+
+test('native transport shutdown cannot disconnect the active local demo', async () => {
+  const base = await WebAppClient.fromRandomKeys()
+  Object.defineProperty(base, 'native', { value: true })
+  base.configure = () => base.ontransportchange?.({ kind: 'web', connected: false, connecting: false })
+  const demo = createDemoClient(base)
+  let connected = false
+  demo.ontransportchange = (state) => {
+    connected = state.connected
+  }
+  try {
+    demo.configure({ peer: DEMO_DEVICE_PUBLIC_KEY, bluetoothDevices: {}, active: true, pairing: false, relay: 'wss://api.asius.ai' })
+    expect(connected).toBe(true)
+    base.ontransportchange?.({ kind: 'web', connected: false, connecting: false })
+    expect(connected).toBe(true)
+    demo.configure({ peer: DEMO_DEVICE_PUBLIC_KEY, bluetoothDevices: {}, active: false, pairing: false, relay: 'wss://api.asius.ai' })
+    expect(demo.transportConnected('web', DEMO_DEVICE_PUBLIC_KEY)).toBe(false)
+  } finally {
+    demo.close()
+  }
+})

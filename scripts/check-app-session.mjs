@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+
+// Exercise the composed hooks with delayed device RPCs and real React effects.
+const origin = process.env.TEST_URL || 'http://localhost:4100'
+const browser = await chromium.launch({ headless: true })
+try {
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.route('**/session-refactor-test', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<div id="root"></div><script type="module" src="/session-refactor-fixture.js"></script>',
+    }),
+  )
+  await page.route('**/session-refactor-fixture.js', (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+import RefreshRuntime from '/@react-refresh';
+RefreshRuntime.injectIntoGlobalHook(window);
+window.$RefreshReg$ = () => {}; window.$RefreshSig$ = () => type => type;
+window.__vite_plugin_react_preamble_installed__ = true;
+const React = (await import('/node_modules/.vite/dev-${new URL(origin).port}/deps/react.js')).default;
+const {createRoot} = (await import('/node_modules/.vite/dev-${new URL(origin).port}/deps/react-dom_client.js')).default;
+// Use Vite's exact module URL so the hook and harness share one router context.
+const sessionSource = await (await fetch('/src/use-app-session.ts')).text();
+const routerPath = sessionSource.split('"').find(part => part.startsWith('/node_modules/.vite/dev-${new URL(origin).port}/deps/react-router.js'));
+const {BrowserRouter} = await import(routerPath);
+const {useAppSession} = await import('/src/use-app-session.ts');
+const {ControlsSettings} = await import('/src/controls-page.tsx');
+localStorage.clear();
+history.replaceState({}, '', '/first');
+window.calls = [];
+window.sessionCloseCount = 0;
+window.pending = [];
+window.delayNetwork = false;
+const client = {
+  publicKey: 'test-app', native: false,
+  peers: {first: {publicKey:'first', label:'First'}, second: {publicKey:'second', label:'Second'}},
+  configure(options) {
+    window.calls.push(['configure', options.peer]);
+    this.ontransportchange?.({kind:'web', connected:true, connecting:false});
+    this.onpeeractivity?.('web', options.peer);
+  },
+  callMethod(peer, method, params) {
+    window.calls.push([method, peer, params]);
+    if (method === 'getNetworkState') {
+      if (window.delayNetwork) return new Promise(resolve => window.pending.push({peer, resolve}));
+      return Promise.resolve({capabilities:{hotspot:false, cellular:false}, wifi:{ssid:peer}});
+    }
+    if (method === 'getTailscaleState') return Promise.resolve({running:false, connected:false});
+    if (method === 'getParams') return Promise.resolve({UpdaterTargetBranch:'master'});
+    if (method === 'getMessage') return Promise.resolve({[params.service]:{}});
+    if (method === 'saveParams') return Promise.resolve({VoiceAlertsEnabled:'ok'});
+    throw Error('Unexpected method: ' + method);
+  },
+  close() { window.sessionCloseCount++; },
+};
+window.client = client;
+function Harness() {
+  const session = useAppSession({client, onIdentityReset() {}});
+  window.session = session;
+  return session.mode === 'controls' ? React.createElement(ControlsSettings, {session}) : React.createElement('div', null, session.to + ':' + session.mode);
+}
+const root = createRoot(document.getElementById('root'));
+window.unmount = () => root.unmount();
+root.render(React.createElement(BrowserRouter, null, React.createElement(Harness)));
+`,
+    }),
+  )
+  await page.goto(`${origin}/session-refactor-test`)
+  await page
+    .waitForFunction(() => window.session?.settings.networkState?.wifi?.ssid === 'first')
+    .catch(async (error) => {
+      console.error(errors, await page.evaluate(() => ({ calls: window.calls, state: window.session && { status: window.session.status, peer: window.session.to } })))
+      throw error
+    })
+  await page.evaluate(() => window.client.onevent('liveState', { ignition: false, params: {}, services: { deviceState: {}, peripheralState: {} } }, 'first'))
+  await page.waitForFunction(() => window.session.ignitionOff)
+  await page.evaluate(() => window.session.setMode('controls'))
+  await page.getByText('No calibration data is available from the device yet.').waitFor()
+  await page.evaluate(() => {
+    const savedCalibration = { calStatus: 'recalibrating', calPerc: 35, rpyCalib: [0, 0.1, 0], height: [1.25] }
+    window.client.onevent('liveState', { ignition: false, savedCalibration, services: { deviceState: {}, peripheralState: {} } }, 'first')
+  })
+  await page.getByText('Last calibration saved on the device.').waitFor()
+  await page.getByText('1.25 m').waitFor()
+  await page.getByText('Waiting for current device data.').waitFor({ timeout: 6500 })
+  assert.equal(await page.getByText('1.25 m').count(), 0)
+  await page.evaluate(() => window.session.setMode('network'))
+  await page.waitForFunction(() => window.session.mode === 'network')
+  await page.evaluate(() => window.session.settings.saveParams({ VoiceAlertsEnabled: true }))
+  await page.waitForFunction(() => window.session.params.VoiceAlertsEnabled === true)
+  await page.evaluate(() => {
+    window.session.settings.setNetworksOpen(true)
+    window.session.settings.setNetworkError('old device error')
+    window.delayNetwork = true
+  })
+  await page.waitForFunction(() => window.pending.some((request) => request.peer === 'first'))
+  await page.evaluate(() => window.session.selectPeerOnCurrentPage('second'))
+  await page.waitForFunction(() => window.session.to === 'second' && window.session.mode === 'network')
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      fresh: window.session.deviceDataFresh,
+      ignitionOff: window.session.ignitionOff,
+      network: window.session.settings.networkState ?? null,
+      error: window.session.settings.networkError,
+      open: window.session.settings.networksOpen,
+      closed: window.sessionCloseCount,
+    })),
+    { fresh: false, ignitionOff: false, network: null, error: '', open: false, closed: 0 },
+  )
+  await page.evaluate(() => {
+    window.delayNetwork = false
+    window.pending.splice(0).forEach(({ resolve }) => resolve({ capabilities: {}, wifi: { ssid: 'stale-first' } }))
+  })
+  await page.waitForFunction(() => window.session.settings.networkState?.wifi?.ssid === 'second')
+  await page.evaluate(() => window.session.setMode('software'))
+  await page.waitForFunction(() => window.session.settings.branchInput === 'master')
+  await page.evaluate(() => window.session.setMode('overview'))
+  await page.waitForFunction(() => window.session.mode === 'overview')
+  assert.equal(await page.evaluate(() => window.sessionCloseCount), 0, 'Page changes must not close the session')
+  await page.evaluate(() => window.unmount())
+  assert.equal(await page.evaluate(() => window.sessionCloseCount), 1, 'Unmount must close the session once')
+  assert.deepEqual(errors, [])
+  console.log('App session: parked calibration, page changes, settings writes, device reset, delayed RPC isolation, and teardown passed.')
+} finally {
+  await browser.close()
+}

@@ -1,0 +1,170 @@
+.parameter-editor {
+  min-width: 0;
+}
+.parameter-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.parameter-heading p,
+.parameter-status,
+.parameter-input-area p {
+  font-size: 12px;
+  color: var(--sheet-muted);
+  line-height: 1.5;
+}
+.parameter-heading p {
+  margin-top: 4px;
+}
+.parameter-filters {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0 12px;
+}
+.parameter-filters label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  color: var(--sheet-muted);
+  padding: 0 12px;
+}
+.parameter-filters label,
+.parameter-filters select,
+.parameter-input-area input,
+.parameter-input-area textarea {
+  border: 1px solid var(--sheet-border);
+  border-radius: 10px;
+  background: var(--sheet-raised);
+}
+.parameter-filters input {
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  outline: none;
+  height: 44px;
+  font-size: 14px;
+}
+.parameter-filters select {
+  max-width: 120px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--sheet-text);
+}
+.parameter-list {
+  overflow: hidden;
+  border: 1px solid var(--sheet-border);
+  border-radius: 12px;
+}
+.parameter-list:empty {
+  display: none;
+}
+.parameter-row + .parameter-row {
+  border-top: 1px solid var(--sheet-border);
+}
+.parameter-summary {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 13px 12px;
+  gap: 10px;
+  text-align: left;
+}
+.parameter-summary:hover,
+.parameter-row.is-open {
+  background: var(--sheet-raised);
+}
+.parameter-summary > svg {
+  flex-shrink: 0;
+  color: var(--sheet-muted);
+}
+.parameter-identity {
+  min-width: 0;
+  flex: 1;
+}
+.parameter-identity strong {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 500;
+}
+.parameter-preview {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--sheet-muted);
+}
+.parameter-type {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--sheet-muted);
+  padding: 3px 6px;
+  border: 1px solid var(--sheet-border);
+  border-radius: 5px;
+}
+.parameter-input-area {
+  display: grid;
+  gap: 10px;
+  padding: 0 12px 14px;
+}
+.parameter-input-area > label {
+  font-size: 12px;
+  color: var(--sheet-muted);
+}
+.parameter-input-area input,
+.parameter-input-area textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 11px;
+  outline: none;
+  color: inherit;
+  font-size: 14px;
+}
+.parameter-input-area textarea {
+  resize: vertical;
+}
+.parameter-input-area .parameter-code {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.parameter-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.parameter-input-area .parameter-error,
+.parameter-error {
+  color: #f87171;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.parameter-error button {
+  color: #60a5fa;
+  text-decoration: underline;
+}
+.parameter-status {
+  margin: 0 0 12px;
+}
+.parameter-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 5px 0;
+}
+.parameter-file input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.parameter-file.is-disabled {
+  opacity: 0.4;
+  cursor: default;
+}

@@ -1,0 +1,315 @@
+name: Android release
+
+on:
+  push:
+    branches: [release]
+  workflow_dispatch:
+    inputs:
+      publish_to_play:
+        description: Publish this build to Google Play
+        required: true
+        default: true
+        type: boolean
+      play_track:
+        description: Google Play release tracks
+        required: true
+        default: production-and-internal
+        type: choice
+        options:
+          - production-and-internal
+          - production
+          - open
+          - internal
+          - internal-sharing
+      submit_for_review:
+        description: Submit the public release for Google review instead of saving a draft
+        required: true
+        default: true
+        type: boolean
+      version_code:
+        description: Optional Play version code override
+        required: false
+        type: string
+      version_name:
+        description: Optional display version (defaults to package version + CI run)
+        required: false
+        type: string
+      internal_version_code:
+        description: Promote this existing production build to internal testing without rebuilding
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  promote-internal:
+    if: github.ref == 'refs/heads/release' && github.event_name == 'workflow_dispatch' && inputs.internal_version_code != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Promote production build to internal testing
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          ANDROID_VERSION_CODE: ${{ inputs.internal_version_code }}
+        run: bun scripts/promote-android-internal.ts
+
+  build:
+    if: github.ref == 'refs/heads/release' && (github.event_name == 'push' || inputs.internal_version_code == '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+
+      - name: Install dependencies
+        # Frozen installs use reviewed lock files, including recent security fixes.
+        run: bun install --frozen-lockfile --minimum-release-age 0
+
+      - name: Test app
+        run: bun test
+
+      - name: Require native map token
+        env:
+          MAPBOX_APP_TOKEN: ${{ vars.MAPBOX_APP_TOKEN }}
+        run: |
+          test -n "$MAPBOX_APP_TOKEN" || {
+            echo "MAPBOX_APP_TOKEN is not configured" >&2
+            exit 1
+          }
+
+      - name: Select release version
+        id: release
+        env:
+          PUBLISH_TO_PLAY: ${{ github.event_name == 'push' || inputs.publish_to_play }}
+          REQUESTED_PLAY_TRACK: ${{ inputs.play_track || 'production-and-internal' }}
+          SUBMIT_FOR_REVIEW: ${{ github.event_name == 'push' || inputs.submit_for_review }}
+          REQUESTED_VERSION_CODE: ${{ inputs.version_code }}
+          REQUESTED_VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          case "$REQUESTED_PLAY_TRACK" in
+            internal) publisher_track=internal; publisher_status=completed ;;
+            production-and-internal|production|open)
+              publisher_track="$REQUESTED_PLAY_TRACK"
+              if test "$REQUESTED_PLAY_TRACK" = production-and-internal; then publisher_track=production,internal; fi
+              if test "$REQUESTED_PLAY_TRACK" = open; then publisher_track=beta; fi
+              publisher_status=draft
+              if test "$SUBMIT_FOR_REVIEW" = true; then publisher_status=completed; fi
+              ;;
+            internal-sharing) publisher_track=internal-sharing; publisher_status=completed ;;
+            *) echo "Unsupported Play track: $REQUESTED_PLAY_TRACK" >&2; exit 1 ;;
+          esac
+
+          version_code="$REQUESTED_VERSION_CODE"
+          if test -z "$version_code"; then
+            # Continue above releases from the former integration workflow.
+            # Reserve 99 attempts per run without reusing another run's version.
+            if test "$GITHUB_RUN_ATTEMPT" -gt 99; then
+              echo "Start a new workflow run after 99 attempts" >&2
+              exit 1
+            fi
+            version_code=$((2031000000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))
+          fi
+          case "$version_code" in
+            *[!0-9]*|'') echo "version_code must be a positive integer" >&2; exit 1 ;;
+          esac
+          if test "$version_code" -lt 1 || test "$version_code" -gt 2100000000; then
+            echo "version_code must be from 1 through 2100000000" >&2
+            exit 1
+          fi
+
+          version_name="$REQUESTED_VERSION_NAME"
+          if test -z "$version_name"; then
+            package_version=$(bun -e "process.stdout.write(require('./package.json').version)")
+            release_channel=ci
+            if test "$PUBLISH_TO_PLAY" = true; then
+              release_channel="${REQUESTED_PLAY_TRACK%-and-internal}"
+            fi
+            version_name="${package_version}-${release_channel}.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          fi
+          case "$version_name" in
+            *[!0-9A-Za-z._-]*|'') echo "version_name must be filename-safe" >&2; exit 1 ;;
+          esac
+          if test "${#version_name}" -gt 100; then
+            echo "version_name must be no longer than 100 characters" >&2
+            exit 1
+          fi
+
+          echo "version_code=$version_code" >> "$GITHUB_OUTPUT"
+          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          echo "publisher_status=$publisher_status" >> "$GITHUB_OUTPUT"
+          echo "publisher_track=$publisher_track" >> "$GITHUB_OUTPUT"
+          echo "Building Asius $version_name ($version_code)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build web assets
+        env:
+          MAPBOX_APP_TOKEN: ${{ vars.MAPBOX_APP_TOKEN }}
+        run: bun run build --mode native
+
+      - name: Generate Android project
+        env:
+          ANDROID_VERSION_CODE: ${{ steps.release.outputs.version_code }}
+          ANDROID_VERSION_NAME: ${{ steps.release.outputs.version_name }}
+          MAPBOX_APP_TOKEN: ${{ vars.MAPBOX_APP_TOKEN }}
+        run: bun run android:sync
+
+      - name: Test native Android core
+        working-directory: android
+        run: ./gradlew testReleaseUnitTest
+
+      - name: Configure signing
+        if: inputs.play_track != 'internal-sharing'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+
+      - name: Build signed release bundle and APK
+        working-directory: android
+        env:
+          ASIUS_ANDROID_TEST_SIGNING: ${{ inputs.play_track == 'internal-sharing' && 'true' || 'false' }}
+          ANDROID_KEYSTORE_FILE: ${{ github.workspace }}/android/app/release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew bundleRelease assembleRelease
+
+      - name: Verify and collect release files
+        env:
+          VERSION_CODE: ${{ steps.release.outputs.version_code }}
+          VERSION_NAME: ${{ steps.release.outputs.version_name }}
+        run: |
+          bundle=android/app/build/outputs/bundle/release/app-release.aab
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          jarsigner -verify "$bundle" | tee /tmp/asius-jarsigner-output
+          grep -q "jar verified" /tmp/asius-jarsigner-output
+          bun scripts/verify-android-release.ts "$apk"
+
+          mkdir -p dist/android
+          cp "$bundle" "dist/android/asius-${VERSION_NAME}-${VERSION_CODE}.aab"
+          cp "$apk" "dist/android/asius-${VERSION_NAME}-${VERSION_CODE}.apk"
+
+      - name: Create GitHub prerelease
+        if: inputs.play_track != 'internal-sharing'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ steps.release.outputs.version_code }}
+          VERSION_NAME: ${{ steps.release.outputs.version_name }}
+        run: |
+          gh release create "android-$VERSION_CODE" dist/android/* \
+            --target "$GITHUB_SHA" \
+            --title "Asius Android $VERSION_NAME ($VERSION_CODE)" \
+            --notes "Signed Android release built from commit $GITHUB_SHA." \
+            --prerelease
+
+      - name: Require Google Play credential
+        if: (github.event_name == 'push' || inputs.publish_to_play) && inputs.play_track != 'internal-sharing'
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          test -n "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" || {
+            echo "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not configured" >&2
+            exit 1
+          }
+
+      - name: Publish to Google Play
+        if: (github.event_name == 'push' || inputs.publish_to_play) && inputs.play_track != 'internal-sharing'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ai.asius.app
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          tracks: ${{ steps.release.outputs.publisher_track }}
+          status: ${{ steps.release.outputs.publisher_status }}
+          releaseName: ${{ steps.release.outputs.version_name }}
+          changesNotSentForReview: ${{ vars.GOOGLE_PLAY_REVIEW_IN_CONSOLE == 'true' }}
+
+      - name: Save release APK
+        if: inputs.play_track == 'internal-sharing'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Summarize release
+        env:
+          PUBLISHED: ${{ github.event_name == 'push' || inputs.publish_to_play }}
+          PLAY_TRACK: ${{ inputs.play_track || 'production-and-internal' }}
+          PUBLISHER_TRACKS: ${{ steps.release.outputs.publisher_track }}
+          SUBMIT_FOR_REVIEW: ${{ github.event_name == 'push' || inputs.submit_for_review }}
+          REVIEW_IN_CONSOLE: ${{ vars.GOOGLE_PLAY_REVIEW_IN_CONSOLE }}
+          VERSION_CODE: ${{ steps.release.outputs.version_code }}
+          VERSION_NAME: ${{ steps.release.outputs.version_name }}
+        run: |
+          echo "- Version: $VERSION_NAME ($VERSION_CODE)" >> "$GITHUB_STEP_SUMMARY"
+          if test "$PLAY_TRACK" = internal-sharing; then
+            echo "- Release APK saved. See the upload job for Play installation status." >> "$GITHUB_STEP_SUMMARY"
+          elif test "$PUBLISHED" = true; then
+            echo "- Play release tracks: $PUBLISHER_TRACKS" >> "$GITHUB_STEP_SUMMARY"
+            if test "$PLAY_TRACK" = production-and-internal || test "$PLAY_TRACK" = production || test "$PLAY_TRACK" = open; then
+              if test "$SUBMIT_FOR_REVIEW" = true && test "$REVIEW_IN_CONSOLE" = true; then
+                echo "- Uploaded to Play. Send the changes for review from Play Console; API submission is unavailable for this account." >> "$GITHUB_STEP_SUMMARY"
+              elif test "$SUBMIT_FOR_REVIEW" = true; then
+                echo "- Release submitted. Check Play Console approval and availability before announcing publication." >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "- Release saved as a draft. It is not available to users." >> "$GITHUB_STEP_SUMMARY"
+              fi
+            fi
+          else
+            echo "- Built without publishing to Play." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  share-internal:
+    name: Upload release to Internal App Sharing
+    needs: build
+    if: inputs.publish_to_play && inputs.play_track == 'internal-sharing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-release-apk
+          path: android-release
+      - name: Upload to Internal App Sharing
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: bun scripts/share-android-test.ts android-release/app-release.apk

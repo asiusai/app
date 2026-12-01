@@ -1,0 +1,3 @@
+Choose your own recording storage server. Routes now open from each device's selected server, including shared routes.
+
+Recording encryption stays on by default. You can turn it off in device settings for local debugging.

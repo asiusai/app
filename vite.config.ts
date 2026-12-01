@@ -1,0 +1,122 @@
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
+import { VitePWA } from 'vite-plugin-pwa'
+import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { publicMapboxToken } from './scripts/mapbox-token.ts'
+
+export default defineConfig(({ mode }) => ({
+  define: { 'import.meta.env.VITE_MAPBOX_TOKEN': JSON.stringify(publicMapboxToken(mode === 'native' ? 'app' : 'web')) },
+  plugins: [
+    {
+      name: 'separate-dev-server-caches',
+      config(config, { command }) {
+        if (command !== 'serve') return
+        return { cacheDir: resolve(import.meta.dirname, `node_modules/.vite/dev-${config.server?.port ?? 4100}`) }
+      },
+    },
+    {
+      name: 'bundled-content-security-policy',
+      apply: 'build',
+      transformIndexHtml() {
+        const headers = readFileSync(new URL('./public/_headers', import.meta.url), 'utf8')
+        const policy = headers.match(/^\s+Content-Security-Policy: (.+)$/m)?.[1]
+        if (!policy) throw new Error('App CSP is missing')
+        return [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy.replace(/;?\s*frame-ancestors[^;]*/g, '') }, injectTo: 'head-prepend' }]
+      },
+    },
+    tailwindcss(),
+    react(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      manifest: {
+        name: 'Asius',
+        short_name: 'Asius',
+        description: 'Control and monitor your Asius device',
+        background_color: '#09090b',
+        theme_color: '#09090b',
+        start_url: '/',
+        id: '/',
+        display: 'standalone',
+        icons: [
+          {
+            src: '/pwa-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+          },
+          {
+            src: '/pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+          },
+          {
+            src: '/maskable-icon-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+        ],
+      },
+      pwaAssets: { config: 'pwa-assets.config.ts', injectThemeColor: false },
+      workbox: {
+        navigateFallback: '/index.html',
+        // Keep device controls offline. Fetch recording tools and each car's
+        // database only when used; these are still bundled in native apps.
+        globIgnores: ['assets/dbc/**', 'assets/mediabunny-*-encoder-*.js', 'assets/route-render-*.js', 'assets/output-*.js', 'assets/route-log-worker-*.js', 'assets/route-hevc*.js', 'assets/hevc-decode-*.wasm'],
+        globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webp,woff,woff2,wasm}'],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/assets/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'optional-app-assets',
+              cacheableResponse: { statuses: [200] },
+              expiration: { maxEntries: 128, maxAgeSeconds: 30 * 24 * 60 * 60 },
+            },
+          },
+          {
+            urlPattern: /^https:\/\/fonts\.googleapis\.com/,
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'google-fonts-stylesheets' },
+          },
+          {
+            urlPattern: /^https:\/\/fonts\.gstatic\.com/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'google-fonts-webfonts',
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxAgeSeconds: 365 * 24 * 60 * 60, maxEntries: 30 },
+            },
+          },
+        ],
+      },
+    }),
+  ],
+  // The worker imports this CommonJS WASM factory directly. Prebundle it for dev,
+  // as Rollup already does for production builds.
+  optimizeDeps: { entries: ['index.html'], include: ['@hevcjs/hevc-decode.js', 'capnp-ts', 'fzstd', '@commaai/wasm-bz2'] },
+  server: {
+    // Native generation and retired local build output must not reload the web app.
+    watch: { ignored: ['android', 'ios', '.cabana-build'].map((directory) => resolve(import.meta.dirname, directory, '**')) },
+    port: 4100,
+    strictPort: true,
+  },
+  resolve: {
+    dedupe: ['react', 'react-dom'],
+    alias: {
+      '@hevcjs/hevc-decode.js': resolve(import.meta.dirname, 'node_modules/@hevcjs/core/dist/wasm/hevc-decode.js'),
+    },
+  },
+  build: {
+    target: 'esnext',
+    rollupOptions: {
+      output: {
+        chunkFileNames: (chunk) => (chunk.facadeModuleId?.includes('/src/dbc/') ? 'assets/dbc/[name]-[hash].js' : 'assets/[name]-[hash].js'),
+        // Load the BLE client's web implementation with the client itself,
+        // instead of fetching another module at the first connection attempt.
+        manualChunks: (id) => (id.includes('/@capacitor-community/bluetooth-le/') ? 'bluetooth' : undefined),
+      },
+    },
+  },
+}))

@@ -1,0 +1,47 @@
+.video-fullscreen-content {
+  display: contents;
+}
+.video-fullscreen[data-fullscreen="true"] :is(.device-live-stage, .route-video-frame) {
+  touch-action: none;
+}
+.video-fullscreen[data-fullscreen="true"]:is(:fullscreen, :popover-open) {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+  color: #fff;
+}
+.video-fullscreen[data-fullscreen="true"] > .video-fullscreen-content {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  --video-width: 100vw;
+  --video-height: 100dvh;
+}
+/* Keep the video and controls in landscape when the OS cannot rotate the screen. */
+@media (orientation: portrait) and (pointer: coarse) {
+  .video-fullscreen[data-fullscreen="true"] > .video-fullscreen-content {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 100dvh;
+    height: 100vw;
+    transform: translate(-50%, -50%) rotate(90deg);
+    --video-width: 100dvh;
+    --video-height: 100vw;
+  }
+  .video-fullscreen[data-fullscreen="true"] .live-lighting-panel {
+    inset: 50% auto auto 50%;
+    width: min(280px, calc(100dvh - 32px));
+    max-height: calc(100vw - 32px);
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+}
