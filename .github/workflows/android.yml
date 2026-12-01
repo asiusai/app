@@ -228,18 +228,25 @@ jobs:
           path: dist/android/*
           if-no-files-found: error
 
-      - name: Create GitHub prerelease
-        if: (github.event_name == 'push' || inputs.publish_to_play) && inputs.play_track != 'internal-sharing'
+      - name: Publish signed Android download
+        if: inputs.play_track != 'internal-sharing'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_CODE: ${{ steps.release.outputs.version_code }}
           VERSION_NAME: ${{ steps.release.outputs.version_name }}
         run: |
+          # Keep the homepage on the highest signed version when rebuilding an older release.
+          highest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+            sed -n 's/^android-\([0-9][0-9]*\)$/\1/p' | sort -nr | sed -n '1p')
+          latest=false
+          if (( VERSION_CODE >= ${highest:-0} )); then latest=true; fi
+          mv "dist/android/asius-${VERSION_NAME}-${VERSION_CODE}.apk" dist/android/asius.apk
           gh release create "android-$VERSION_CODE" dist/android/* \
             --target "$GITHUB_SHA" \
             --title "Asius Android $VERSION_NAME ($VERSION_CODE)" \
             --notes "Signed Android release built from commit $GITHUB_SHA." \
-            --prerelease
+            --latest="$latest"
 
       - name: Require Google Play credential
         if: (github.event_name == 'push' || inputs.publish_to_play) && inputs.play_track != 'internal-sharing'
