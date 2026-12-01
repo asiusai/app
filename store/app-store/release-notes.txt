@@ -1,3 +1,2 @@
-Choose your own recording storage server. Routes now open from each device's selected server, including shared routes.
-
-Recording encryption stays on by default. You can turn it off in device settings for local debugging.
+Remote connections now use the updated Asius service address.
+Update your device to the latest software to keep remote access, live video, and navigation working away from Bluetooth range.
