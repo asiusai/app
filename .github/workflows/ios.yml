@@ -34,10 +34,10 @@ concurrency:
 jobs:
   build:
     if: github.ref == 'refs/heads/release'
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 35
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     outputs:
       build_number: ${{ steps.release.outputs.build_number }}
       version_name: ${{ steps.release.outputs.version_name }}
@@ -49,10 +49,16 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Show build environment
+      - name: Verify build SDK
         run: |
           sw_vers
           xcodebuild -version
+          sdk_version=$(xcrun --sdk iphoneos --show-sdk-version)
+          if ! [[ "$sdk_version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || test "${sdk_version%%.*}" -lt 27; then
+            echo "iOS 27 SDK or later is required; found $sdk_version" >&2
+            exit 1
+          fi
+          echo "- Build SDK: iOS $sdk_version" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install dependencies
         # Frozen installs use reviewed lock files, including recent security fixes.
@@ -234,6 +240,17 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app_path/Info.plist")" = ai.asius.app
           test "$(plutil -extract CFBundleShortVersionString raw "$app_path/Info.plist")" = "$VERSION_NAME"
           test "$(plutil -extract CFBundleVersion raw "$app_path/Info.plist")" = "$BUILD_NUMBER"
+          python3 - "$app_path/Info.plist" <<'PY'
+          import os, plistlib, re, sys
+          with open(sys.argv[1], 'rb') as source:
+              info = plistlib.load(source)
+          sdk = info.get('DTSDKName', '')
+          version = re.fullmatch(r'iphoneos(\d+)(?:\.\d+)*', sdk)
+          if not version or int(version[1]) < 27:
+              sys.exit(f'Exported app requires iOS 27 SDK or later; found {sdk!r}')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write(f'- Verified exported SDK: {sdk}\n')
+          PY
           plutil -lint "$app_path/PrivacyInfo.xcprivacy"
           test "$(plutil -extract NSPrivacyAccessedAPITypes.0.NSPrivacyAccessedAPIType raw "$app_path/PrivacyInfo.xcprivacy")" = NSPrivacyAccessedAPICategorySystemBootTime
           test "$(plutil -extract NSPrivacyAccessedAPITypes.0.NSPrivacyAccessedAPITypeReasons.0 raw "$app_path/PrivacyInfo.xcprivacy")" = 35F9.1

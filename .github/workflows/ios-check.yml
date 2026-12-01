@@ -3,7 +3,7 @@ name: iOS validation
 on:
   push:
     branches: [master]
-    paths: ['native/ios/**', 'scripts/configure-ios.ts', '.github/workflows/ios-check.yml']
+    paths: ['native/ios/**', 'scripts/configure-ios.ts', '.github/workflows/ios-check.yml', '.github/workflows/ios.yml']
   workflow_dispatch:
 
 permissions:
@@ -11,12 +11,22 @@ permissions:
 
 jobs:
   validate:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 30
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
+      - name: Verify build SDK
+        run: |
+          sw_vers
+          xcodebuild -version
+          sdk_version=$(xcrun --sdk iphoneos --show-sdk-version)
+          if ! [[ "$sdk_version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || test "${sdk_version%%.*}" -lt 27; then
+            echo "iOS 27 SDK or later is required; found $sdk_version" >&2
+            exit 1
+          fi
+          echo "- Build SDK: iOS $sdk_version" >> "$GITHUB_STEP_SUMMARY"
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
