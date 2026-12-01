@@ -1,2 +1,2 @@
-Remote connections now use the updated Asius service address.
-Update your device to the latest software to keep remote access, live video, and navigation working away from Bluetooth range.
+The app now takes less space on your phone.
+Demo videos and driving data download when needed. An internet connection is required to load them.

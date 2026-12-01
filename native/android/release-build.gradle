@@ -1,0 +1,19 @@
+android {
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            // Replace Capacitor's default rules, which disable optimization.
+            setProguardFiles([getDefaultProguardFile('proguard-android-optimize.txt'), file('proguard-rules.pro')])
+        }
+    }
+    splits {
+        abi {
+            // AGP cannot shrink an AAB and split APKs in the same invocation.
+            enable providers.gradleProperty('asiusSplitApks').map { it.toBoolean() }.getOrElse(true)
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'
+            universalApk false
+        }
+    }
+}

@@ -2,11 +2,11 @@ import { parseRouteLog, parseRouteLogData } from './route-log-client.ts'
 import type { RouteCanLog } from './route-can-data.ts'
 import type { RouteLog } from './route-log.ts'
 import { RouteFileCache } from './route-file-cache.ts'
+import { fetchDemoAsset } from './demo-asset.ts'
 
 const rawLogs = new RouteFileCache(
   async (_file, signal) => {
-    const response = await fetch('/demo-route-rlog.zst', { signal })
-    if (!response.ok) throw new Error('Could not load demo driving data')
+    const response = await fetchDemoAsset('/demo-route-rlog.zst', { signal })
     return new Uint8Array(await response.arrayBuffer())
   },
   (bytes) => bytes.byteLength,
@@ -37,7 +37,7 @@ export async function loadDemoLog(signal: AbortSignal): Promise<RouteLog> {
 }
 
 export function prepareDemoLog(log: RouteLog) {
-  // The bundled videos start 30 seconds into the original segment. Encoder
+  // The sample videos start 30 seconds into the original segment. Encoder
   // timestamps retain that segment's origin, even though the log is cropped.
   for (const camera of ['road', 'wideRoad', 'driver'] as const) {
     const origin = log.origins[camera]

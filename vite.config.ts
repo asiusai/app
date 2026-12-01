@@ -4,11 +4,23 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
+import { readdir, rm } from 'node:fs/promises'
 import { publicMapboxToken } from './scripts/mapbox-token.ts'
 
 export default defineConfig(({ mode }) => ({
   define: { 'import.meta.env.VITE_MAPBOX_TOKEN': JSON.stringify(publicMapboxToken(mode === 'native' ? 'app' : 'web')) },
   plugins: [
+    {
+      name: 'host-demo-media-on-web',
+      apply: 'build',
+      async writeBundle({ dir }) {
+        if (mode !== 'native' || !dir) return
+        // Vite copies public/ before this hook. Keep media in web deployments only.
+        for (const name of await readdir(dir)) {
+          if (/^demo-.*\.(mp4|zst)$/.test(name)) await rm(resolve(dir, name))
+        }
+      },
+    },
     {
       name: 'separate-dev-server-caches',
       config(config, { command }) {

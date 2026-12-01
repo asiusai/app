@@ -30,6 +30,10 @@ export function DemoRoutes({ appClient, owner, onBack, children }: RoutesProps) 
   const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({})
   const [uploadError, setUploadError] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [assetError, setAssetError] = useState('')
+  const [assetRetry, setAssetRetry] = useState(0)
+  const [downloadError, setDownloadError] = useState('')
+  const [downloading, setDownloading] = useState('')
   const upload = async (requested: RouteBrowserFile[]) => {
     setUploading(true)
     setUploadError('')
@@ -77,23 +81,49 @@ export function DemoRoutes({ appClient, owner, onBack, children }: RoutesProps) 
   const onTime = useCallback((time: number) => {
     position.current = time
   }, [])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Retry reloads failed hosted sample metadata.
   useEffect(() => {
-    let active = true
+    const abort = new AbortController()
+    setAssetError('')
     void Promise.all(
       Object.entries(footage).map(async ([name, path]) => {
-        const response = await fetchDemoAsset(path, { head: true })
+        const response = await fetchDemoAsset(path, { head: true, signal: abort.signal })
         const size = Number(response.headers.get('content-range')?.split('/')[1] ?? response.headers.get('content-length')) || 0
         return { name, path: `routes/demo-drive/0/${name}`, segment: 0, size, bundled: name !== 'fcamera.mp4' }
       }),
-    ).then((files) => {
-      if (active) setFiles(files)
-    })
-    return () => {
-      active = false
-    }
-  }, [])
+    )
+      .then((files) => {
+        if (!abort.signal.aborted) setFiles(files)
+      })
+      .catch((error) => {
+        if (!abort.signal.aborted) setAssetError(error instanceof Error ? error.message : String(error))
+      })
+    return () => abort.abort()
+  }, [assetRetry])
   const read = useCallback(async (file: RouteBrowserFile, signal: AbortSignal) => (file.name === 'rlog.zst' ? readDemoLog(signal) : new Uint8Array(await (await fetchDemoAsset(footage[file.name], { signal })).arrayBuffer())), [])
   const logs = useRouteLogLoader(files, read, true)
+  const download = async (file: RouteBrowserFile) => {
+    setDownloading(file.path)
+    setDownloadError('')
+    try {
+      const blob = await (await fetchDemoAsset(footage[file.name])).blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = routeFileLabel(file.name)
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setDownloading('')
+    }
+  }
+  const assetFailure = assetError ? (
+    <p role="alert" className="route-error">
+      {assetError} <Button onClick={() => setAssetRetry((value) => value + 1)}>Retry</Button>
+    </p>
+  ) : null
   const choose = () => {
     setRevision((value) => value + 1)
     routeLocation.choose('demo-drive')
@@ -107,6 +137,7 @@ export function DemoRoutes({ appClient, owner, onBack, children }: RoutesProps) 
           <h1>Routes</h1>
           <RouteStorageIndicator status={{ usedBytes: files.reduce((sum, file) => sum + file.size, 0), reservedBytes: 0, limitBytes: 20_000_000_000, uploadAllowed: true, retentionDays: 30, preserved: [], canManage: true }} />
         </div>
+        {assetFailure}
         <SegmentedControl
           value={preservedOnly ? 'preservation' : 'all'}
           onChange={(value) => setPreservedOnly(value === 'preservation')}
@@ -136,6 +167,7 @@ export function DemoRoutes({ appClient, owner, onBack, children }: RoutesProps) 
     ),
     preview: selected ? (
       <div className="route-viewer-content">
+        {assetFailure}
         <div className="route-viewer-heading">
           <BackButton label="Close route preview" onClick={routeLocation.close} />
           <div>
@@ -184,23 +216,18 @@ export function DemoRoutes({ appClient, owner, onBack, children }: RoutesProps) 
                   embedded
                   files={files}
                   connected={true}
-                  busy=""
+                  busy={downloading}
                   uploading={uploading}
                   queued={queued}
                   uploadProgress={uploadProgress}
                   read={read}
                   onUpload={(requested) => void upload(requested)}
-                  onDownload={(file) => {
-                    const link = document.createElement('a')
-                    link.href = footage[file.name]
-                    link.download = routeFileLabel(file.name)
-                    link.click()
-                  }}
+                  onDownload={(file) => void download(file)}
                   onPreview={(file) => setSelection((previous) => ({ name: file.name, segment: 0, revision: (previous?.revision ?? 0) + 1 }))}
                 />
-                {uploadError ? (
+                {uploadError || downloadError ? (
                   <p role="alert" className="route-error">
-                    {uploadError}
+                    {uploadError || downloadError}
                   </p>
                 ) : null}
               </RouteDetails>

@@ -7,6 +7,24 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: 'block' })
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
+  const hostedSamples = new Set()
+  if (process.env.HOSTED_DEMO === '1') {
+    await page.route('https://app.asius.ai/demo-*', (route) => (route.request().method() === 'HEAD' ? route.abort('internetdisconnected') : route.continue()))
+    // Exercise native media URLs without replacing the browser's session core.
+    await page.route(/\/src\/demo-asset\.ts(?:\?.*)?$/, async (route) => {
+      const response = await route.fetch()
+      const body = await response.text()
+      assert(body.includes('Capacitor.isNativePlatform()'))
+      await route.fulfill({ response, body: body.replace('Capacitor.isNativePlatform()', 'true') })
+    })
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (url.pathname.startsWith('/demo-') && /\.(mp4|zst)$/.test(url.pathname)) {
+        assert.equal(url.origin, 'https://app.asius.ai')
+        hostedSamples.add(url.pathname)
+      }
+    })
+  }
   await page.route('https://api.mapbox.com/directions/v5/mapbox/driving-traffic/**', (route) =>
     route.fulfill({
       json: {
@@ -77,9 +95,26 @@ try {
   await page.waitForFunction(() => document.querySelector('.in-car-image canvas')?.width > 100, null, { timeout: 30000 })
   await page.locator('.device-view-actions .camera-cycle-toggle').click()
   await page.getByRole('button', { name: 'Routes', exact: true }).click()
+  if (process.env.HOSTED_DEMO === '1') {
+    await page.getByRole('alert').filter({ hasText: 'Check your internet connection' }).waitFor()
+    await page.unroute('https://app.asius.ai/demo-*')
+    await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  }
   await page.getByRole('button', { name: /Sample drive/ }).click()
   await page.getByRole('button', { name: 'Upload all segments road.mp4', exact: true }).click()
   await page.getByRole('button', { name: 'Download all segments road.mp4', exact: true }).waitFor()
+  const downloaded = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download all segments road.mp4', exact: true }).click()
+  assert.equal(await (await downloaded).failure(), null)
+  if (process.env.HOSTED_DEMO === '1') {
+    const exported = await page.evaluate(async () => {
+      const { renderRoute } = await import('/src/route-render.tsx')
+      const blob = await renderRoute({ demo: true, camera: { name: 'qcamera.mp4', kind: 'road', files: [] }, start: 0, end: 0.25, rate: 1, overlays: false }, AbortSignal.timeout(60000), () => {})
+      return { size: blob.size, type: blob.type }
+    })
+    assert(exported.size > 0)
+    assert.equal(exported.type, 'video/mp4')
+  }
   await page.getByRole('button', { name: 'Preserve route', exact: true }).click()
   await page.getByRole('button', { name: 'Stop preserving route', exact: true }).waitFor()
   page.once('dialog', (dialog) => dialog.accept())
@@ -97,6 +132,7 @@ try {
   await page.getByRole('button', { name: 'Finish setup', exact: true }).click()
   await page.getByRole('button', { name: 'Live view', exact: true }).waitFor()
   assert.deepEqual(errors, [])
+  if (process.env.HOSTED_DEMO === '1') assert.equal(hostedSamples.size, 4)
   console.log('Demo device: navigation, parameter editor, parked state, terminal, live CAN, cameras, upload, preservation, deletion, restore and onboarding passed.')
 } finally {
   await browser.close()

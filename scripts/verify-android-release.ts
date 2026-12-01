@@ -15,6 +15,10 @@ await run('apksigner', ['verify', apk])
 const badging = await run('aapt', ['dump', 'badging', apk])
 if (!badging.includes("package: name='ai.asius.app'")) throw new Error('Unexpected Android package')
 if (/^application-debuggable\b/m.test(badging)) throw new Error('Release APK must not allow debugging')
+const abi = process.argv[3]
+if (abi && badging.match(/^native-code: (.+)$/m)?.[1].trim() !== `'${abi}'`) throw new Error(`Expected only ${abi} native libraries`)
+const entries = await run('aapt', ['list', apk])
+if (/^assets\/public\/demo-.*\.(mp4|zst)$/m.test(entries)) throw new Error('Native APK must fetch demo media from the web app')
 for (const permission of ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_CONNECTED_DEVICE', 'POST_NOTIFICATIONS']) {
   if (!badging.includes(`uses-permission: name='android.permission.${permission}'`)) throw new Error(`Connection notification permission missing: ${permission}`)
 }

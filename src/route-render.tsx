@@ -9,6 +9,7 @@ import { type RouteLog, type RouteLogFrame } from './route-log.ts'
 import { routeOverlayFrame } from './route-overlay-frame.ts'
 import { RouteVideoOverlay } from './route-video-overlay.tsx'
 import type { RouteExportProps } from './route-export.tsx'
+import { demoAssetUrl } from './demo-asset.ts'
 import './routes.css'
 
 export async function renderRoute(props: RouteExportProps, signal: AbortSignal, onProgress: (progress: number) => void) {
@@ -45,8 +46,10 @@ export async function renderRoute(props: RouteExportProps, signal: AbortSignal, 
       return log
     }
     await overlayLog(Math.floor(start / 60))
-    if (demo) video.src = camera.kind === 'driver' ? '/demo-driver.mp4' : camera.kind === 'wideRoad' ? '/demo-wide-road.mp4' : '/demo-road.mp4'
-    else if (storage) {
+    if (demo) {
+      video.crossOrigin = 'anonymous'
+      video.src = demoAssetUrl(camera.kind === 'driver' ? '/demo-driver.mp4' : camera.kind === 'wideRoad' ? '/demo-wide-road.mp4' : '/demo-road.mp4')
+    } else if (storage) {
       playback = new RoutePlayback(
         video,
         storageVideoFiles(storage.client, storage.owner, camera.files as RouteFile[]),

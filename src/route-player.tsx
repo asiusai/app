@@ -205,7 +205,7 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
         const blob = await response.blob()
         abort.signal.throwIfAborted()
         // Static hosting can omit range support. A local Blob keeps this short
-        // bundled sample seekable, including graph and timeline interactions.
+        // downloaded sample seekable, including graph and timeline interactions.
         demoUrl = URL.createObjectURL(blob)
         element.src = demoUrl
         return

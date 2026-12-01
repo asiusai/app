@@ -2,6 +2,7 @@ import { loadDemoLog, loadDemoCan } from './demo-log.ts'
 import { DemoCan } from './demo-can.ts'
 import { routeLogFrame, type RouteLogFrame } from './route-log.ts'
 import { waitForIceGathering, type AthenaCamera } from './webrtc.ts'
+import { demoAssetUrl } from './demo-asset.ts'
 
 const sources: Record<AthenaCamera, string> = { road: '/demo-road.mp4', wideRoad: '/demo-wide-road.mp4', driver: '/demo-driver.mp4' }
 type Request = { sdp: string; cameras: AthenaCamera[]; bridge_services_out: string[] }
@@ -46,6 +47,7 @@ export async function createDemoStream(request: Request, cleanups: Set<() => voi
           video.loop = true
           video.playsInline = true
           video.preload = 'auto'
+          video.crossOrigin = 'anonymous'
           await new Promise<void>((resolve, reject) => {
             const finish = (error?: Error) => {
               clearTimeout(timeout)
@@ -56,9 +58,9 @@ export async function createDemoStream(request: Request, cleanups: Set<() => voi
             const cancel = () => finish(new Error('Demo stream closed'))
             const timeout = setTimeout(() => finish(new Error('Demo camera did not load')), 15000)
             video.onloadeddata = () => finish()
-            video.onerror = () => finish(new Error('Demo camera could not be decoded'))
+            video.onerror = () => finish(new Error('Could not load the demo camera. Check your internet connection and try again.'))
             abort.signal.addEventListener('abort', cancel, { once: true })
-            video.src = source
+            video.src = demoAssetUrl(source)
           })
         }),
       )

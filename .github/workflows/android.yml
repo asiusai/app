@@ -203,7 +203,9 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew bundleRelease assembleRelease
+        run: |
+          ./gradlew bundleRelease -PasiusSplitApks=false
+          ./gradlew assembleRelease
 
       - name: Verify and collect release files
         env:
@@ -211,14 +213,25 @@ jobs:
           VERSION_NAME: ${{ steps.release.outputs.version_name }}
         run: |
           bundle=android/app/build/outputs/bundle/release/app-release.aab
-          apk=android/app/build/outputs/apk/release/app-release.apk
           jarsigner -verify "$bundle" | tee /tmp/asius-jarsigner-output
           grep -q "jar verified" /tmp/asius-jarsigner-output
-          bun scripts/verify-android-release.ts "$apk"
-
           mkdir -p dist/android
           cp "$bundle" "dist/android/asius-${VERSION_NAME}-${VERSION_CODE}.aab"
-          cp "$apk" "dist/android/asius-${VERSION_NAME}-${VERSION_CODE}.apk"
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            apk="android/app/build/outputs/apk/release/app-${abi}-release.apk"
+            bun scripts/verify-android-release.ts "$apk" "$abi"
+            name="asius-${abi}.apk"
+            if test "$abi" = arm64-v8a; then name=asius.apk; fi
+            cp "$apk" "dist/android/$name"
+          done
+
+      - name: Save R8 diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-r8-${{ steps.release.outputs.version_code }}
+          path: android/app/build/outputs/mapping/release/
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Save signed build
         if: github.event_name == 'workflow_dispatch' && !inputs.publish_to_play && inputs.play_track != 'internal-sharing'
@@ -241,11 +254,10 @@ jobs:
             sed -n 's/^android-\([0-9][0-9]*\)$/\1/p' | sort -nr | sed -n '1p')
           latest=false
           if (( VERSION_CODE >= ${highest:-0} )); then latest=true; fi
-          mv "dist/android/asius-${VERSION_NAME}-${VERSION_CODE}.apk" dist/android/asius.apk
           gh release create "android-$VERSION_CODE" dist/android/* \
             --target "$GITHUB_SHA" \
             --title "Asius Android $VERSION_NAME ($VERSION_CODE)" \
-            --notes "Signed Android release built from commit $GITHUB_SHA." \
+            --notes "Signed Android release built from commit $GITHUB_SHA. Download asius.apk for ARM64 phones. ARMv7, x86, and x86_64 APKs are separate assets; the AAB is for Google Play." \
             --latest="$latest"
 
       - name: Require Google Play credential
@@ -275,7 +287,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-release-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/release/app-*-release.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -327,4 +339,8 @@ jobs:
       - name: Upload to Internal App Sharing
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-        run: bun scripts/share-android-test.ts android-release/app-release.apk
+        run: |
+          for apk in android-release/app-*-release.apk; do
+            echo "Sharing $(basename "$apk")" >> "$GITHUB_STEP_SUMMARY"
+            bun scripts/share-android-test.ts "$apk"
+          done
