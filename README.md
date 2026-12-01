@@ -1,77 +1,95 @@
 # Asius app
 
-Web, Android, and iOS companion for Asius and compatible openpilot devices.
+Web, Android, and iOS companion for [Asius](https://asius.ai) and compatible openpilot devices.
 
-Use [app.asius.ai](https://app.asius.ai), or build the app from this repository.
+Use it at [app.asius.ai](https://app.asius.ai), or build it from this repository.
 Select **Try a demo** to explore the interface without hardware.
 
-The app supports Bluetooth pairing, device settings, navigation, live video, recorded routes, and CAN inspection with Cabana.
-Android Auto and CarPlay use native sessions. Recording playback, maps, and controls share the React interface.
+## Features
 
-## Run locally
+- **Pairing and control.** Pair over Bluetooth, change device settings and parameters, and open a terminal.
+- **Navigation.** Search for a destination and send the route to the device.
+- **Live video.** Watch device cameras over WebRTC.
+- **Recorded routes.** Play back drives, share routes, and inspect CAN data with Cabana.
+- **In-car screens.** Android Auto and CarPlay use native sessions.
+
+## How it connects
+
+```mermaid
+flowchart LR
+  app[Asius app] <-->|Bluetooth| dev[Device]
+  app <-->|encrypted messages| api[Asius API]
+  dev <-->|encrypted messages| api
+  dev -->|encrypted uploads| st[Storage]
+  app -->|signed downloads| st
+```
+
+- The app and device each have a post-quantum key pair. Pairing over Bluetooth authorizes the app key on the device.
+- Away from the car, the app reaches the device through the API relay. Messages are encrypted end to end.
+- Devices encrypt recordings before upload by default. The app downloads and decrypts them.
+- Bluetooth-only setup needs no Asius services.
+
+The defaults are `https://api.asius.ai` and `https://storage.asius.ai`.
+To use your own servers, open **Settings > App settings > Servers**. Set matching `ApiHost` and `StorageHost` values on the device.
+Hosted services require device registration. Public route links find the owner's storage server through the API.
+
+## Quick start
 
 Install [Bun](https://bun.sh) 1.4.4 and Node.js 24 LTS.
 
 ```sh
 bun install --frozen-lockfile --minimum-release-age 0
-cp .env.example .env.native.local
-```
-
-Set `MAPBOX_WEB_TOKEN` in `.env.native.local` to your public Mapbox token, then start the app:
-
-```sh
+cp .env.example .env.native.local   # then set MAPBOX_WEB_TOKEN
 bun run dev
 ```
 
-Open `http://localhost:4100`. Web Bluetooth requires a supported browser and a secure context, such as HTTPS or localhost.
-The development server listens locally. Use `bun run dev --host` when you need access from another device.
+Open `http://localhost:4100`. Web Bluetooth needs a supported browser and a secure context, such as HTTPS or localhost.
+The development server listens only locally. Use `bun run dev --host` to reach it from another device.
 
-Map tokens need `styles:read`, `styles:tiles`, and `fonts:read` permissions.
-Restrict web tokens to your deployment URLs and development origins. Native tokens cannot use URL restrictions.
-The build rejects secret Mapbox tokens. Local configuration files are ignored by Git.
+## Configuration
 
-## Services
+| Variable | Used by | Purpose |
+| --- | --- | --- |
+| `MAPBOX_WEB_TOKEN` | Web build | Public Mapbox token. Restrict it to your deployment URLs and development origins. |
+| `MAPBOX_APP_TOKEN` | Android and iOS builds | Separate public Mapbox token. Native tokens cannot use URL restrictions. |
 
-The defaults are `https://api.asius.ai` and `https://storage.asius.ai`.
-Choose custom API and storage origins in **Settings > App settings > Servers**.
-Configure matching `ApiHost` and `StorageHost` values on the device.
-Hosted services require device registration. Bluetooth-only setup is also available.
+Both tokens need only the `styles:read`, `styles:tiles`, and `fonts:read` scopes. The build rejects secret Mapbox tokens.
+Keep tokens in `.env.native.local`. Git ignores local configuration files.
 
-The API handles registration, relay connections, navigation, and live-video credentials.
-Storage holds recordings and device-signed app access lists. Devices encrypt recordings by default.
-Public route links resolve the owner's storage server through the API.
+## Commands
 
-## Validate and build
+| Command | Result |
+| --- | --- |
+| `bun run dev` | Starts the development server on port 4100. |
+| `bun run check` | Checks types. |
+| `bun run lint` | Runs Biome lint rules. |
+| `bun test` | Runs unit tests. |
+| `bun run build` | Writes the web app to `dist/`. |
+| `bun audit` | Checks dependencies for known advisories. |
 
-```sh
-bun run check
-bun run lint
-bun test
-bun run build
-bun audit
-```
+Serve `dist/` over HTTPS with the security headers and SPA fallback.
+Cloudflare Pages reads `public/_headers` and `public/_redirects`. Configure the same behavior on other hosts.
 
-The web build writes `dist/`. Serve it over HTTPS with the included security headers and SPA fallback.
-Cloudflare Pages reads `public/_headers` and `public/_redirects`. Configure equivalent behavior on other hosts.
+### Browser checks
 
-Browser checks live in `scripts/check-*.mjs`. Most expect a running development server.
-Install Chromium with `bunx --no-install playwright install chromium`, then run:
+`scripts/check-*.mjs` drive the app in Chromium. Most of them need a running development server.
 
 ```sh
+bunx --no-install playwright install chromium
 node scripts/check-app-session.mjs
 node scripts/check-route-cabana.mjs
 ```
 
-`TEST_URL` or `APP_ORIGIN` selects the server, as documented in each script.
-Playback checks generate synthetic recordings and require FFmpeg.
-Live Cabana integration also requires an openpilot checkout; see [the Cabana tools](tools/cabana/README.md).
+`TEST_URL` or `APP_ORIGIN` selects the server, as each script documents.
+Playback checks generate synthetic recordings and need FFmpeg.
+Live Cabana checks also need an openpilot checkout. See [the Cabana tools](tools/cabana/README.md).
 
-## Native development
+## Native apps
 
-Set `MAPBOX_APP_TOKEN` in `.env.native.local` before native builds.
-Generated `android/` and `ios/` directories are ignored. Edit `native/` and the configuration scripts instead.
+Set `MAPBOX_APP_TOKEN` before native builds.
+The `android/` and `ios/` directories are generated and ignored by Git. Edit `native/` and the configuration scripts instead.
 
-Android requires JDK 21, Android SDK 36, and build-tools 35.0.0:
+**Android** needs JDK 21, Android SDK 36, and build-tools 35.0.0.
 
 ```sh
 bun run build --mode native
@@ -80,7 +98,7 @@ cd android
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-iOS requires Xcode and the iOS SDK:
+**iOS** needs Xcode and the iOS SDK. The Swift core package is in `native/ios/`.
 
 ```sh
 bun run build --mode native
@@ -88,11 +106,10 @@ bun run ios:sync
 open ios/App/App.xcodeproj
 ```
 
-Select your signing team before installation. CarPlay requires Apple's entitlement and compatible provisioning.
-The Swift core package is in `native/ios/`.
+Select your signing team before installation. CarPlay needs Apple's entitlement and matching provisioning.
 
-Release workflows build from the `release` branch and require publisher-owned signing credentials.
-Publishing the repository does not grant access to Asius signing keys or store accounts.
+Release workflows build from the `release` branch and need publisher-owned signing credentials.
+This repository does not give access to Asius signing keys or store accounts.
 See [App Store releases](store/app-store/README.md) for the iOS workflow.
 
 ## Source layout
@@ -106,13 +123,17 @@ See [App Store releases](store/app-store/README.md) for the iOS workflow.
 | `native/android/` | Kotlin sessions, Bluetooth, secure storage, and Android Auto |
 | `native/ios/` | Swift sessions, Bluetooth, Keychain, and CarPlay |
 | `scripts/` | Platform generation, release automation, and browser checks |
-| `tools/` | Screenshots, DBC export, and overlay development |
+| `tools/` | Cabana, relay demo, screenshots, and overlay development |
 | `store/` | Store listings and review media |
 
-Dependency versions and lockfiles are pinned. The repository builds independently of the private Asius workspace.
-The install hook removes duplicate TypeScript sources from `capnp-ts`, retaining its published JavaScript and declarations.
-Third-party source and asset notices are listed in [NOTICE.md](NOTICE.md).
+Dependencies use exact versions and a committed lockfile. The repository builds without the private Asius workspace.
+The install hook removes duplicate TypeScript sources from `capnp-ts` and keeps its published JavaScript and declarations.
+
+## Security
+
+Report vulnerabilities as described in [SECURITY.md](SECURITY.md). Do not post keys, pairing secrets, or recordings in public issues.
 
 ## License
 
-Asius licenses its original app code under the [MIT License](LICENSE). See [third-party notices](NOTICE.md) for bundled components and assets.
+Asius licenses its original app code under the [MIT License](LICENSE).
+[NOTICE.md](NOTICE.md) lists third-party components and assets.

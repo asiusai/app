@@ -26,7 +26,7 @@ class RelayLink(private val scope: CoroutineScope, private val http: OkHttpClien
         leave(peer)
         val room = Room(invitation, handoff); rooms[peer] = room
         val admission = invitation?.let { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } } ?: ""
-        room.socket = http.newWebSocket(Request.Builder().url("${url.trimEnd('/')}/${if (handoff) "handoff" else "room"}/v1/$peer/${identity.publicKey}").build(), object : WebSocketListener() {
+        room.socket = http.newWebSocket(Request.Builder().url("${url.trimEnd('/')}/v1/${if (handoff) "handoff" else "room"}/$peer/${identity.publicKey}").build(), object : WebSocketListener() {
             override fun onMessage(socket: WebSocket, text: String) { scope.launch {
                 if (rooms[peer] !== room) return@launch
                 if (text.length > 300000 || !room.incoming.trySend(text).isSuccess) leave(peer, "Relay receive queue is full")

@@ -35,7 +35,7 @@ import Crypto
         guard let identity else { throw SessionError("Relay is not configured") }
         if let old = rooms[peer], old.invitation == invitation && old.handoff == handoff { try await old.opening.wait(seconds: 15, message: "Room admission timed out"); return }
         leave(peer)
-        guard let endpoint = URL(string: url.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + (handoff ? "/handoff/v1/" : "/room/v1/") + peer + "/" + identity.publicKey), ["wss", "ws"].contains(endpoint.scheme) else { throw SessionError("Invalid relay URL") }
+        guard let endpoint = URL(string: url.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + (handoff ? "/v1/handoff/" : "/v1/room/") + peer + "/" + identity.publicKey), ["wss", "ws"].contains(endpoint.scheme) else { throw SessionError("Invalid relay URL") }
         let socket = session.webSocketTask(with: endpoint); socket.maximumMessageSize = 300000
         let room = Room(socket, invitation, handoff); rooms[peer] = room
         let admission = invitation.map { SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined() } ?? ""

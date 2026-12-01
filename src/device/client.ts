@@ -45,7 +45,7 @@ export class AthenaClient extends TransportClient {
     this.closeRoom(peer)
     // Reserve the room before asynchronous hashing so simultaneous callers share it.
     const admissionReady = invitation ? admissionHash(invitation) : Promise.resolve('')
-    const ws = new WebSocket(`${this.url}/${handoff ? 'handoff' : 'room'}/v1/${peer}/${this.publicKey}`)
+    const ws = new WebSocket(`${this.url}/v1/${handoff ? 'handoff' : 'room'}/${peer}/${this.publicKey}`)
     let resolve!: () => void, reject!: (error: Error) => void
     const opening = new Promise<void>((yes, no) => {
       resolve = yes
