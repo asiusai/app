@@ -125,10 +125,10 @@ test('demo Wi-Fi, updates, reboot, calibration and setup have confirmed state tr
   await save({ DemoIgnition: false })
   await call('checkSoftwareUpdate')
   advance(1100)
-  expect(await call('getAllParams')).toMatchObject({ UpdaterFetchAvailable: true, UpdaterState: 'idle' })
+  expect(await call('getParams', { names: ['UpdaterFetchAvailable', 'UpdaterState'] })).toMatchObject({ UpdaterFetchAvailable: true, UpdaterState: 'idle' })
   await call('downloadSoftwareUpdate')
   advance(2500)
-  expect(await call('getAllParams')).toMatchObject({ UpdaterProgress: 50 })
+  expect(await call('getParams', { names: ['UpdaterProgress'] })).toMatchObject({ UpdaterProgress: 50 })
   advance(2500)
   await call('installSoftwareUpdate')
   expect(device.connected).toBe(false)
@@ -148,6 +148,21 @@ test('demo Wi-Fi, updates, reboot, calibration and setup have confirmed state tr
   device.resume()
   advance(1500)
   expect(device.connected).toBe(true)
+})
+
+test('factory reset requires ignition off and removes every paired app', async () => {
+  const { call, save, device, advance } = setup()
+  device.addPeer('other')
+  await expect(call('factoryReset')).rejects.toThrow(/ignition/i)
+  await save({ DemoIgnition: false, IsMetric: false, SshEnabled: true })
+  await call('setUpdateBranch', { branch: 'staging' })
+  expect(await call('factoryReset')).toEqual({ success: 1 })
+  advance(2000)
+  expect(device.peers.size).toBe(0)
+  await expect(call('getVersion')).rejects.toThrow('offline')
+  device.addPeer('app')
+  expect(await call('getVersion')).toMatchObject({ branch: 'staging' })
+  expect(await call('getParams', { names: ['IsMetric', 'SshEnabled', 'HasAcceptedTerms'] })).toEqual({ IsMetric: true, SshEnabled: false, HasAcceptedTerms: '0' })
 })
 
 test('demo terminal reaches subscribers, edits device state, and stays isolated from real peers', async () => {
@@ -236,7 +251,7 @@ test('parked leases, time challenges, invitations, revocation and uploads enforc
   await expect(call('requestRouteUpload', { paths: ['routes/real-device/0/fcamera.mp4'] })).rejects.toThrow('unavailable')
   await call('removeAuthorizedPeer', { publicKey: 'app' })
   expect(device.connected).toBe(false)
-  await expect(call('getAllParams')).rejects.toThrow('offline')
+  await expect(call('getParams', { names: [] })).rejects.toThrow('offline')
 })
 
 test('native transport shutdown cannot disconnect the active local demo', async () => {

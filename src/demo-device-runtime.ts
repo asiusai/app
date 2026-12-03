@@ -4,7 +4,7 @@ import { DEMO_DEVICE_PUBLIC_KEY, DEMO_INVITATION_PREFIX } from './demo-device.ts
 import { OPENPILOT_METHODS, type OpenpilotMethod } from './openpilot-methods.ts'
 import { encodeParameterChunk, decodeParameterChunk } from './parameter-values.ts'
 
-const restricted = new Set(['SshEnabled', 'AdbEnabled', 'PhysicalPasswordLogin', 'JoystickDebugMode', 'LongitudinalManeuverMode', 'LateralManeuverMode', 'UpdaterTargetBranch', 'DoUninstall', 'DoFactoryReset'])
+const restricted = new Set(['SshEnabled', 'AdbEnabled', 'PhysicalPasswordLogin', 'JoystickDebugMode', 'LongitudinalManeuverMode', 'LateralManeuverMode', 'UpdaterTargetBranch', 'DoUninstall'])
 const protectedParams = new Set(['DongleId', 'HardwareSerial', 'DeviceName', 'IsOnroad', 'IsOffroad', 'CarDetected', 'HasAcceptedTerms', 'CompletedTrainingVersion', 'GithubUsername', 'GithubSshKeys', 'AppTerminalEnabled', 'NavDestination'])
 const defaults = () => ({
   DemoIgnition: true,
@@ -46,9 +46,9 @@ const defaults = () => ({
   DoReboot: false,
   DoShutdown: false,
   DoUninstall: false,
-  DoFactoryReset: false,
   OnroadCycleRequested: false,
 })
+const defaultSoftware = () => ({ UpdaterState: 'idle', UpdaterProgress: 0, UpdateAvailable: false, UpdaterFetchAvailable: false, UpdateFailedCount: 0, UpdaterAvailableBranches: ['master', 'staging'], LastUpdateException: '' })
 type Peer = { publicKey: string; label: string; createdAt: number }
 type StreamParams = { sdp: string; cameras: ('road' | 'wideRoad' | 'driver')[]; bridge_services_out: string[]; enabled?: boolean; inCar?: boolean }
 type Options = {
@@ -79,7 +79,7 @@ export class DemoDevice {
   private branch = 'master'
   private version = '1.0.0-demo'
   private update: { phase: 'checking' | 'downloading'; since: number } | undefined
-  private software: Record<string, unknown> = { UpdaterState: 'idle', UpdaterProgress: 0, UpdateAvailable: false, UpdaterFetchAvailable: false, UpdateFailedCount: 0, UpdaterAvailableBranches: ['master', 'staging'], LastUpdateException: '' }
+  private software: Record<string, unknown> = defaultSoftware()
   private wifi = 'Asius Demo Wi-Fi'
   private savedNetworks = new Set(['Asius Demo Wi-Fi'])
   private networks = ['Asius Demo Wi-Fi', 'Garage']
@@ -97,8 +97,11 @@ export class DemoDevice {
     this.startedAt = this.bootAt = this.calibrationTick = this.clock()
     this.navigation = new DemoNavigation(options.fetchMap, this.clock)
     this.addPeer(options.publicKey, options.label)
+    this.parameterMethods = this.makeParameterEditor()
+  }
+  private makeParameterEditor() {
     const readOnly = new Set([...protectedParams, ...Object.keys(this.software), 'UpdaterCurrentDescription', 'UpdaterNewDescription', 'UpdaterNewReleaseNotes', 'UpdaterLastFetchTime', 'LastUpdateTime'])
-    this.parameterMethods = demoParameters(
+    return demoParameters(
       () => this.values(),
       () => !this.ignition,
       (name, value) => {
@@ -304,10 +307,6 @@ export class DemoDevice {
       this.poweredOff = true
       this.params.DoShutdown = false
     }
-    if (name === 'DoFactoryReset' && value === true) {
-      Object.assign(this.params, defaults(), { DemoIgnition: false, HasAcceptedTerms: '0', CompletedTrainingVersion: '0' })
-      this.reboot()
-    }
     if (name === 'DoUninstall' && value === true) {
       this.params.OpenpilotEnabledToggle = false
       this.params.DoUninstall = false
@@ -339,8 +338,6 @@ export class DemoDevice {
         return p.s
       case 'getVersion':
         return this.snapshot().version
-      case 'getAllParams':
-        return this.values()
       case 'getParams': {
         const values = this.values() as Record<string, unknown>
         return Object.fromEntries(p.names.map((name: string) => [name, values[name] ?? null]))
@@ -483,6 +480,26 @@ export class DemoDevice {
         this.options.changed()
         return { success: 1 }
       }
+      case 'factoryReset':
+        this.parked()
+        this.software = defaultSoftware()
+        this.update = undefined
+        this.networkOperation = undefined
+        this.tailscale = false
+        this.metered = false
+        this.upload = undefined
+        this.navigation.recent = []
+        this.parameterMethods = this.makeParameterEditor()
+        this.peers.clear()
+        Object.assign(this.params, defaults(), { DemoIgnition: false, HasAcceptedTerms: '0', CompletedTrainingVersion: '0', CalibrationParams: null })
+        this.calibrationProgress = 0
+        this.name = 'Asius v0'
+        this.wifi = ''
+        this.savedNetworks.clear()
+        this.uploaded.clear()
+        this.reboot()
+        this.options.changed()
+        return { success: 1 }
       case 'installSoftwareUpdate':
         this.parked()
         this.advance()

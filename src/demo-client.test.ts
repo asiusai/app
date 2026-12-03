@@ -10,7 +10,7 @@ test('demo starts driving immediately without a speed ramp and clears periodic w
   const call = (method: string, params?: unknown) => client.callMethod(DEMO_DEVICE_PUBLIC_KEY, method, params)
   try {
     expect(await call('getMessage', { service: 'deviceState' })).toMatchObject({ deviceState: { started: true } })
-    expect(await call('getAllParams')).toMatchObject({ IsOnroad: true, IsOffroad: false })
+    expect(await call('getParams', { names: ['IsOnroad', 'IsOffroad'] })).toMatchObject({ IsOnroad: true, IsOffroad: false })
     expect(await call('getParams', { names: ['IsMetric', 'UpdaterState'] })).toEqual({ IsMetric: true, UpdaterState: 'idle' })
     expect(await call('getParams', { names: [] })).toEqual({})
     expect(await call('getMessage', { service: 'carState' })).toMatchObject({ carState: { vEgo: 24.2, gearShifter: 'drive' } })

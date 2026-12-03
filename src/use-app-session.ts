@@ -83,7 +83,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     async (method: string, params?: unknown) => {
       if (status !== 'connected') throw new Error('not connected')
       if (!to) throw new Error('no paired device selected')
-      return client.callMethod(to, method, params, method === 'startStream' ? 40_000 : undefined)
+      return client.callMethod(to, method, params, method === 'factoryReset' ? 180_000 : method === 'startStream' ? 40_000 : undefined)
     },
     [client, status, to],
   )

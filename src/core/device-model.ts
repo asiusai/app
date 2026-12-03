@@ -3,6 +3,7 @@ const DEVICE_TYPES: Record<string, string> = {
   tici: 'comma three',
   tizi: 'comma 3X',
   pc: 'PC',
+  v0: 'Asius v0',
   asius: 'Asius v0',
   'asius-v0': 'Asius v0',
   dragon: 'Asius v0',

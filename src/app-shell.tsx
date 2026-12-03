@@ -260,7 +260,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                     ) : mode === 'network' ? (
                       <NetworkSettings session={session} />
                     ) : mode === 'software' ? (
-                      <SoftwareSettings session={session} />
+                      <SoftwareSettings key={to} session={session} />
                     ) : mode === 'access-scan' || mode === 'access-qr' ? (
                       <AccessSharingPage key={`${to}:${mode}`} session={session} />
                     ) : mode === 'access' ? (

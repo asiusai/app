@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { deviceModelName } from './core/device-model.ts'
 import { softwareUpdateActive } from './device-status.ts'
 import { Download, GitBranch, Package, RefreshCw } from 'lucide-react'
 import { SoftwareErrorNotice } from './software-error.tsx'
@@ -5,8 +7,33 @@ import { Button, Select } from './ui.tsx'
 import { displayMinute } from './settings-format.tsx'
 import type { AppSession } from './use-app-session.ts'
 
-export function SoftwareSettings({ session }: { session: Pick<AppSession, 'ignitionOff' | 'ignitionRestricted' | 'settings'> }) {
+export function SoftwareSettings({ session }: { session: Pick<AppSession, 'ignitionOff' | 'ignitionRestricted' | 'settings' | 'liveState' | 'selectedPeer' | 'callMethod' | 'forgetDevice' | 'to'> }) {
   const { ignitionOff, ignitionRestricted, settings } = session
+  const deviceType = session.liveState?.services?.deviceState?.deviceType ?? session.selectedPeer?.deviceType
+  const isAsius = deviceModelName(deviceType) === 'Asius v0' || deviceModelName(session.selectedPeer?.deviceType) === 'Asius v0'
+  const [resetState, setResetState] = useState('')
+  const [resetError, setResetError] = useState('')
+  async function factoryReset() {
+    const device = session.to
+    if (!window.confirm('Factory reset this device? This erases local recordings, settings, saved networks, SSH keys and software changes. All apps lose device access. Pair again after it restarts.')) return
+    setResetState('Preparing factory software…')
+    setResetError('')
+    try {
+      const result = (await session.callMethod('factoryReset')) as { success: number; error?: string }
+      if (result.success !== 1) throw new Error(result.error || 'The device rejected the reset.')
+      setResetState('Reset requested. Pair again after the device restarts.')
+    } catch (error) {
+      setResetState('')
+      const message = error instanceof Error ? error.message : String(error)
+      setResetError(message.includes('method not found') ? 'Update openpilot on this device to use factory reset.' : message)
+      return
+    }
+    try {
+      await session.forgetDevice(device)
+    } catch {
+      setResetError('The reset was requested. Remove the saved device from this app before pairing again.')
+    }
+  }
   const {
     availableBranches,
     branchInput,
@@ -129,12 +156,15 @@ export function SoftwareSettings({ session }: { session: Pick<AppSession, 'ignit
             variant="secondary"
             className="h-12 w-full text-red-400"
             onClick={() => {
-              if (window.confirm('Uninstall openpilot from this device? The device restarts and removes its software.')) void settings.saveParams({ DoUninstall: true })
+              if (isAsius) void factoryReset()
+              else if (window.confirm('Uninstall openpilot from this device? The device restarts and removes its software.')) void settings.saveParams({ DoUninstall: true })
             }}
-            disabled={ignitionRestricted || !!softwareBusy || updating}
+            disabled={!deviceType || ignitionRestricted || !!softwareBusy || updating || !!resetState}
           >
-            Uninstall
+            {isAsius ? 'Factory reset' : 'Uninstall'}
           </Button>
+          {resetState && <p role="status">{resetState}</p>}
+          {resetError && <p role="alert">{resetError}</p>}
         </section>
 
         {softwareReleaseNotes.length ? (

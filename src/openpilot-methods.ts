@@ -168,7 +168,6 @@ export const OPENPILOT_METHODS = {
       commit: z.string(),
     }),
   ),
-  getAllParams: req(NoParams, z.record(z.string(), z.unknown())),
   getParams: req(z.object({ names: z.array(z.string()).max(256) }), z.record(z.string(), z.unknown())),
   saveParams: req(z.object({ params_to_update: z.record(z.string(), z.unknown()) }), z.record(z.string(), z.string())),
   setDeviceName: req(z.object({ name: z.string() }), z.object({ name: z.string() })),
@@ -201,6 +200,7 @@ export const OPENPILOT_METHODS = {
   checkSoftwareUpdate: req(NoParams, SuccessResponse),
   downloadSoftwareUpdate: req(NoParams, SuccessResponse),
   setUpdateBranch: req(z.object({ branch: z.string() }), SuccessResponse),
+  factoryReset: req(NoParams, SuccessResponse),
   installSoftwareUpdate: req(NoParams, SuccessResponse),
   prepareLive: req(
     z.object({ phoneOnline: z.boolean() }),
