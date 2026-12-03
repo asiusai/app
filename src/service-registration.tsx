@@ -1,3 +1,4 @@
+import { SettingsField, SettingsInput } from './settings-fields.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
 import { OnboardingStatus } from './openpilot-methods.ts'
@@ -134,7 +135,7 @@ export function ServiceRegistration({
           <p>Driving setup is already saved. Hosted services require approval for this device key.</p>
         )}
         <fieldset className="grid gap-3" disabled={busy}>
-          <legend className="mb-3 text-sm text-zinc-400">Connection services</legend>
+          <legend className="mb-3 text-sm text-[var(--sheet-muted)]">Connection services</legend>
           {(
             [
               ['hosted', 'Asius services', 'Remote connection and 20 GB of storage.'],
@@ -143,7 +144,7 @@ export function ServiceRegistration({
             ] as const
           ).map(([value, title, detail]) => (
             <label key={value} className="setup-choice">
-              <input
+              <SettingsInput
                 type="radio"
                 name="device-services"
                 value={value}
@@ -157,7 +158,7 @@ export function ServiceRegistration({
               />
               <span>
                 {title}
-                <small className="block text-sm text-zinc-400">{detail}</small>
+                <small className="block text-sm text-[var(--sheet-muted)]">{detail}</small>
               </span>
             </label>
           ))}
@@ -165,17 +166,16 @@ export function ServiceRegistration({
         {mode === 'custom' ? (
           <div className="grid gap-3">
             {(['api', 'storage'] as const).map((service) => (
-              <label key={service} className="grid gap-2 text-sm">
-                {service === 'api' ? 'API URL' : 'Storage URL'}
-                <input
+              <SettingsField key={service} label={service === 'api' ? 'API URL' : 'Storage URL'} htmlFor={`device-service-${service}`}>
+                <SettingsInput
+                  id={`device-service-${service}`}
                   type="url"
                   value={urls[service]}
                   disabled={busy || !!attempt}
                   onChange={(event) => setUrls((current) => ({ ...current, [service]: event.target.value }))}
                   placeholder={hostedServerUrls[service]}
-                  className="min-h-11 rounded-xl border border-white/10 bg-transparent px-3"
                 />
-              </label>
+              </SettingsField>
             ))}
             <p>Leave a service URL empty to disable it.</p>
           </div>
@@ -190,11 +190,11 @@ export function ServiceRegistration({
         ) : null}
         {!status.termsAccepted || hosted ? (
           <label className="setup-choice">
-            <input type="checkbox" checked={accepted} disabled={busy || !!attempt} onChange={(event) => setAccepted(event.target.checked)} />
+            <SettingsInput type="checkbox" checked={accepted} disabled={busy || !!attempt} onChange={(event) => setAccepted(event.target.checked)} />
             <span>I accept {status.termsAccepted ? 'the Asius Terms of Service' : hosted ? 'the openpilot terms and Asius Terms of Service' : 'the openpilot terms'}.</span>
           </label>
         ) : null}
-        <p className="text-zinc-400">Accepting terms does not enable recording sharing.</p>
+        <p className="text-[var(--sheet-muted)]">Accepting terms does not enable recording sharing.</p>
         {!connected ? <p role="status">Connect to the device over Bluetooth to enable services.</p> : null}
         {attempt ? <iframe ref={frame} title="Verify service activation" src={`${registrationOrigin}/v1/registration/verify?challenge=${attempt.challenge}`} style={{ width: '100%', height: frameHeight, border: 0 }} /> : null}
         {error ? <p role="alert">{error}</p> : null}

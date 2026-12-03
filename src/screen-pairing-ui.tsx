@@ -5,7 +5,7 @@ import { PairingQRCode, QRScanner } from './pairing-qr.tsx'
 import { approveScreenPairing, parseScreenPairingUrl, ScreenPairingSession, type ScreenPairingRequest, type ScreenPairingState, screenPairingUrl } from './screen-pairing.ts'
 import { Button } from './ui.tsx'
 
-const primary = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-500 px-4 text-sm font-semibold text-white disabled:opacity-40'
+const primary = 'w-full'
 
 export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPaired: (peer: AppPeer) => void }) => {
   const [generation, setGeneration] = useState(0)
@@ -24,14 +24,14 @@ export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPa
     <section className="grid gap-5 px-2 py-4 text-center sm:grid-cols-2 sm:items-center sm:text-left">
       <div className="sm:col-start-1 sm:row-start-1">
         <h2 className="text-xl font-semibold">Scan with your paired app</h2>
-        <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-zinc-500">In your paired app, open Access &gt; Scan QR and scan this QR code.</p>
+        <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[var(--sheet-muted)]">In your paired app, open Access &gt; Scan QR and scan this QR code.</p>
       </div>
       {request && (state.phase === 'waiting' || state.phase === 'connecting') ? (
         <div className="sm:col-start-2 sm:row-span-3 sm:row-start-1">
           <PairingQRCode url={screenPairingUrl(request)} />
         </div>
       ) : null}
-      <p role="status" className="flex items-center justify-center gap-2 text-sm text-zinc-400 sm:col-start-1 sm:row-start-2 sm:justify-start">
+      <p role="status" className="flex items-center justify-center gap-2 text-sm text-[var(--sheet-muted)] sm:col-start-1 sm:row-start-2 sm:justify-start">
         {state.phase === 'opening' ? (
           'Connecting to the internet...'
         ) : state.phase === 'error' ? (
@@ -53,7 +53,7 @@ export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPa
         </p>
       ) : null}
       {state.phase === 'expired' || state.phase === 'error' ? (
-        <Button className={`${primary} sm:col-start-1`} onClick={() => setGeneration((value) => value + 1)}>
+        <Button variant="primary" className={`${primary} sm:col-start-1`} onClick={() => setGeneration((value) => value + 1)}>
           Show a new QR code
         </Button>
       ) : null}
@@ -88,8 +88,8 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
       <div className="grid justify-items-center gap-4 py-6 text-center">
         <Check size={40} className="text-emerald-400" />
         <h2 className="text-xl font-semibold">App connected</h2>
-        <p className="text-sm text-zinc-500">The other app now has access to {deviceName}.</p>
-        <Button className={primary} onClick={onDone}>
+        <p className="text-sm text-[var(--sheet-muted)]">The other app now has access to {deviceName}.</p>
+        <Button variant="primary" className={primary} onClick={onDone}>
           Done
         </Button>
       </div>
@@ -98,7 +98,7 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
     <div className="grid gap-4">
       <div>
         <h2 className="text-xl font-semibold">{request ? 'Give this app access?' : 'Scan a QR code from another app'}</h2>
-        <p className="mt-2 text-sm leading-6 text-zinc-500">
+        <p className="mt-2 text-sm leading-6 text-[var(--sheet-muted)]">
           {request ? `It will be able to view cameras, recordings and change settings on ${deviceName}. You can remove it under Access.` : 'In the other app, choose Show QR. Then scan its QR code.'}
         </p>
       </div>
@@ -118,7 +118,7 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
           }}
         />
       ) : null}
-      {!connected ? <p className="text-sm text-zinc-500">Connect to {deviceName} with ignition off to approve access.</p> : null}
+      {!connected ? <p className="text-sm text-[var(--sheet-muted)]">Connect to {deviceName} with ignition off to approve access.</p> : null}
       {error ? (
         <p role="alert" className="text-sm text-red-400">
           {error}
@@ -126,7 +126,7 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
       ) : null}
       {request ? (
         <>
-          <Button className={primary} disabled={busy || !connected} onClick={() => void approve()}>
+          <Button variant="primary" className={primary} disabled={busy || !connected} onClick={() => void approve()}>
             {busy ? (
               <>
                 <LoaderCircle size={18} className="animate-spin" />
@@ -137,7 +137,7 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
             )}
           </Button>
           <Button
-            className="min-h-11 text-sm text-zinc-400"
+            className="min-h-11 text-sm text-[var(--sheet-muted)]"
             disabled={busy}
             onClick={() => {
               setRequest(undefined)

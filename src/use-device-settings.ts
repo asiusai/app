@@ -3,8 +3,7 @@ import { type AppClient } from './app-client.ts'
 import { describeSoftwareError } from './software-errors.ts'
 import { softwareUpdateProgress } from './device-status.ts'
 import { isSelectedPeer } from './selected-peer.ts'
-import { saveSoundVolume as saveVolume } from './sound-volume-settings.ts'
-import { saveClient, LiveState, NetworkItem, NetworkState, TailscaleState, SoftwareState, peerDisplayName } from './app-state.ts'
+import { saveClient, LiveState, NetworkState, TailscaleState, SoftwareState, peerDisplayName } from './app-state.ts'
 import { Mode } from './app-routing.ts'
 import { asBool, parseReleaseNotes, networkTypeName } from './settings-format.tsx'
 import type { CachedDeviceData } from './app-state.ts'
@@ -40,78 +39,83 @@ type DeviceSettingsOptions = {
   append: (line: string) => void
 }
 
+// Device params arrive as strings; the app saves booleans and numbers.
+const paramKey = (value: unknown) => (value === true || value === 1 || value === '1' ? '1' : value === false || value === 0 || value === '0' ? '0' : JSON.stringify(value))
+const sameParam = (a: unknown, b: unknown) => paramKey(a) === paramKey(b)
+
 export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, initialDeviceCache, liveState, setLiveState, rerender, callMethod, append }: DeviceSettingsOptions) {
   const selectedPeer = client.peers[to]
   const params = liveState?.params ?? {}
   const homeDeviceState = liveState?.services?.deviceState ?? {}
-  const [networksOpen, setNetworksOpen] = useState(false)
   const [networkState, setNetworkState] = useState<NetworkState | undefined>(initialDeviceCache?.networkState)
   const [networkStateError, setNetworkStateError] = useState('')
   const networkRefreshInFlight = useRef(false)
 
   const [softwareState, setSoftwareState] = useState<SoftwareState | undefined>(initialDeviceCache?.softwareState)
-  const [deviceNameInput, setDeviceNameInput] = useState('')
-  const [deviceNameEditing, setDeviceNameEditing] = useState(false)
-  const [deviceNameBusy, setDeviceNameBusy] = useState(false)
-  const [deviceNameError, setDeviceNameError] = useState('')
   const [copiedIp, setCopiedIp] = useState(false)
-  const [selectedNetwork, setSelectedNetwork] = useState<NetworkItem>()
-  const [networkPassword, setNetworkPassword] = useState('')
   const [networkError, setNetworkError] = useState('')
   const networkOperationSeen = useRef(0)
 
-  const [tetheringPasswordInput, setTetheringPasswordInput] = useState('')
-  const [apnInput, setApnInput] = useState('')
-  const [branchInput, setBranchInput] = useState('')
   const [networkBusy, setNetworkBusy] = useState('')
   const [tailscaleState, setTailscaleState] = useState<TailscaleState | undefined>(initialDeviceCache?.tailscaleState)
   const [softwareBusy, setSoftwareBusy] = useState('')
   const [softwareActionError, setSoftwareActionError] = useState('')
 
+  const deviceName = liveState?.deviceName?.trim() || peerDisplayName(selectedPeer)
+
+  // The UI shows a saved value at once. A live snapshot received after the save confirms it.
+  // A rejected save restores the old value at once; an unconfirmed one expires after 10 s.
+  const [pendingParams, setPendingParams] = useState<Record<string, { value: unknown; savedAt: number }>>({})
+  // biome-ignore lint/correctness/useExhaustiveDependencies: optimistic values belong to the selected device
+  useEffect(() => setPendingParams({}), [to])
   useEffect(() => {
-    if (!deviceNameEditing) setDeviceNameInput(liveState?.deviceName?.trim() || peerDisplayName(selectedPeer))
-  }, [deviceNameEditing, liveState?.deviceName, selectedPeer])
+    const pending = Object.entries(pendingParams)
+    if (!pending.length) return
+    const receivedAt = liveState?.receivedAt ?? 0
+    const keep = pending.filter(([key, { value, savedAt }]) => Date.now() - savedAt < 10000 && !(receivedAt > savedAt && sameParam(liveState?.params?.[key], value)))
+    if (keep.length !== pending.length) setPendingParams(Object.fromEntries(keep))
+    const expiry = Math.min(...keep.map(([, { savedAt }]) => savedAt + 10000)) - Date.now()
+    if (!keep.length) return
+    const timer = setTimeout(() => setPendingParams((current) => ({ ...current })), Math.max(0, expiry))
+    return () => clearTimeout(timer)
+  }, [pendingParams, liveState])
+  const shownParams = Object.keys(pendingParams).length ? { ...params, ...Object.fromEntries(Object.entries(pendingParams).map(([key, { value }]) => [key, value])) } : params
 
   const saveParams = async (updates: Record<string, unknown>) => {
+    const savedAt = Date.now()
+    setPendingParams((current) => ({ ...current, ...Object.fromEntries(Object.keys(updates).map((key) => [key, { value: updates[key], savedAt }])) }))
+    const drop = () => setPendingParams((current) => Object.fromEntries(Object.entries(current).filter(([key, entry]) => !(key in updates && entry.savedAt === savedAt))))
     try {
       const result = (await callMethod('saveParams', { params_to_update: updates })) as Record<string, string>
       const failed = Object.values(result).find((value) => value.startsWith('error:'))
-      if (failed) throw new Error(failed)
+      if (failed) {
+        drop()
+        throw new Error(failed)
+      }
+      if (!isSelectedPeer(selectedPeerKey.current, to)) return true
       setLiveState((state) => (state ? { ...state, params: { ...(state.params ?? {}), ...updates } } : state))
       append(`saveParams: ${JSON.stringify(result)}`)
       return true
     } catch (error) {
+      drop()
       append(`saveParams: ${error instanceof Error ? error.message : String(error)}`)
       return false
     }
   }
 
-  const saveDeviceName = async () => {
-    const name = deviceNameInput.trim()
-    if (!name || !to) return
-    setDeviceNameBusy(true)
-    setDeviceNameError('')
-    try {
-      const result = (await callMethod('setDeviceName', { name })) as { name: string }
-      client.peers[to] = { ...client.peers[to], publicKey: to, label: result.name }
+  const saveDeviceName = async (value: string) => {
+    const name = value.trim()
+    if (!name) throw new Error('Enter a device name.')
+    if (name === deviceName) return
+    const result = (await callMethod('setDeviceName', { name })) as { name: string }
+    if (client.peers[to]) {
+      client.peers[to] = { ...client.peers[to], label: result.name }
       saveClient(client)
-      setLiveState((state) => (state ? { ...state, deviceName: result.name } : state))
-      setDeviceNameInput(result.name)
-      setDeviceNameEditing(false)
-      rerender((version) => version + 1)
-    } catch (error) {
-      setDeviceNameError(error instanceof Error ? error.message : String(error))
-    } finally {
-      setDeviceNameBusy(false)
     }
+    if (!isSelectedPeer(selectedPeerKey.current, to)) return
+    setLiveState((state) => (state ? { ...state, deviceName: result.name } : state))
+    rerender((version) => version + 1)
   }
-
-  const saveSoundVolume = (value: number) => saveVolume(value, {
-    callMethod,
-    isCurrent: () => isSelectedPeer(selectedPeerKey.current, to),
-    preview: liveState?.ignition === false,
-    onSaved: (SoundVolume) => setLiveState((state) => state ? { ...state, params: { ...state.params, SoundVolume } } : state),
-  })
 
   const refreshNetworkState = useCallback(async () => {
     if (networkRefreshInFlight.current) return
@@ -121,16 +125,9 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
       if (!isSelectedPeer(selectedPeerKey.current, to)) return
       setNetworkState(state)
       setNetworkStateError('')
-      setTetheringPasswordInput(state.tetheringPassword ?? '')
-      setApnInput(state.gsmApn ?? '')
       if (state.operation?.state === 'failed' && state.operation.updatedAt > networkOperationSeen.current) {
         networkOperationSeen.current = state.operation.updatedAt
         setNetworkError(state.operation.error || `Could not ${state.operation.action} ${state.operation.ssid}.`)
-        const failedNetwork = state.networks?.find((network) => network.ssid === state.operation?.ssid)
-        if (state.operation.action === 'connect' && failedNetwork && failedNetwork.securityType !== 0) {
-          setNetworkPassword('')
-          setSelectedNetwork(failedNetwork)
-        }
       } else if (state.operation && state.operation.updatedAt > networkOperationSeen.current) {
         networkOperationSeen.current = state.operation.updatedAt
       }
@@ -154,12 +151,12 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
   const refreshSoftwareState = useCallback(async () => {
     try {
       const state = (await callMethod('getParams', { names: SOFTWARE_PARAM_NAMES })) as SoftwareState
+      if (!isSelectedPeer(selectedPeerKey.current, to)) return
       setSoftwareState(state)
-      setBranchInput(String(state.UpdaterTargetBranch ?? ''))
     } catch (error) {
       append(`getParams software: ${error instanceof Error ? error.message : String(error)}`)
     }
-  }, [append, callMethod])
+  }, [append, callMethod, selectedPeerKey, to])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Availability changes require fresh release notes even while the updater is idle.
   useEffect(() => {
@@ -182,27 +179,34 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
   }, [mode, refreshTailscaleState, tailscaleState?.authUrl, tailscaleState?.connected])
 
   useEffect(() => {
-    if (mode !== 'network' || status !== 'connected' || !to) return
-    const timer = window.setInterval(() => void refreshNetworkState(), 1500)
+    if ((mode !== 'network' && mode !== 'overview') || status !== 'connected' || !to) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refreshNetworkState()
+    }, mode === 'network' ? 1500 : 30_000)
     return () => window.clearInterval(timer)
   }, [mode, refreshNetworkState, status, to])
 
-  const networkAction = async (busy: string, method: string, params?: unknown) => {
+  const networkAction = async (busy: string, method: string, params?: Record<string, unknown>) => {
     setNetworkBusy(busy)
     setNetworkError('')
     try {
       const result = (await callMethod(method, params)) as { success?: number; error?: string }
       if (result?.success === 0) throw new Error(result.error || `${method} failed`)
-      append(`${method}: ${JSON.stringify(result)}`)
-      setTimeout(() => void refreshNetworkState(), 300)
+      if (!isSelectedPeer(selectedPeerKey.current, to)) return true
+      if (method === 'setTetheringPassword' && typeof params?.password === 'string') {
+        const password = params.password
+        setNetworkState((state) => state && { ...state, tetheringPassword: password })
+      }
+      append(`${method}: accepted`)
+      await refreshNetworkState()
       return true
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      setNetworkError(message)
+      if (isSelectedPeer(selectedPeerKey.current, to)) setNetworkError(message)
       append(`${method}: ${message}`)
       return false
     } finally {
-      setNetworkBusy('')
+      if (isSelectedPeer(selectedPeerKey.current, to)) setNetworkBusy('')
     }
   }
 
@@ -225,7 +229,8 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     setSoftwareBusy(busy)
     setSoftwareActionError('')
     try {
-      const result = await callMethod(method, params)
+      const result = (await callMethod(method, params)) as { success?: number; error?: string } | null
+      if (result?.success === 0) throw new Error(result.error || `${method} failed`)
       append(`${method}: ${JSON.stringify(result)}`)
       setTimeout(() => void refreshSoftwareState(), 800)
     } catch (error) {
@@ -283,11 +288,12 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
 
   const currentNetworkType = networkState?.networkType ?? homeDeviceState.networkType
 
-  const wifiName = networkState?.wifi?.ssid
+  const activeWifi = networkState?.networks?.find((network) => network.connected && !network.tethering)
+  const wifiName = networkState?.wifi?.status === 2 && !networkState.tetheringActive ? networkState.wifi.ssid : undefined
 
   const networkIp = networkState?.localIp || networkState?.localIps?.find((ip) => ip.interface !== 'lo')?.address
 
-  const connectedWifiName = wifiName && wifiName.toLowerCase() !== 'none' ? wifiName : undefined
+  const connectedWifiName = activeWifi?.ssid || (wifiName && wifiName.toLowerCase() !== 'none' ? wifiName : undefined)
 
   const networkIpInterface = networkState?.localIps?.find((ip) => ip.address === networkIp)?.interface
 
@@ -295,50 +301,30 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
 
   const networkName = connectedWifiName ?? (wiredNetwork ? 'LAN' : Number(currentNetworkType) === 1 ? undefined : networkTypeName(currentNetworkType))
   const resetDeviceSettings = useCallback((cached?: CachedDeviceData) => {
-    setNetworksOpen(false)
-    setSelectedNetwork(undefined)
     setNetworkState(cached?.networkState)
     setNetworkStateError('')
     setNetworkError('')
+    setNetworkBusy('')
     networkOperationSeen.current = 0
     setTailscaleState(cached?.tailscaleState)
     setSoftwareState(cached?.softwareState)
     setSoftwareActionError('')
     setSoftwareBusy('')
-    setTetheringPasswordInput('')
-    setApnInput('')
-    setBranchInput('')
   }, [])
   return {
-    networksOpen,
-    setNetworksOpen,
+    shownParams,
     networkState,
     networkStateError,
     setNetworkStateError,
     softwareState,
-    deviceNameInput,
-    setDeviceNameInput,
-    setDeviceNameEditing,
-    deviceNameBusy,
-    deviceNameError,
     copiedIp,
-    selectedNetwork,
-    setSelectedNetwork,
-    networkPassword,
-    setNetworkPassword,
     networkError,
     setNetworkError,
-    tetheringPasswordInput,
-    setTetheringPasswordInput,
-    apnInput,
-    setApnInput,
-    branchInput,
-    setBranchInput,
     networkBusy,
     tailscaleState,
     softwareBusy,
     saveParams,
-    saveSoundVolume,
+    deviceName,
     saveDeviceName,
     networkAction,
     configureTailscale,
@@ -359,6 +345,7 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     networkIp,
     wiredNetwork,
     networkName,
+    connectedWifiName,
     resetDeviceSettings,
   }
 }

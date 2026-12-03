@@ -14,29 +14,41 @@ export function ShareAccessQR({ client, device, enabled }: { client: AppClient; 
   // biome-ignore lint/correctness/useExhaustiveDependencies: explicitly replace an expired or consumed invitation
   useEffect(() => {
     let current = true
-    setUrl(''); setError(''); setExpired(false); setUsed(false)
+    setUrl('')
+    setError('')
+    setExpired(false)
+    setUsed(false)
     let session: AccessShareSession | undefined
     if (enabled) {
       session = new AccessShareSession(client, device, (used) => {
-        if (current) { setUrl(''); setUsed(used); setExpired(!used) }
+        if (current) {
+          setUrl('')
+          setUsed(used)
+          setExpired(!used)
+        }
       })
-      void session.ready.then(() => {
-        if (current) setUrl(accessShareUrl(session!.request))
-      }).catch((failure) => {
-        if (current) setError(failure instanceof Error ? failure.message : String(failure))
-      })
+      void session.ready
+        .then(() => {
+          if (current) setUrl(accessShareUrl(session!.request))
+        })
+        .catch((failure) => {
+          if (current) setError(failure instanceof Error ? failure.message : String(failure))
+        })
     }
-    return () => { current = false; session?.close() }
+    return () => {
+      current = false
+      session?.close()
+    }
   }, [client, device, enabled, generation])
   return (
     <section className="grid gap-4 text-center">
-      <p className="text-sm text-zinc-400">In the other app, choose Scan QR to receive full access to this device.</p>
+      <p className="text-sm text-[var(--sheet-muted)]">In the other app, choose Scan QR to receive full access to this device.</p>
       {!enabled ? (
         <p role="status">Connect to the device with ignition off to share access.</p>
       ) : url ? (
         <>
           <PairingQRCode url={url} />
-          <p className="text-xs text-zinc-500">Valid for five minutes. Can be used once.</p>
+          <p className="text-xs text-[var(--sheet-muted)]">Valid for five minutes. Can be used once.</p>
         </>
       ) : (
         <p role="status">{used ? 'App connected.' : expired ? 'This QR code has expired.' : error ? '' : 'Creating access code…'}</p>
@@ -60,7 +72,9 @@ export function ReceiveAccessQR({ client, initialUrl, onPaired }: { client: AppC
   useEffect(() => () => pending.current?.close(), [])
   useEffect(() => {
     pending.current?.close()
-    setBusy(false); setDevice(''); setError('')
+    setBusy(false)
+    setDevice('')
+    setError('')
     if (!url) return
     const request = parseAccessShareUrl(url)
     if (!request || request.publicKey === client.publicKey) setError('This access code is invalid. Ask for a new QR code.')
@@ -70,18 +84,27 @@ export function ReceiveAccessQR({ client, initialUrl, onPaired }: { client: AppC
     if (busy || !device) return
     const request = parseAccessShareUrl(url)
     if (!request) return
-    setBusy(true); setError('')
-    pending.current = new ScreenPairingSession(client, (state) => {
-      if (state.phase === 'error' || state.phase === 'expired') {
-        pending.current?.close()
+    setBusy(true)
+    setError('')
+    pending.current = new ScreenPairingSession(
+      client,
+      (state) => {
+        if (state.phase === 'error' || state.phase === 'expired') {
+          pending.current?.close()
+          setBusy(false)
+          setError(state.error ?? 'This QR code has expired. Ask for a new code.')
+        }
+      },
+      (peer) => {
         setBusy(false)
-        setError(state.error ?? 'This QR code has expired. Ask for a new code.')
-      }
-    }, (peer) => { setBusy(false); onPaired(peer) }, request)
+        onPaired(peer)
+      },
+      request,
+    )
   }
   return (
     <section className="grid gap-4">
-      <p className="text-sm text-zinc-400">In the paired app, open Access &gt; Show QR. Scan its code here.</p>
+      <p className="text-sm text-[var(--sheet-muted)]">In the paired app, open Access &gt; Show QR. Scan its code here.</p>
       {!url ? (
         <QRScanner
           onUrl={(value) => {
@@ -96,7 +119,7 @@ export function ReceiveAccessQR({ client, initialUrl, onPaired }: { client: AppC
           <p>
             Connect to device <span className="font-mono text-sm">{shortKey(device)}</span>?
           </p>
-          <p className="text-sm text-zinc-400">This gives this app access to cameras, recordings and settings.</p>
+          <p className="text-sm text-[var(--sheet-muted)]">This gives this app access to cameras, recordings and settings.</p>
           <Button variant="primary" disabled={busy} onClick={() => void connect()}>
             {busy ? 'Connecting…' : 'Connect'}
           </Button>

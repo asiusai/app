@@ -1,5 +1,5 @@
 import { type CSSProperties, type RefObject, useEffect, useState } from 'react'
-import { LoaderCircle, RotateCw } from 'lucide-react'
+import { RotateCw, Video } from 'lucide-react'
 import { CommaModelOverlay } from './openpilot-overlay/index.tsx'
 import { type InCarFrame } from './in-car-stream.ts'
 import { DrivingIndicators } from './driving-indicators.tsx'
@@ -78,13 +78,16 @@ export function InCarDisplay({ frame, now = performance.now(), lastFrameAt, stat
             ) : null}
           </div>
           <div className="in-car-camera-shade" />
-          <DrivingIndicators state={stateName} steeringAngle={cs?.steeringAngleDeg} criticalWheel={!!criticalWheel} confidence={frame?.state.confidence} torque={frame?.state.torque} />
+          <DrivingIndicators showTorqueDot={false} state={stateName} steeringAngle={cs?.steeringAngleDeg} criticalWheel={!!criticalWheel} confidence={frame?.state.confidence} torque={frame?.state.torque} />
           {buffering ? (
-            <div className="in-car-buffering" role="status" aria-label="Buffering live view">
+            <div className={`in-car-buffering ${videoError ? 'is-error' : ''}`} role="status" aria-label="Buffering live view">
               <button type="button" aria-label="Reconnect live view" title={videoStatus || status || 'Buffering live view'} onClick={onRetry}>
-                {videoError ? <RotateCw size={28} aria-hidden="true" /> : <LoaderCircle className="in-car-buffering-icon" size={28} aria-hidden="true" />}
+                {videoError ? <RotateCw size={24} aria-hidden="true" /> : <Video size={24} aria-hidden="true" />}
               </button>
-              {videoStatus || status ? <p>{videoStatus || status}</p> : null}
+              <p>
+                <strong>{videoError ? 'Video stopped' : 'Connecting camera'}</strong>
+                {(videoStatus || status) && (videoStatus || status) !== 'Connecting camera' ? <small>{videoStatus || status}</small> : videoError ? <small>Tap to retry</small> : null}
+              </p>
             </div>
           ) : null}
         </div>

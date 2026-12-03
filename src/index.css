@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* `font-sans` uses the app font, Inter, like the body. */
+@theme {
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
 html {
   background: #09090b;
   overflow-x: hidden;
@@ -26,45 +31,25 @@ button {
   filter: brightness(1.2);
 }
 
-.app-select-menu {
-  background-color: #18181b;
-}
-
-.app-select-option {
-  color: #a1a1aa;
-}
-
-.app-select-option.is-selected {
-  background-color: rgb(255 255 255 / 0.07);
-  color: #fff;
-}
-
+/* App color tokens are on `.device-app` in device-workspace.css. Fallbacks cover pages outside it. */
 main .bg-white,
 main .bg-white\/95 {
-  background-color: #18181b;
+  background-color: var(--sheet-panel, #131515);
 }
 
 main .bg-zinc-50 {
-  background-color: #202023;
+  background-color: var(--sheet-raised, #1b1e1e);
 }
 
 main .border-zinc-200,
 main .border-zinc-300 {
-  border-color: rgb(255 255 255 / 0.1);
+  border-color: var(--sheet-border, #25292a);
 }
 
 main input,
 main textarea {
-  background: #18181b;
-  color: #f4f4f5;
-}
-
-.app-input-group {
-  background: rgb(0 0 0 / 0.2);
-}
-
-.app-input-group:has(input:disabled) {
-  opacity: 0.5;
+  background: var(--sheet-raised, #1b1e1e);
+  color: var(--sheet-text, #f2f4f3);
 }
 
 .app-content {
@@ -74,7 +59,6 @@ main textarea {
 .app-content > * {
   flex-shrink: 0;
   width: 100%;
-  max-width: var(--page-max-width);
   margin-inline: auto;
 }
 
@@ -87,21 +71,6 @@ main.theme-light > div > header {
 
 .theme-light [class*="bg-zinc-900"] {
   background-color: rgb(255 255 255 / 0.94);
-}
-
-.theme-light .app-select-menu {
-  background-color: #fff;
-  border-color: rgb(24 24 27 / 0.12);
-  box-shadow: 0 18px 45px rgb(24 24 27 / 0.16);
-}
-
-.theme-light .app-select-option {
-  color: #52525b;
-}
-
-.theme-light .app-select-option.is-selected {
-  background-color: rgb(59 130 246 / 0.1);
-  color: #18181b;
 }
 
 .theme-light [class*="bg-zinc-800"] {
@@ -135,23 +104,10 @@ main.theme-light > div > header {
   color: #a1a1aa;
 }
 
-.theme-light input,
-.theme-light textarea {
+.theme-light input:not(.settings-input),
+.theme-light textarea:not(.settings-input) {
   background-color: #fff;
   color: #18181b;
-}
-
-.theme-light .app-input-group {
-  background-color: #fff;
-}
-
-.theme-light .app-switch-track {
-  box-shadow: inset 0 0 0 1px rgb(24 24 27 / 0.06);
-}
-
-.theme-light .app-switch-thumb {
-  background-color: #fff;
-  box-shadow: 0 1px 3px rgb(24 24 27 / 0.25);
 }
 
 .theme-light img[src="/asius-logo.svg"] {
@@ -166,41 +122,596 @@ main.theme-light > div > header {
   display: none;
 }
 
-.landing {
-  padding: max(var(--page-top), env(safe-area-inset-top)) var(--page-gutter) max(var(--page-bottom), env(safe-area-inset-bottom));
+/* Settings pages: sections 24 px apart, a small muted label 8 px above each control. */
+.settings-page {
+  container: settings / inline-size;
+  display: grid;
+  align-content: start;
+  gap: var(--section-gap, 24px);
+  min-width: 0;
+}
+.settings-page > * {
+  width: 100%;
+  max-width: 42rem;
+  min-width: 0;
+}
+.settings-preferences {
+  display: grid;
+  gap: var(--section-gap, 24px);
+}
+.settings-field,
+.settings-field-control {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: var(--field-gap, 8px);
+}
+/* On wide screens, forms start under the page title. */
+@media (min-width: 800px) {
+  .settings-page {
+    padding-inline-start: calc(var(--page-back-size, 40px) + var(--page-title-gap, 12px));
+  }
+}
+@container settings (min-width: 36rem) {
+  .settings-preferences {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--section-gap, 24px) 20px;
+  }
+}
+/* Field labels and section titles. */
+.settings-label {
+  padding-inline: 2px;
+  color: var(--sheet-muted, #8b9391);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.settings-hint {
+  padding-inline: 2px;
+  color: var(--sheet-muted, #8b9391);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.settings-error {
+  padding-inline: 2px;
+  color: var(--sheet-red, #ff6b6b);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.settings-copy,
+.settings-input:where(:not([type="radio"], [type="checkbox"], [type="range"], [type="file"])) {
+  min-height: 48px;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  border-radius: 14px;
+  background: var(--sheet-raised, #1b1e1e);
+  color: var(--sheet-text, inherit);
+  padding: 10px 14px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.settings-input::placeholder {
+  color: var(--sheet-muted, #8b9391);
+}
+.settings-input:focus,
+.settings-copy:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--sheet-muted, #8b9391);
+}
+.settings-input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--sheet-red, #ff6b6b);
+}
+.settings-input:disabled {
+  opacity: 0.55;
+}
+select.settings-input {
+  appearance: none;
+  padding-right: 2.5rem;
+}
+.settings-footer {
+  container: settings-footer / inline-size;
+  border-top: 1px solid var(--sheet-border, #25292a);
+  padding-top: 16px;
+}
+@container settings-footer (min-width: 38rem) {
+  .settings-footer > button {
+    display: block;
+    width: auto;
+    margin-inline-end: auto;
+  }
+  .settings-footer > [role="group"] {
+    max-width: 36rem;
+    margin-inline-end: auto;
+  }
 }
 
-.landing-content {
-  gap: clamp(1rem, 4dvh, 2.5rem);
-}
-
-.landing-logo {
-  width: clamp(3rem, 10dvh, 5rem);
-  height: clamp(3rem, 10dvh, 5rem);
-}
-
-.landing:has(.landing-back) {
-  padding-top: max(3.5rem, calc(var(--safe-area-inset-top, env(safe-area-inset-top)) + 3.5rem));
-}
-
-@media (max-height: 560px) and (min-width: 600px) {
-  .landing-content {
-    max-width: var(--page-max-width);
-    flex-direction: row;
+/*
+ * Shared components (src/ui.tsx), in the Home design language. The rules sit in the components
+ * layer, so utility classes passed in `className` override them. Colors come from the `--sheet-*`
+ * tokens on `.device-app`.
+ */
+@layer components {
+  /* Buttons: <Button variant="primary" | "secondary" | "danger">. */
+  .app-button {
+    display: inline-flex;
     align-items: center;
-    gap: 2rem;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 0 18px;
+    border-radius: 14px;
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.25;
+    text-align: center;
+    transition:
+      background-color 0.15s,
+      opacity 0.15s,
+      filter 0.15s;
+  }
+  .app-button-primary {
+    background: var(--sheet-text, #f2f4f3);
+    color: var(--sheet-on-text, #000);
+  }
+  .app-button-secondary {
+    background: var(--sheet-raised, #1b1e1e);
+    color: var(--sheet-text, #f2f4f3);
+  }
+  .app-button-danger {
+    background: var(--sheet-red-bg, #ff5a5a24);
+    color: var(--sheet-danger-text, #ff7a7a);
+  }
+  .app-button:active:not(:disabled) {
+    filter: brightness(0.88);
+  }
+  .app-button-secondary:active:not(:disabled) {
+    filter: none;
+    background: var(--sheet-border-strong, #33393a);
+  }
+  @media (hover: hover) {
+    .app-button-primary:hover:not(:disabled) {
+      opacity: 0.9;
+    }
+    .app-button-secondary:hover:not(:disabled),
+    .app-button-danger:hover:not(:disabled) {
+      filter: brightness(1.18);
+    }
+  }
+  /* Like the Home update button: a disabled primary action turns into a raised, muted tile. */
+  .app-button-primary:disabled {
+    background: var(--sheet-raised, #1b1e1e);
+    color: var(--sheet-muted, #8b9391);
+  }
+  .app-button:focus-visible {
+    box-shadow:
+      0 0 0 2px var(--sheet-bg, #070808),
+      0 0 0 4px var(--sheet-blue, #55a2ff);
   }
 
-  .landing-intro,
-  .landing-options {
+  /* Icon actions: <IconButton label="…">. Icon-only buttons have no frame (see the end of this file). */
+  .app-icon-button {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    color: var(--sheet-muted, #8b9391);
+    transition: color 0.15s;
+  }
+  .app-icon-button:active:not(:disabled) {
+    color: var(--sheet-text, #f2f4f3);
+  }
+  @media (hover: hover) {
+    .app-icon-button:hover:not(:disabled) {
+      color: var(--sheet-text, #f2f4f3);
+    }
+  }
+
+  /* Segmented control: the selected segment is a raised tile with a fine edge, never blue. */
+  .app-segmented {
+    display: grid;
+    padding: 3px;
+    border-radius: 14px;
+    background: var(--sheet-panel, #131515);
+  }
+  .app-card .app-segmented,
+  .app-list .app-segmented {
+    background: var(--sheet-bg, #070808);
+  }
+  .app-segment {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 40px;
+    padding: 0 8px;
+    border-radius: 11px;
+    color: var(--sheet-muted, #8b9391);
+    font-size: 14px;
+    font-weight: 650;
+    line-height: 1.25;
+    text-align: center;
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+  }
+  .app-segment[aria-pressed="true"] {
+    background: var(--sheet-raised, #1b1e1e);
+    color: var(--sheet-text, #f2f4f3);
+    box-shadow: inset 0 0 0 1px var(--sheet-border-strong, #33393a);
+  }
+  .app-segment:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--sheet-blue, #55a2ff);
+  }
+
+  /* Switch rows: <ToggleRow label description>. Rows are 56 px with hairlines between them. */
+  .app-toggle-row,
+  .app-list-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    min-height: 56px;
+    padding-block: 8px;
+    text-align: left;
+    color: var(--sheet-text, #f2f4f3);
+    border-bottom: 1px solid var(--sheet-border, #25292a);
+  }
+  .app-toggle-row {
+    justify-content: space-between;
+    cursor: pointer;
+  }
+  .app-toggle-row:last-child,
+  .app-list-row:last-child {
+    border-bottom: 0;
+  }
+  .app-row-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    color: var(--sheet-muted, #8b9391);
+  }
+  .app-row-text {
+    display: grid;
     flex: 1;
+    gap: 2px;
     min-width: 0;
   }
+  .app-row-label {
+    font-size: 15px;
+    font-weight: 550;
+    line-height: 1.35;
+  }
+  .app-row-description {
+    color: var(--sheet-muted, #8b9391);
+    font-size: 12px;
+    font-weight: 450;
+    line-height: 1.4;
+  }
+  .app-row-value {
+    flex: none;
+    color: var(--sheet-muted, #8b9391);
+    font-size: 14px;
+  }
+  .app-row-chevron {
+    flex: none;
+    color: var(--sheet-dim, #4f5655);
+  }
+  .app-switch-track {
+    position: relative;
+    flex: none;
+    width: 48px;
+    height: 28px;
+    border-radius: 99px;
+    background: var(--sheet-border-strong, #33393a);
+    transition: background-color 0.2s;
+  }
+  .app-switch-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px #00000059;
+    transition: transform 0.2s;
+  }
+  [aria-checked="true"] > .app-switch-track {
+    background: var(--sheet-switch-on, #17c55b);
+  }
+  [aria-checked="true"] > .app-switch-track > .app-switch-thumb {
+    transform: translateX(20px);
+  }
+  .app-toggle-row:focus-visible > .app-switch-track {
+    box-shadow:
+      0 0 0 2px var(--sheet-bg, #070808),
+      0 0 0 4px var(--sheet-blue, #55a2ff);
+  }
+
+  /* Cards and lists. A list is one card whose rows have hairlines between them. */
+  .app-card {
+    display: grid;
+    gap: var(--group-gap, 12px);
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--sheet-panel, #131515);
+    color: var(--sheet-text, #f2f4f3);
+  }
+  .app-list {
+    display: grid;
+    padding-inline: 14px;
+    border-radius: 16px;
+    background: var(--sheet-panel, #131515);
+    color: var(--sheet-text, #f2f4f3);
+  }
+
+  /* Status pill: green is ok, amber is a warning, red is an error, blue is information. */
+  .app-badge {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: var(--sheet-raised, #1b1e1e);
+    color: var(--sheet-muted, #8b9391);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  .app-badge.is-ok {
+    background: var(--sheet-green-bg, #3ee08f1f);
+    color: var(--sheet-green, #3ee08f);
+  }
+  .app-badge.is-warning {
+    background: var(--sheet-amber-bg, #ffb03a29);
+    color: var(--sheet-amber, #ffb03a);
+  }
+  .app-badge.is-error {
+    background: var(--sheet-red-bg, #ff5a5a24);
+    color: var(--sheet-red, #ff6b6b);
+  }
+  .app-badge.is-info {
+    background: var(--sheet-blue-bg, #55a2ff1f);
+    color: var(--sheet-blue, #55a2ff);
+  }
+
+  /* Message card for status and errors. Keep role="status" or role="alert" on the element. */
+  .app-notice {
+    display: grid;
+    gap: 4px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: var(--sheet-panel, #131515);
+    color: var(--sheet-muted, #8b9391);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .app-notice strong {
+    color: var(--sheet-text, #f2f4f3);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .app-notice.is-warning {
+    box-shadow: inset 3px 0 0 var(--sheet-amber, #ffb03a);
+  }
+  .app-notice.is-error {
+    background: var(--sheet-red-bg, #ff5a5a24);
+    color: var(--sheet-danger-text, #ff7a7a);
+  }
+  .app-notice.is-info {
+    box-shadow: inset 3px 0 0 var(--sheet-blue, #55a2ff);
+  }
+
+  /* <Select>: a native select with a muted chevron. */
+  .app-select {
+    position: relative;
+    min-width: 0;
+  }
+  .app-select-chevron {
+    position: absolute;
+    top: 50%;
+    right: 14px;
+    translate: 0 -50%;
+    pointer-events: none;
+    color: var(--sheet-muted, #8b9391);
+  }
+
+  /* <Popover>: a floating panel. The caller sets its position. */
+  .app-popover {
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--sheet-panel, #131515);
+    color: var(--sheet-text, #f2f4f3);
+    box-shadow:
+      0 0 0 1px var(--sheet-border, #25292a),
+      0 16px 40px #0009;
+  }
 }
 
-/* Icon actions use the icon itself for focus, without a square button frame. */
-button[aria-label]:has(> svg):not(:has(> span, > small, > div)),
-button[aria-label]:has(> svg):not(:has(> span, > small, > div)):is(:focus, :focus-visible, :hover, [aria-pressed="true"], [aria-expanded="true"]) {
+.landing {
+  --landing-gutter: clamp(16px, 5vw, 64px);
+  position: fixed;
+  inset: 0;
+  display: flex;
+  overflow: auto;
+  padding: max(20px, var(--safe-area-inset-top, env(safe-area-inset-top))) max(var(--landing-gutter), env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(var(--landing-gutter), env(safe-area-inset-left));
+  background: #070808;
+  color: #f2f4f3;
+}
+.landing-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  width: min(100%, 66rem);
+  margin: auto;
+  border-radius: 24px;
+  overflow: hidden;
+  background: #131515;
+}
+.landing-studio {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  min-height: clamp(26rem, 42vw, 34rem);
+  padding: 3rem 7%;
+  background: radial-gradient(ellipse at 68% 28%, #e1e6d9, transparent 70%), linear-gradient(145deg, #c0c8b7, #a4afa0 80%);
+}
+.landing-studio::before {
+  content: "";
+  position: absolute;
+  width: 61%;
+  height: 7%;
+  top: 77%;
+  border-radius: 50%;
+  background: #29312845;
+  filter: blur(20px);
+}
+.landing-product {
+  position: relative;
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+}
+.landing-studio figcaption {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 1.7rem;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #242a24;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.landing-panel {
+  align-self: center;
+  padding: clamp(2rem, 4.5vw, 4rem);
+}
+.landing-panel h1 {
+  margin: 0;
+  font-size: clamp(2.4rem, 4.3vw, 3.75rem);
+  line-height: 1.02;
+  letter-spacing: -0.058em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.landing-panel > p {
+  margin: 1rem 0 0;
+  max-width: 33ch;
+  font-size: 1rem;
+  line-height: 1.55;
+  color: #8b9391;
+}
+.landing-actions {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 2rem;
+}
+.landing-action {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 3.25rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid #ffffff26;
+  border-radius: 12px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.landing-action svg:last-child {
+  margin-left: auto;
+}
+.landing-action.is-primary {
+  background: #f2f4f3;
+  color: #000;
+  border-color: transparent;
+}
+.landing-demo {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  padding-inline: 5px;
+  font-size: 0.875rem;
+  color: #8b9391;
+}
+.landing button:hover {
+  filter: brightness(1.09);
+}
+.landing-demo:hover {
+  color: white;
+}
+.landing button:focus-visible {
+  outline: 2px solid #addaaa;
+  outline-offset: 3px;
+}
+@media (max-width: 719px) and (min-height: 521px), (max-width: 549px) {
+  .landing-content {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 26rem;
+    border-radius: 20px;
+  }
+  .landing-studio {
+    min-height: 0;
+    height: clamp(8.5rem, 30dvh, 17rem);
+    padding: 1.2rem 10% 1.9rem;
+  }
+  .landing-product {
+    width: auto;
+    height: 100%;
+    min-height: 0;
+  }
+  .landing-studio figcaption {
+    left: 1rem;
+    bottom: 0.65rem;
+    font-size: 0.75rem;
+  }
+  .landing-studio figcaption img {
+    width: 18px;
+    height: 18px;
+  }
+  .landing-panel {
+    padding: clamp(1.25rem, 6vw, 2rem);
+  }
+  .landing-panel h1 {
+    font-size: clamp(2rem, 8.5vw, 2.6rem);
+  }
+  .landing-panel > p {
+    font-size: 0.9375rem;
+    margin-top: 0.75rem;
+  }
+  .landing-actions {
+    margin-top: 1.4rem;
+  }
+}
+@media (min-width: 550px) and (max-height: 520px) {
+  .landing-studio {
+    min-height: 15rem;
+  }
+  .landing-panel {
+    padding: 1.3rem;
+  }
+  .landing-panel h1 {
+    font-size: 2rem;
+  }
+  .landing-actions {
+    margin-top: 1rem;
+  }
+}
+
+/* Icon actions use the icon itself for focus, without a square button frame. `icon-frame` keeps a designed frame. */
+button[aria-label]:not(.icon-frame):has(> svg):not(:has(> span, > small, > div)),
+button[aria-label]:not(.icon-frame):has(> svg):not(:has(> span, > small, > div)):is(:focus, :focus-visible, :hover, [aria-pressed="true"], [aria-expanded="true"]) {
   outline: none;
   box-shadow: none;
   border-color: transparent;
@@ -209,4 +720,18 @@ button[aria-label]:has(> svg):not(:has(> span, > small, > div)):is(:focus, :focu
 button[aria-label]:has(> svg):not(:has(> span, > small, > div)):focus-visible > svg {
   filter: drop-shadow(0 0 3px #60a5fa);
   stroke: #60a5fa;
+}
+
+/* Keys stay on one line at the normal size and end with an ellipsis when they do not fit. */
+.public-key-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--sheet-label);
 }

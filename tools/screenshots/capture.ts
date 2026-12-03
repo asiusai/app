@@ -64,42 +64,26 @@ try {
           await page.locator('.navigation-map[data-loaded="true"]').waitFor()
           await page.waitForTimeout(700)
         }
-        if (state !== 'error' && (await page.locator('.navigation-home').isVisible()) && !(await page.locator('.navigation-home.navigation-expanded').isVisible())) {
+        if (state !== 'error' && (await page.locator('.navigation-home').isVisible())) {
           const layout = await page.evaluate(() => {
-            const hud = document.querySelector('.home-driving-hud')!.getBoundingClientRect()
-            const speed = document.querySelector('.home-speed-stack')?.getBoundingClientRect()
-            const speedCircle = document.querySelector('.home-current-speed')?.getBoundingClientRect()
-            const monitoring = document.querySelector('.home-driver-monitoring')?.getBoundingClientRect()
-            const card = document.querySelector('.navigation-device-card')!.getBoundingClientRect()
-            const tabs = document.querySelector('.device-bottom-tabs')?.getBoundingClientRect()
-            const turn = document.querySelector('.navigation-next-turn')?.getBoundingClientRect()
-            const camera = document.querySelector('.camera-cycle-toggle')?.getBoundingClientRect()
-            const video = document.querySelector('.device-camera-pane')?.getBoundingClientRect()
-            const overview = document.querySelector('.navigation-home')!.getBoundingClientRect()
+            const stage = document.querySelector('.home-stage')!.getBoundingClientRect()
+            const sheet = document.querySelector('.home-sheet')!.getBoundingClientRect()
+            const hud = document.querySelector('.home-hud')!.getBoundingClientRect()
+            const turn = document.querySelector('.navigation-guidance-wrap')?.getBoundingClientRect()
+            const speed = document.querySelector('.home-speed, .home-state')?.getBoundingClientRect()
+            const scrolled = document.querySelector('.navigation-home')!.scrollTop > 0
             return {
-              sidebar: !!document.querySelector('.workspace-sidebar'),
-              previewSide: getComputedStyle(document.querySelector('.navigation-home')!).getPropertyValue('--route-preview-side').trim() === '1',
-              portraitTablet: !!document.querySelector('.workspace-tablet:not(.workspace-landscape)'),
-              tabletIndicatorsAligned: !speedCircle || !monitoring || (Math.abs(speedCircle.left - card.left) < 1 && Math.abs(card.right - monitoring.right) < 1 && Math.abs(card.top - speedCircle.bottom - 16) < 1),
-              tabletPanelInset: Math.abs(card.left - overview.left - 24) < 1 && Math.abs(overview.right - card.right - 24) < 1 && Math.abs(overview.bottom - card.bottom - 24) < 1,
-              hudClear: hud.bottom <= card.top || hud.top >= card.bottom || hud.left >= card.right || hud.right <= card.left,
-              speedClear: !speed || speed.bottom <= card.top || speed.top >= card.bottom || speed.left >= card.right || speed.right <= card.left,
-              cardVisible: card.bottom <= (tabs?.top ?? innerHeight) && card.left >= 0 && card.right <= innerWidth,
-              turnClear: !turn || turn.bottom <= card.top || turn.left >= card.right || turn.right <= card.left,
-              buttonsAligned: !camera || (!!video && Math.abs(camera.right - (video.right - 9)) < 2 && Math.abs(camera.bottom - (video.bottom - 9)) < 2),
-              panelFullWidth: Math.abs(card.left - overview.left) < 1 && Math.abs(card.right - overview.right) < 1 && Math.abs(card.bottom - overview.bottom) < 1,
-              circlesAligned: !speedCircle || !monitoring || (Math.abs(speedCircle.width - monitoring.width) < 1 && Math.abs(speedCircle.height - monitoring.height) < 1 && Math.abs(speedCircle.bottom - monitoring.bottom) < 1),
+              sidebar: !!document.querySelector('.workspace-sidebar, .workspace-landscape'),
+              sheetBelow: scrolled || sheet.top >= stage.bottom - 1,
+              hudInside: hud.left >= stage.left - 1 && hud.right <= stage.right + 1 && hud.bottom <= stage.bottom + 1,
+              turnClear: !turn || !speed || turn.bottom <= speed.top,
+              visible: stage.left >= 0 && stage.right <= innerWidth && sheet.left >= 0 && sheet.right <= innerWidth + 1,
             }
           })
-          assert(layout.hudClear && layout.speedClear && layout.turnClear, `${state}: Home card covers driving information`)
-          assert(layout.cardVisible, `${state}: Home card is outside the available screen`)
-          assert(layout.buttonsAligned, `${state}: Camera selector is not at the video corner`)
-          if (!layout.sidebar && !layout.portraitTablet && !layout.previewSide) assert(layout.panelFullWidth, `${state}: Drawer does not fill the width or meet the bottom edge`)
-          if (layout.portraitTablet) {
-            assert(layout.tabletPanelInset, `${state}: Tablet panel does not have equal screen gaps`)
-            assert(layout.tabletIndicatorsAligned, `${state}: Tablet indicators do not align with the bottom panel`)
-          }
-          assert(layout.circlesAligned, `${state}: Speed and driver monitoring circles differ in size or alignment`)
+          if (!layout.sidebar) assert(layout.sheetBelow, `${state}: Home sheet covers the top view before scrolling`)
+          assert(layout.hudInside, `${state}: Speed and driver monitoring leave the top view`)
+          assert(layout.turnClear, `${state}: Next turn covers the speed`)
+          assert(layout.visible, `${state}: Home is outside the available screen`)
           if (!layout.sidebar && (viewport === 'tesla' || viewport === 'landscape')) {
             assert(await page.locator('.workspace-landscape').isVisible())
             assert.equal(await page.locator('.device-bottom-tabs').count(), 0)
@@ -121,16 +105,16 @@ try {
       }
       try {
         await page.goto(`${base}/${device}`)
-        await page.getByRole('button', { name: 'Search destinations', exact: true }).waitFor()
+        await page.getByRole('textbox', { name: 'Search destinations' }).waitFor()
         await page.locator('.navigation-map[data-loaded="true"]').waitFor()
         await page.waitForTimeout(3500)
         await capture('01-home')
-        await ((await usesSidebar()) ? page.getByRole('button', { name: 'Search destinations', exact: true }) : page.locator('.navigation-drawer-handle')).click()
+        await page.getByRole('textbox', { name: 'Search destinations' }).click()
         await page.getByLabel('Recent destinations', { exact: true }).waitFor()
         await capture('01-home-recent-destinations')
         await page.mouse.click((await usesSidebar()) ? 900 : 200, 60)
-        await page.getByRole('button', { name: 'Search destinations', exact: true }).waitFor()
-        await page.getByRole('button', { name: 'Search destinations', exact: true }).click()
+        await page.locator('.navigation-search-area:not(.is-open)').waitFor()
+        await page.getByRole('textbox', { name: 'Search destinations' }).click()
         await page.getByRole('textbox', { name: 'Search destinations' }).fill('Tallinn airport')
         await page.getByLabel('Search results').getByRole('button').first().waitFor()
         await capture('02-home-search')
@@ -156,15 +140,15 @@ try {
         await page.locator('.navigation-map[data-navigating="true"]').waitFor({ timeout: 1500 })
         await page.getByLabel('Next turn', { exact: true }).waitFor()
         await capture('04-home-navigation')
-        await ((await usesSidebar()) ? page.getByRole('button', { name: 'Show directions', exact: true }) : page.locator('.navigation-drawer-handle')).click()
+        await page.getByRole('button', { name: 'Show directions', exact: true }).click()
         await page.getByLabel('Route directions', { exact: true }).waitFor()
         assert.equal(await page.getByLabel('Route directions', { exact: true }).evaluate((element) => getComputedStyle(element).scrollbarWidth), 'none')
         assert.equal(await page.getByRole('textbox', { name: 'Search destinations' }).count(), 0)
         await capture('04-home-directions')
-        await page.mouse.click((await usesSidebar()) ? 900 : 200, 60)
+        await page.getByRole('button', { name: 'Hide directions', exact: true }).click()
         await page.getByLabel('Route directions', { exact: true }).waitFor({ state: 'hidden' })
         assert.equal(await page.getByRole('dialog', { name: 'Route preview' }).count(), 0)
-        assert(await page.locator('.navigation-device-card .navigation-trip-summary').isVisible())
+        assert(await page.locator('.home-sheet .navigation-trip-summary').isVisible())
         assert.equal(await page.getByRole('textbox', { name: 'Search destinations' }).count(), 0)
         if (viewport === 'mobile') {
           await page.setViewportSize({ width: 844, height: 390 })
@@ -174,7 +158,7 @@ try {
           await page.locator('.workspace-landscape').waitFor({ state: 'hidden' })
         }
         await page
-          .locator((await usesSidebar()) ? '.device-bottom-tabs' : '.navigation-device-card')
+          .locator((await usesSidebar()) ? '.device-bottom-tabs' : '.home-shortcuts')
           .getByRole('button', { name: 'Settings', exact: true })
           .click()
         await page.getByRole('button', { name: 'Back to Home', exact: true }).click()
@@ -183,7 +167,7 @@ try {
         await page.getByRole('button', { name: 'End route', exact: true }).waitFor({ state: 'hidden' })
         await routeLine.waitFor({ state: 'hidden' })
         await page
-          .locator((await usesSidebar()) ? '.device-bottom-tabs' : '.navigation-device-card')
+          .locator((await usesSidebar()) ? '.device-bottom-tabs' : '.home-shortcuts')
           .getByRole('button', { name: 'Settings', exact: true })
           .click()
         await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor()
@@ -193,7 +177,7 @@ try {
           ['network', 'Network'],
           ['access', 'Access'],
           ['software', 'Software'],
-          ['developer', 'Developer'],
+          ['developer', 'Developer settings'],
           ['params', 'Parameters'],
         ] as const) {
           await page.goto(`${base}/${device}/${section}`)
@@ -201,37 +185,36 @@ try {
           await page.waitForTimeout(1500)
           await capture(`06-settings-${section}`)
         }
-        await page.getByRole('button', { name: 'Back to developer', exact: true }).click()
         await page.getByRole('button', { name: 'Back to settings', exact: true }).click()
         await page.getByRole('button', { name: 'Back to Home', exact: true }).click()
         await page
-          .locator((await usesSidebar()) ? '.device-bottom-tabs' : '.navigation-device-card')
-          .getByRole('button', { name: 'Routes', exact: true })
+          .locator((await usesSidebar()) ? '.device-bottom-tabs' : '.home-shortcuts')
+          .getByRole('button', { name: /^(Routes|Drives)$/ }).first()
           .click()
         await page.getByRole('heading', { name: 'Routes', exact: true }).waitFor()
         await page.waitForTimeout(1200)
         await capture('07-routes')
         await page.goto(`${base}/${device}`)
-        await page.getByRole('button', { name: 'Live view', exact: true }).click()
-        assert.equal(await page.getByRole('button', { name: 'Live view', exact: true }).getAttribute('aria-pressed'), 'true')
+        await page.getByRole('button', { name: 'Camera', exact: true }).click()
+        assert.equal(await page.getByRole('button', { name: 'Camera', exact: true }).getAttribute('aria-pressed'), 'true')
         await page.waitForTimeout(2500)
-        await page.locator('.device-camera-pane .camera-cycle-toggle').waitFor()
+        await page.locator('.device-camera-pane .device-live-view').waitFor()
         await page.locator('.in-car-image').waitFor({ state: 'visible', timeout: 30000 })
-        await page.locator('.home-driver-monitoring').waitFor()
+        await page.locator('.home-driver-toggle').waitFor()
         await capture('08-live')
         assert.equal(await page.getByRole('button', { name: /Disconnect video/i }).count(), 0)
         if (viewport === 'mobile') {
           await page.setViewportSize({ width: 844, height: 390 })
           await page.locator('.workspace-landscape').waitFor()
-          assert(await page.locator('.home-driving-hud').isVisible())
-          assert(await page.getByRole('button', { name: 'Search destinations', exact: true }).isVisible())
+          assert(await page.locator('.home-hud').isVisible())
+          assert(await page.getByRole('textbox', { name: 'Search destinations' }).isVisible())
           assert.equal(await page.locator('.device-bottom-tabs').count(), 0)
           await capture('08-live-landscape')
           await page.setViewportSize(profiles.mobile.viewport)
           await page.locator('.workspace-landscape').waitFor({ state: 'hidden' })
         }
         const cameraPane = await page.locator('.device-camera-pane').elementHandle()
-        await page.getByRole('button', { name: 'Search destinations', exact: true }).click()
+        await page.getByRole('textbox', { name: 'Search destinations' }).click()
         await page.getByLabel('Recent destinations', { exact: true }).getByRole('button').first().click()
         await page
           .getByRole('button', { name: /^(Recommended|Alternative) route/ })
@@ -241,12 +224,12 @@ try {
         await page.getByRole('button', { name: 'End route', exact: true }).waitFor()
         await page.getByLabel('Next turn', { exact: true }).waitFor()
         assert(await cameraPane?.evaluate((element) => element.isConnected), 'Starting navigation must preserve the live camera panel')
-        assert.equal(await page.getByRole('button', { name: 'Live view', exact: true }).getAttribute('aria-pressed'), 'true')
+        assert.equal(await page.getByRole('button', { name: 'Camera', exact: true }).getAttribute('aria-pressed'), 'true')
         await capture('08-live-navigation')
         await page.getByRole('button', { name: 'End route', exact: true }).click()
         assert(await cameraPane?.evaluate((element) => element.isConnected), 'Ending navigation must preserve the live camera panel')
-        await page.getByRole('button', { name: 'Live view', exact: true }).click()
-        await page.getByRole('button', { name: 'Search destinations', exact: true }).waitFor()
+        await page.getByRole('button', { name: 'Map', exact: true }).click()
+        await page.getByRole('textbox', { name: 'Search destinations' }).waitFor()
         await capture('09-home-return')
         if (errors.length) failures.push(`${profile}: ${[...new Set(errors)].join('; ')}`)
       } catch (error) {

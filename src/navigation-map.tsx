@@ -8,11 +8,16 @@ import { mapAccessToken } from './mapbox.ts'
 import { placeRouteLabels, sampleLabelPath } from './navigation-route-labels.ts'
 import 'mapbox-gl/dist/mapbox-gl.css'
 
+const regionalZoom = 7
+const worldView = { center: [0, 20] as [number, number], zoom: 0 }
+
 type Insets = { top: number; right: number; bottom: number; left: number }
 type Props = {
   client: AppClient
   position?: DevicePosition
   lastKnownPosition?: Coordinates
+  /** Network location: centers the map, at regional zoom, only while no device position exists. */
+  approximateCenter?: Coordinates
   destination?: Coordinates
   route?: [number, number][]
   alternatives?: RoutePreview[]
@@ -32,6 +37,7 @@ export default function NavigationMap({
   client,
   position,
   lastKnownPosition,
+  approximateCenter,
   destination,
   route,
   alternatives,
@@ -43,8 +49,8 @@ export default function NavigationMap({
   insets = { top: 32, right: 32, bottom: 32, left: 32 },
 }: Props) {
   const host = useRef<HTMLDivElement>(null)
-  const state = useRef({ position, lastKnownPosition, destination, route, alternatives, selectedRoute, selectionDisabled, onSelectRoute, navigating, insets })
-  state.current = { position, lastKnownPosition, destination, route, alternatives, selectedRoute, selectionDisabled, onSelectRoute, navigating, insets }
+  const state = useRef({ position, lastKnownPosition, approximateCenter, destination, route, alternatives, selectedRoute, selectionDisabled, onSelectRoute, navigating, insets })
+  state.current = { position, lastKnownPosition, approximateCenter, destination, route, alternatives, selectedRoute, selectionDisabled, onSelectRoute, navigating, insets }
   const update = useRef<(fit?: boolean) => void>(() => {})
   const following = useRef(true)
   const [free, setFree] = useState(false)
@@ -56,7 +62,7 @@ export default function NavigationMap({
     const carBrowser = /Tesla|QtCarBrowser/i.test(navigator.userAgent)
     const limitAnimationRate = carBrowser || client.native
     const mapStyle = () => `mapbox://styles/mapbox/${themeRoot?.classList.contains('theme-light') ? 'streets-v12' : 'dark-v11'}`
-    const initial = state.current.position ?? state.current.lastKnownPosition
+    const initial = state.current.position ?? state.current.lastKnownPosition ?? state.current.approximateCenter
     let followTimer: ReturnType<typeof setTimeout> | undefined
     const resumeAfterIdle = () => {
       clearTimeout(followTimer)
@@ -71,9 +77,9 @@ export default function NavigationMap({
       instance = new GLMap({
         container: host.current,
         accessToken: mapAccessToken,
-        center: initial ? [initial.longitude, initial.latitude] : [10, 25],
-        zoom: initial ? 13 : 2,
-        minZoom: 1,
+        center: initial ? [initial.longitude, initial.latitude] : worldView.center,
+        zoom: state.current.position ? 13 : initial ? regionalZoom : worldView.zoom,
+        minZoom: 0,
         maxZoom: 19,
         maxPitch: 0,
         ...(carBrowser ? { fadeDuration: 0 } : {}),
@@ -93,6 +99,7 @@ export default function NavigationMap({
     let wasNavigating = false
     let hadPosition = false
     let positioned = false
+    let lastOverview: Coordinates | undefined
     const car = document.createElement('div')
     car.className = 'navigation-car-marker'
     car.setAttribute('aria-label', 'Device location')
@@ -235,11 +242,15 @@ export default function NavigationMap({
         following.current = true
         setFree(false)
       }
-      if (navigating && cameraPosition && following.current && (fit || !wasNavigating)) {
+      const overview = !position && !destination && !route?.length ? lastKnownPosition ?? state.current.approximateCenter : undefined
+      if (overview && following.current && (fit || overview.latitude !== lastOverview?.latitude || overview.longitude !== lastOverview?.longitude)) {
+        instance.jumpTo({ center: [overview.longitude, overview.latitude], zoom: regionalZoom, bearing: 0, pitch: 0, padding })
+        lastOverview = overview
+      } else if (navigating && position && following.current && (fit || !wasNavigating || !hadPosition)) {
         cameraTransitionUntil = performance.now() + 500
         const available = Math.max(100, host.current.clientHeight - padding.top - padding.bottom)
         instance.easeTo({
-          center: [cameraPosition.longitude, cameraPosition.latitude],
+          center: [position.longitude, position.latitude],
           zoom: 16.5,
           bearing: heading,
           pitch: 0,
@@ -249,7 +260,7 @@ export default function NavigationMap({
           duration: 500,
           easing: (t) => t,
         })
-      } else if (!navigating && following.current && (fit || wasNavigating || (!hadPosition && position))) {
+      } else if ((!navigating || !position) && following.current && (fit || wasNavigating !== navigating || hadPosition !== !!position)) {
         cameraTransitionUntil = performance.now() + (positioned ? 650 : 0)
         if (route?.length || destination) {
           const bounds = new LngLatBounds()
@@ -257,9 +268,14 @@ export default function NavigationMap({
           for (const option of alternatives ?? []) for (const point of option.geometry.coordinates) bounds.extend(point)
           if (destination) bounds.extend([destination.longitude, destination.latitude])
           if (cameraPosition) bounds.extend([cameraPosition.longitude, cameraPosition.latitude])
-          instance.fitBounds(bounds, { padding, linear: true, bearing: 0, pitch: 0, maxZoom: 15, duration: positioned ? 650 : 0 })
-        } else if (cameraPosition) instance.easeTo({ center: [cameraPosition.longitude, cameraPosition.latitude], zoom: 13, bearing: 0, pitch: 0, padding, duration: positioned ? 650 : 0 })
+          instance.fitBounds(bounds, { padding, linear: true, bearing: 0, pitch: 0, maxZoom: !position && !route?.length ? regionalZoom : 15, duration: positioned ? 650 : 0 })
+        } else if (position) {
+          instance.easeTo({ center: [position.longitude, position.latitude], zoom: 13, bearing: 0, pitch: 0, padding, duration: positioned ? 650 : 0 })
+        } else if (!overview) {
+          instance.jumpTo({ ...worldView, bearing: 0, pitch: 0, padding })
+        }
       }
+      if (!overview) lastOverview = undefined
       wasNavigating = navigating
       hadPosition = !!position
       positioned ||= !!cameraPosition || !!destination
@@ -345,7 +361,10 @@ export default function NavigationMap({
     }
   }, [client, compact])
   // biome-ignore lint/correctness/useExhaustiveDependencies: only coordinate changes should move the map
-  useEffect(() => update.current(), [position?.latitude, position?.longitude, position?.heading, position?.sampleTime, position?.speed, lastKnownPosition?.latitude, lastKnownPosition?.longitude])
+  useEffect(
+    () => update.current(),
+    [position?.latitude, position?.longitude, position?.heading, position?.sampleTime, position?.speed, lastKnownPosition?.latitude, lastKnownPosition?.longitude, approximateCenter?.latitude, approximateCenter?.longitude],
+  )
   const overview = alternatives ?? route
   // biome-ignore lint/correctness/useExhaustiveDependencies: route and inset changes refit the visible map area
   useEffect(() => update.current(true), [overview, destination?.latitude, destination?.longitude, navigating, insets.top, insets.bottom, insets.left, insets.right])

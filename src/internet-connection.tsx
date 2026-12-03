@@ -1,9 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
-import { Globe, LoaderCircle } from 'lucide-react'
+import { LoaderCircle, Signal, Wifi, WifiOff } from 'lucide-react'
 import type { DeviceRegistrationState } from './use-device-registration.ts'
 import { Button, Popover } from './ui.tsx'
 
-export function InternetConnection({ connected, bluetoothConnected, registration, onSetup }: { connected: boolean; bluetoothConnected: boolean; registration: DeviceRegistrationState; onSetup: () => void }) {
+export function InternetConnection({
+  connected,
+  bluetoothConnected,
+  cellular = false,
+  registration,
+  onSetup,
+}: {
+  connected: boolean
+  bluetoothConnected: boolean
+  cellular?: boolean
+  registration: DeviceRegistrationState
+  onSetup: () => void
+}) {
   const [open, setOpen] = useState(false)
   const attempt = useRef(0)
   useEffect(
@@ -29,24 +41,26 @@ export function InternetConnection({ connected, bluetoothConnected, registration
       // The shared registration state shows the error and permits a retry.
     }
   }
+  // Without internet there is nothing to show, unless Asius services need the user's action.
+  if (!connected && !open && registration.registered !== false && !registration.error) return null
   return (
     <div className="relative">
       <Button
         aria-label="Internet connection"
         aria-expanded={open}
         title={connected ? 'Device connected over internet' : 'Device not connected over internet'}
-        className={`relative z-20 grid size-11 touch-manipulation place-items-center rounded-full active:bg-white/10 ${connected ? 'text-emerald-400' : 'text-zinc-600'}`}
+        className={`home-link-button ${connected ? 'is-connected' : ''}`}
         onClick={() => (open ? close() : void check())}
       >
-        {open && registration.checking ? <LoaderCircle size={19} className="animate-spin" /> : <Globe size={19} strokeWidth={1.75} />}
+        {open && registration.checking ? <LoaderCircle size={15} className="animate-spin" /> : !connected ? <WifiOff size={15} /> : cellular ? <Signal size={15} /> : <Wifi size={15} />}
       </Button>
-      <Popover ariaLabel="Internet details" open={open} onClose={close} className="absolute right-0 top-[calc(100%+0.5rem)] z-20 w-72 rounded-2xl border border-white/10 bg-zinc-900 p-4 shadow-xl">
+      <Popover ariaLabel="Internet details" open={open} onClose={close} className="absolute left-0 top-[calc(100%+0.5rem)] z-30 w-72">
         <div role="status" className="text-sm font-semibold">
           {connected ? 'Internet connected' : registration.checking ? 'Checking service activation...' : registration.registered === false ? 'Activate Asius services' : 'Internet disconnected'}
         </div>
         {!connected ? (
           <>
-            <p className="mt-2 text-xs text-zinc-400">
+            <p className="mt-2 text-xs text-[var(--sheet-muted)]">
               {registration.error ||
                 (registration.registered === false
                   ? 'Connect over Bluetooth, accept the Asius Terms of Service, and complete verification to enable relay access.'

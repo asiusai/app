@@ -1,12 +1,12 @@
 import { BackButton } from './page-back.tsx'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { routePath } from './route-location.ts'
-import { Bluetooth, ChevronDown, LoaderCircle } from 'lucide-react'
+import { Bluetooth, BluetoothOff, ChevronDown, LoaderCircle } from 'lucide-react'
 import { DeviceWorkspace } from './device-workspace.tsx'
 import { AsiusBluetoothTransport } from './bluetooth.ts'
 import { type AppClient, deviceModelName } from './app-client.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
-import { DeviceStatusSummary } from './device-home.tsx'
+import { CarLogo, DeviceIndicators, DeviceLinkSummary, IssueBadge, lastConnected } from './device-home.tsx'
 import { Routes } from './hosted-routes.tsx'
 import { Landing } from './landing.tsx'
 import { Button, Popover } from './ui.tsx'
@@ -51,16 +51,17 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
     peers,
     resolvedTheme,
     retryBluetooth,
-    selectPeer,
+    selectPeerOnCurrentPage,
     selectedBluetoothState,
     selectedPeer,
     setMode,
     standalonePage,
-    status,
     to,
-    updatingDeviceData,
   } = session
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
+  const toggleDeviceMenu = () => setDeviceMenuOpen(open => !open)
+  const reportedPersonality = params.LongitudinalPersonality
+  const personalityValue = (typeof reportedPersonality === 'number' || typeof reportedPersonality === 'string') && /^[012]$/.test(String(reportedPersonality)) ? Number(reportedPersonality) : undefined
   const [bluetoothMenuOpen, setBluetoothMenuOpen] = useState(false)
   const registration = useDeviceRegistration(to, !standalonePage && !!selectedPeer)
   const contentRef = useRef<HTMLElement>(null)
@@ -74,42 +75,26 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
   useEffect(() => setBluetoothMenuOpen(false), [location.pathname])
 
   const connectionStatus = (
-    <div className="device-connection-icons relative flex h-11 shrink-0 items-center">
-      <InternetConnection
-        key={`${to}:${location.pathname}`}
-        connected={athenaDeviceConnected}
-        bluetoothConnected={bluetoothConnected}
-        registration={registration}
-        onSetup={() => {
-          setBluetoothMenuOpen(false)
-          setDeviceMenuOpen(false)
-          setMode('overview')
-        }}
-      />
+    <div className="device-connection-icons relative flex shrink-0 items-center">
       {bluetoothAvailable ? (
         <>
           <Button
             aria-label="Bluetooth connection"
             aria-expanded={bluetoothMenuOpen}
             title={bluetoothConnected ? 'Bluetooth connected' : selectedBluetoothState?.connecting ? 'Connecting Bluetooth' : 'Bluetooth disconnected'}
-            className={`relative z-20 grid size-11 shrink-0 touch-manipulation place-items-center rounded-full ${bluetoothConnected || selectedBluetoothState?.connecting ? 'text-sky-400' : 'text-zinc-500'} active:bg-white/10`}
+            className={`home-link-button ${bluetoothConnected ? 'is-connected' : selectedBluetoothState?.connecting ? 'is-connecting' : ''}`}
             onClick={() => setBluetoothMenuOpen((open) => !open)}
           >
-            {selectedBluetoothState?.connecting && !bluetoothConnected ? <LoaderCircle size={21} strokeWidth={2.25} className="animate-spin [animation-duration:700ms]" /> : <Bluetooth size={20} strokeWidth={1.75} />}
+            {selectedBluetoothState?.connecting && !bluetoothConnected ? <LoaderCircle size={15} className="animate-spin [animation-duration:700ms]" /> : bluetoothConnected ? <Bluetooth size={15} /> : <BluetoothOff size={15} />}
           </Button>
-          <Popover
-            ariaLabel="Bluetooth details"
-            open={bluetoothMenuOpen}
-            onClose={() => setBluetoothMenuOpen(false)}
-            className="absolute right-0 top-[calc(100%+0.5rem)] z-20 w-64 rounded-2xl border border-white/10 bg-zinc-900 p-4 shadow-xl"
-          >
+          <Popover ariaLabel="Bluetooth details" open={bluetoothMenuOpen} onClose={() => setBluetoothMenuOpen(false)} className="absolute left-0 top-[calc(100%+0.5rem)] z-30 w-64">
             <div role="status" className="text-sm font-semibold">
               {bluetoothConnected ? 'Bluetooth connected' : selectedBluetoothState?.connecting ? 'Connecting Bluetooth…' : 'Bluetooth disconnected'}
             </div>
             {selectedBluetoothState?.error ? <BluetoothErrorMessage message={selectedBluetoothState.error} detail={selectedBluetoothState.errorDetail} /> : null}
             {!bluetoothConnected && !selectedBluetoothState?.connecting ? (
               <>
-                {(!bleDevices[to] || (!client.native && !AsiusBluetoothTransport.canReconnect(bleDevices[to]))) && <p className="mt-2 text-xs text-zinc-400">Select your device to reconnect Bluetooth.</p>}
+                {(!bleDevices[to] || (!client.native && !AsiusBluetoothTransport.canReconnect(bleDevices[to]))) && <p className="mt-2 text-xs text-[var(--sheet-muted)]">Select your device to reconnect Bluetooth.</p>}
                 <Button variant="primary" className="mt-3 w-full" onClick={retryBluetooth} disabled={!to}>
                   Connect Bluetooth
                 </Button>
@@ -118,25 +103,34 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
           </Popover>
         </>
       ) : null}
+      <InternetConnection
+        key={`${to}:${location.pathname}`}
+        connected={athenaDeviceConnected}
+        bluetoothConnected={bluetoothConnected}
+        cellular={/^(cell|[2-5]$)/.test(String(deviceHome.liveState?.services?.deviceState?.networkType ?? ''))}
+        registration={registration}
+        onSetup={() => {
+          setBluetoothMenuOpen(false)
+          setDeviceMenuOpen(false)
+          setMode('overview')
+        }}
+      />
     </div>
   )
 
   if ((location.pathname === '/' && !selectedPeer) || (mode === 'pair' && !pairPage && !location.hash)) {
     return (
       <Landing
-        bluetoothAvailable={bluetoothAvailable}
-        onBluetooth={() => navigate('/pair/bluetooth')}
-        onScanQR={() => navigate('/pair/qr')}
-        onShowQR={() => navigate('/pair/phone')}
-        hasDevice={peers.some((peer) => peer !== DEMO_DEVICE_PUBLIC_KEY)}
-        onBack={mode === 'pair' || selectedPeer ? () => navigate(to ? `/${to}` : '/') : undefined}
+        onBluetooth={client.native ? () => navigate('/pair/bluetooth') : undefined}
+        onQR={() => navigate('/pair/phone')}
+        pairing={mode === 'pair' || peers.some((peer) => peer !== DEMO_DEVICE_PUBLIC_KEY)}
         onDemo={() => window.location.assign('/pair/demo')}
       />
     )
   }
 
   return (
-    <main className={`device-app theme-${resolvedTheme} h-[100dvh] overflow-hidden bg-[#09090b] font-sans text-zinc-100`}>
+    <main className={`device-app theme-${resolvedTheme} h-[100dvh] overflow-hidden bg-[var(--sheet-bg)] font-sans text-[var(--sheet-text)]`}>
       <div className="flex h-full min-h-0 w-full flex-col bg-[#09090b]">
         {standalonePage ? (
           <header className="standalone-page-header">
@@ -164,39 +158,54 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
               onRoute={(route) => navigate(route ? routePath(to!, route) : `/${to}/routes`)}
               activeTab={activeTab}
               onTab={(tab) => setMode(tab === 'home' ? 'overview' : tab === 'settings' ? 'device-settings' : tab)}
-              header={
+              onShare={() => setMode('access')}
+              personality={{
+                value: personalityValue,
+                disabled: deviceControlsDisabled,
+                onChange: (value) => void session.settings.saveParams({ LongitudinalPersonality: value }),
+              }}
+              header={(homeView) => (
                 <div className="relative">
                   <AppHeader
                     stats={deviceDataFresh}
                     title={
-                      <Button className="flex max-w-full items-center gap-1 text-left outline-none" onClick={() => setDeviceMenuOpen((open) => !open)}>
+                      <Button aria-haspopup="dialog" aria-expanded={deviceMenuOpen} title="Switch device" className="flex max-w-full items-center gap-1 text-left outline-none" onClick={toggleDeviceMenu}>
                         <span className="truncate">{selectedPeer ? peerDisplayName(selectedPeer) : 'Select device'}</span>
-                        <ChevronDown size={20} className={`shrink-0 transition ${deviceMenuOpen ? 'rotate-180' : ''}`} />
+                        <ChevronDown size={16} className={`home-device-chevron shrink-0 transition ${deviceMenuOpen ? 'rotate-180' : ''}`} />
                       </Button>
                     }
                     subtitle={
-                      deviceDataFresh ? (
-                        <DeviceStatusSummary key={to} info={deviceHome} />
-                      ) : (
-                        <Button className="flex min-w-0 items-center gap-1.5 text-left outline-none" onClick={() => setDeviceMenuOpen((open) => !open)}>
-                          <span className="truncate">{status === 'connected' || status === 'connecting' ? 'Connecting' : 'Not connected'}</span>
-                          {updatingDeviceData ? <LoaderCircle aria-label="Updating device data" size={13} className="shrink-0 animate-spin text-zinc-400" /> : null}
-                        </Button>
-                      )
+                      <div className="home-status-line">
+                        {connectionStatus}
+                        {deviceHome.connected ? (
+                          <>
+                            <DeviceIndicators info={deviceHome} />
+                            <IssueBadge
+                              info={deviceHome}
+                              onClick={() => {
+                                setDeviceMenuOpen(false)
+                                setMode('overview')
+                                requestAnimationFrame(() => document.getElementById('home-issues')?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+                              }}
+                            />
+                          </>
+                        ) : (
+                          <span className="home-last-connected">{lastConnected(deviceHome)}</span>
+                        )}
+                      </div>
                     }
                     icon={
                       <Button
-                        aria-label="Device home"
+                        aria-label="Choose device"
+                        aria-haspopup="dialog"
+                        aria-expanded={deviceMenuOpen}
                         className="grid size-full place-items-center"
-                        onClick={() => {
-                          setDeviceMenuOpen(false)
-                          setMode('overview')
-                        }}
+                        onClick={toggleDeviceMenu}
                       >
-                        <img src="/asius-logo.svg" alt="Asius" className="size-8 brightness-0 invert" />
+                        {to ? <CarLogo device={to} info={deviceHome} /> : <img src="/asius-logo.svg" alt="Asius" className="size-8 brightness-0 invert" />}
                       </Button>
                     }
-                    rightSide={connectionStatus}
+                    rightSide={homeView}
                   />
 
                   {deviceMenuOpen ? (
@@ -204,12 +213,12 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                       peers={peers}
                       selected={to}
                       nameFor={(peer) => peerDisplayName(client.peers[peer])}
-                      modelFor={(peer) => deviceModelName(client.peers[peer].deviceType)}
+                      logoFor={(peer) => <CarLogo device={peer} info={peer === to ? deviceHome : undefined} />}
+                      detailFor={(peer) => (peer === to ? <DeviceLinkSummary info={deviceHome} bluetooth={bluetoothConnected} bluetoothAvailable={bluetoothAvailable} /> : (deviceModelName(client.peers[peer].deviceType) ?? ''))}
                       onClose={() => setDeviceMenuOpen(false)}
                       onSelect={(peer) => {
-                        selectPeer(peer)
+                        selectPeerOnCurrentPage(peer)
                         setDeviceMenuOpen(false)
-                        setMode('overview')
                       }}
                       onPair={() => {
                         setDeviceMenuOpen(false)
@@ -218,29 +227,16 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                     />
                   ) : null}
                 </div>
-              }
+              )}
             >
               {({ resetOnboarding }) => (
-                <section
-                  ref={contentRef}
-                  className={`app-content ${mode === 'overview' ? 'overview-content' : mode === 'routes' ? 'routes-content' : ''} flex min-h-0 w-full flex-1 flex-col gap-4 overflow-y-auto px-4 pb-8 ${mode === 'overview' ? 'pt-0' : 'pt-4'}`}
-                >
+                <section ref={contentRef} className="app-content flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
                   {!standalonePage && mode !== 'routes' ? (
                     <div className="device-panel-header">
                       {activeTab === 'settings' ? (
                         <BackButton
-                          label={
-                            mode === 'access-scan' || mode === 'access-qr'
-                              ? 'Back to Access'
-                              : mode === 'device-settings'
-                                ? 'Back to Home'
-                                : mode === 'ssh' || mode === 'params' || mode === 'cabana'
-                                  ? 'Back to developer'
-                                  : 'Back to settings'
-                          }
-                          onClick={() =>
-                            setMode(mode === 'access-scan' || mode === 'access-qr' ? 'access' : mode === 'device-settings' ? 'overview' : mode === 'ssh' || mode === 'params' || mode === 'cabana' ? 'developer' : 'device-settings')
-                          }
+                          label={mode === 'access-scan' || mode === 'access-qr' ? 'Back to Access' : mode === 'device-settings' ? 'Back to Home' : 'Back to settings'}
+                          onClick={() => setMode(mode === 'access-scan' || mode === 'access-qr' ? 'access' : mode === 'device-settings' ? 'overview' : 'device-settings')}
                         />
                       ) : null}
                       <h1>{pageTitle}</h1>
@@ -258,7 +254,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                     ) : mode === 'controls' ? (
                       <ControlsSettings session={session} />
                     ) : mode === 'network' ? (
-                      <NetworkSettings session={session} />
+                      <NetworkSettings key={to} session={session} />
                     ) : mode === 'software' ? (
                       <SoftwareSettings key={to} session={session} />
                     ) : mode === 'access-scan' || mode === 'access-qr' ? (

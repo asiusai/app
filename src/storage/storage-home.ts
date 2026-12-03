@@ -2,7 +2,7 @@ import { normalizeServerUrls, serverUrls } from '../server-urls.ts'
 
 /** Resolve the device's storage selection. Only a missing pointer uses the app's default. */
 export async function deviceStorageOrigin(owner: string, signal?: AbortSignal, urls = serverUrls, request: typeof fetch = fetch) {
-  const disabled = () => new Error('Storage is disabled. Select a storage server in App settings.')
+  const disabled = () => new Error('Storage is disabled.')
   if (!urls.storage) throw disabled()
   if (urls.api) {
     const timeout = AbortSignal.timeout(10_000)

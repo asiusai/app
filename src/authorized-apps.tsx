@@ -1,4 +1,4 @@
-import { RefreshCw } from 'lucide-react'
+import { RefreshCw, Smartphone } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from './ui.tsx'
 
@@ -65,63 +65,65 @@ export const AuthorizedApps = ({
   }
 
   return (
-    <section aria-label="Authorized apps">
-      <div className="flex items-center justify-between px-1">
-        <div>
-          <h2 className="font-medium">Authorized apps</h2>
-          <p className="mt-0.5 text-xs text-zinc-500">{peers ? `${peers.length} app${peers.length === 1 ? '' : 's'} can control this device` : 'Apps with access on this device'}</p>
-        </div>
-        <Button aria-label="Refresh authorized apps" variant="icon" onClick={() => void refresh()} disabled={loading || busy}>
+    <section aria-label="Authorized apps" className="settings-field">
+      <div className="-my-2 flex items-center justify-between">
+        <h2 className="settings-label">Authorized apps</h2>
+        <Button aria-label="Refresh authorized apps" variant="icon" className="-mr-2" onClick={() => void refresh()} disabled={loading || busy}>
           <RefreshCw size={17} />
         </Button>
       </div>
       {error ? (
-        <p role="alert" className="mt-3 rounded-xl bg-red-500/10 p-3 text-sm text-red-400">
+        <p role="alert" className="app-notice is-error">
           {error}
         </p>
       ) : null}
-      <div className="mt-3 overflow-hidden">
-        {loading ? (
-          <p role="status" className="py-6 text-center text-sm text-zinc-500">
-            Loading authorized apps…
-          </p>
-        ) : null}
-        {peers?.map((peer) => {
-          const isSelf = peer.publicKey === appPublicKey
-          const name = isSelf ? 'This app' : nameForPeer(peer)
-          return (
-            <div key={peer.publicKey} className="border-b border-white/[0.07] px-1 last:border-b-0">
-              <div className="flex min-h-16 items-center gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">{name}</div>
-                  <div className="mt-0.5 truncate text-xs text-zinc-600">
-                    {peer.publicKey.slice(0, 8)}...{peer.publicKey.slice(-6)}
-                  </div>
+      {loading || peers ? (
+        <div className="app-list">
+          {loading ? (
+            <p role="status" className="py-5 text-center text-sm text-(--sheet-muted)">
+              Loading authorized apps…
+            </p>
+          ) : null}
+          {peers?.map((peer) => {
+            const isSelf = peer.publicKey === appPublicKey
+            const name = isSelf ? 'This app' : nameForPeer(peer)
+            return (
+              <div key={peer.publicKey} className="border-b border-(--sheet-border) last:border-b-0">
+                <div className="flex min-h-15 items-center gap-3.5 py-2">
+                  <span className="app-row-icon">
+                    <Smartphone size={20} />
+                  </span>
+                  <span className="app-row-text">
+                    <span className="app-row-label truncate">{name}</span>
+                    <span className="app-row-description truncate">
+                      {peer.publicKey.slice(0, 8)}...{peer.publicKey.slice(-6)}
+                    </span>
+                  </span>
+                  <Button aria-label={`Unpair ${name}`} variant="danger" className="min-h-9 rounded-xl px-3.5 text-sm" onClick={() => setConfirming(peer.publicKey)} disabled={busy || confirming === peer.publicKey}>
+                    Unpair
+                  </Button>
                 </div>
-                <Button aria-label={`Unpair ${name}`} className="min-h-11 px-3 text-sm font-medium text-red-400 active:bg-red-500/10" onClick={() => setConfirming(peer.publicKey)} disabled={busy || confirming === peer.publicKey}>
-                  Unpair
-                </Button>
+                {confirming === peer.publicKey ? (
+                  <div className="grid gap-3 pb-3.5">
+                    <p className="settings-hint text-[13px]">
+                      {isSelf ? 'Revoke this app’s access and forget this device? You will need to pair again to reconnect.' : `Revoke access for ${name}? It will need to pair again to control this device.`}
+                    </p>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Button variant="secondary" onClick={() => setConfirming(undefined)} disabled={busy}>
+                        Cancel
+                      </Button>
+                      <Button variant="danger" onClick={() => void unpair(peer.publicKey)} disabled={busy}>
+                        {busy ? 'Unpairing…' : 'Unpair'}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
               </div>
-              {confirming === peer.publicKey ? (
-                <div className="grid gap-3 pb-4">
-                  <p className="text-sm text-zinc-500">
-                    {isSelf ? 'Revoke this app’s access and forget this device? You will need to pair again to reconnect.' : `Revoke access for ${name}? It will need to pair again to control this device.`}
-                  </p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Button variant="secondary" onClick={() => setConfirming(undefined)} disabled={busy}>
-                      Cancel
-                    </Button>
-                    <Button variant="danger" onClick={() => void unpair(peer.publicKey)} disabled={busy}>
-                      {busy ? 'Unpairing…' : 'Unpair'}
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          )
-        })}
-        {peers?.length === 0 ? <p className="py-6 text-center text-sm text-zinc-500">No authorized apps reported.</p> : null}
-      </div>
+            )
+          })}
+          {peers?.length === 0 ? <p className="py-5 text-center text-sm text-(--sheet-muted)">No authorized apps reported.</p> : null}
+        </div>
+      ) : null}
     </section>
   )
 }

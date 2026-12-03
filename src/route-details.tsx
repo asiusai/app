@@ -16,7 +16,7 @@ const valueText = (signal: SignalDefinition, value: number | undefined) =>
     : signal.states
       ? (signal.states[Math.round(value)] ?? 'Unknown')
       : `${Number(value.toFixed(signal.precision ?? (signal.unit === 'V' || signal.unit === 'm/s²' ? 1 : 0)))}${signal.unit ? ` ${signal.unit}` : ''}`
-const tabs = ['Files', 'Graphs', 'Info'] as const
+const tabs = ['Files', 'Route', 'Graphs', 'Info'] as const
 const tabKey = 'asius.route-details.tab'
 function readSelectedTab(): (typeof tabs)[number] {
   try {
@@ -48,6 +48,7 @@ export function RouteDetails({
   time,
   duration,
   onSeek,
+  routeMap,
   children,
 }: {
   logs: RouteLogLoader
@@ -58,6 +59,7 @@ export function RouteDetails({
   time: number
   duration: number
   onSeek: (time: number) => void
+  routeMap: ReactNode
   children: ReactNode
 }) {
   const [tab, setTab] = useState(readSelectedTab)
@@ -97,6 +99,9 @@ export function RouteDetails({
       </div>
       <div role="tabpanel" id={`${id}-Files-panel`} aria-labelledby={`${id}-Files`} hidden={tab !== 'Files'}>
         {children}
+      </div>
+      <div role="tabpanel" id={`${id}-Route-panel`} aria-labelledby={`${id}-Route`} hidden={tab !== 'Route'}>
+        {tab === 'Route' ? routeMap : null}
       </div>
       {(['Graphs', 'Info'] as const).map((name) => (
         <div key={name} role="tabpanel" id={`${id}-${name}-panel`} aria-labelledby={`${id}-${name}`} hidden={tab !== name} className="route-detail-content">

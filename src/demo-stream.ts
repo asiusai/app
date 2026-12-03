@@ -7,7 +7,7 @@ import { demoAssetUrl } from './demo-asset.ts'
 const sources: Record<AthenaCamera, string> = { road: '/demo-road.mp4', wideRoad: '/demo-wide-road.mp4', driver: '/demo-driver.mp4' }
 type Request = { sdp: string; cameras: AthenaCamera[]; bridge_services_out: string[] }
 
-export async function createDemoStream(request: Request, cleanups: Set<() => void>, getState: (id: number, recorded: RouteLogFrame | undefined, camera: AthenaCamera) => Promise<unknown>, brightness: (camera: AthenaCamera) => number) {
+export async function createDemoStream(request: Request, cleanups: Set<() => void>, getState: (id: number, recorded: RouteLogFrame | undefined, camera: AthenaCamera) => Promise<unknown>) {
   const abort = new AbortController()
   const videos: Partial<Record<AthenaCamera, HTMLVideoElement>> = {}
   const pc = new RTCPeerConnection({ iceServers: [] })
@@ -74,7 +74,6 @@ export async function createDemoStream(request: Request, cleanups: Set<() => voi
             canvas.width = video.videoWidth
             canvas.height = video.videoHeight
           }
-          context.filter = `brightness(${brightness(camera)})`
           context.drawImage(video, 0, 0)
           drawnCamera = camera
           overlay = camera === 'driver' || !log ? undefined : routeLogFrame(log, camera, video.currentTime)

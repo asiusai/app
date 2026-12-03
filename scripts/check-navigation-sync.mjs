@@ -43,8 +43,8 @@ const client = { callMethod: (device, method, args) => window.deviceRpc({method,
 async function render() {
   const payload = await window.deviceState();
   root.render(React.createElement('div', {className: 'device-app theme-dark', style: {'--device-header-height': '76px'}}, React.createElement(NavigationHome,
-    {client, device:'fixture', home:{connected:true, software:{}, liveState:{...payload, receivedAt:Date.now()}}, active:true, onNavigate(){}, onControls(){}},
-    navigation => React.createElement('div', {className:'device-home-content'}, navigation))));
+    {client, device:'fixture', home:{connected:true, software:{}, liveState:{...payload, receivedAt:Date.now()}}, active:true, camera:false, liveCamera:'road', onCycleCamera(){}, onDriverCamera(){}, onNavigate(){}},
+    React.createElement('div', {className:'device-home'}))));
 }
 setInterval(render, 200); render();`
 try {
@@ -85,7 +85,7 @@ try {
   const phone = await context.newPage(), tesla = await context.newPage()
   for (const page of [phone, tesla]) page.on('pageerror', e => errors.push(e.message))
   await phone.goto(origin+'/__route_sync?phone'); await tesla.goto(origin+'/__route_sync?tesla')
-  await phone.getByRole('button', {name:'Search destinations', exact:true}).click()
+  await phone.getByRole('textbox', {name:'Search destinations'}).click()
   await phone.getByRole('textbox', {name:'Search destinations'}).fill('airport')
   await phone.getByRole('button', {name:/Airport.*Tallinn/}).first().click()
   await phone.getByRole('button', {name:/^(Recommended|Alternative) route/}).first().waitFor()
@@ -95,7 +95,7 @@ try {
   await phone.getByRole('button', {name:'Cancel route preview'}).click()
   await phone.locator('.navigation-route-time').first().waitFor({state:'detached'})
   assert.equal(selected, undefined)
-  await phone.getByRole('button', {name:'Search destinations', exact:true}).click()
+  await phone.getByRole('textbox', {name:'Search destinations'}).click()
   await phone.getByRole('button', {name:/Airport.*Tallinn/}).first().click()
   await phone.locator('.navigation-map[data-alternatives="2"]').waitFor()
   await phone.waitForTimeout(800)
@@ -123,7 +123,7 @@ try {
   for (const page of [phone, tesla]) {
     await page.locator('.navigation-map[data-route="true"]').waitFor()
     await page.locator('.navigation-route-time').first().waitFor({state:'detached'})
-    await page.getByRole('button', {name:'Expand navigation panel'}).click()
+    await page.getByRole('button', {name:'Show directions', exact:true}).click()
     await page.getByText('Alternative Road', {exact:true}).waitFor()
   }
   const initialRevision = revision
@@ -134,7 +134,7 @@ try {
   started = false; route('Parked route')
   for (const page of [phone, tesla]) await page.getByText('Parked route', {exact:true}).waitFor()
   await phone.getByRole('button', {name:'End route', exact:true}).click()
-  for (const page of [phone, tesla]) await page.getByRole('button', {name:'Search destinations', exact:true}).or(page.getByRole('textbox', {name:'Search destinations'})).waitFor()
+  for (const page of [phone, tesla]) await page.getByRole('textbox', {name:'Search destinations'}).waitFor()
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({passed:true, routeReads:calls.filter(c=>c.method==='getNavigationRoute').length, clients:2, deviceRpcOnly:true, preview:true, alternativeSelected:true, reroute:true, parked:true, cancellation:true}))
 } catch (error) {

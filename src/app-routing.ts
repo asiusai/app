@@ -1,6 +1,13 @@
 import { parseRouteLocation } from './route-location.ts'
 export type Mode = 'cabana' | 'overview' | 'routes' | 'controls' | 'device-settings' | 'network' | 'software' | 'params' | 'developer' | 'access' | 'access-scan' | 'access-qr' | 'ssh' | 'pair' | 'app-settings'
 
+export function devicePagePath(device: string, mode: Mode) {
+  if (mode === 'pair') return '/pair'
+  if (!device) return mode === 'app-settings' ? '/settings' : '/'
+  const section = mode === 'overview' ? '' : mode === 'ssh' ? '/terminal' : mode === 'device-settings' ? '/settings' : `/${mode}`
+  return `/${device}${section}`
+}
+
 export const modeFromPath = (pathname: string, search = ''): Mode => {
   if (parseRouteLocation(pathname)) {
     const tab = new URLSearchParams(search).get('tab')

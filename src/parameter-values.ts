@@ -2,7 +2,6 @@ import { ParamCatalog, ParamChunk, ParamWriteResult, type DeviceParameter } from
 import type { AppClient } from './app-client.ts'
 
 export const parameterTypes: Record<string, string> = { bool: 'Boolean', int: 'Integer', float: 'Decimal', string: 'Text', time: 'Date & time', json: 'JSON', bytes: 'Binary' }
-export const initialParameterValue = (param: DeviceParameter) => param.value ?? param.defaultValue ?? { bool: 'false', int: '0', float: '0', json: '{}', bytes: '', time: '', string: '' }[param.type] ?? ''
 export const encodeParameterChunk = (bytes: Uint8Array) => {
   let text = ''
   for (let offset = 0; offset < bytes.length; offset += 8192) text += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
@@ -25,11 +24,11 @@ export function validateParameterValue(type: string, value: string): string | un
     } catch {}
     return 'Enter a valid JSON object or array.'
   }
-  if (type === 'bytes') return /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value) ? undefined : 'Enter valid base64 data or choose a binary file.'
+  if (type === 'bytes') return value.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(value) ? undefined : 'Enter valid base64 data or choose a binary file.'
   return type === 'string' ? undefined : 'This parameter type is not supported.'
 }
 
-export async function loadParameterCatalog(client: AppClient, device: string, signal: AbortSignal, receive: (params: DeviceParameter[], total: number) => void) {
+export async function loadParameterCatalog(client: AppClient, device: string, signal: AbortSignal, receive: (params: DeviceParameter[], total: number, canEdit: boolean) => void) {
   const entries = new Map<string, DeviceParameter>()
   let after = ''
   for (;;) {
@@ -37,7 +36,7 @@ export async function loadParameterCatalog(client: AppClient, device: string, si
     const page = ParamCatalog.parse(await client.callMethod(device, 'getParamCatalog', { after, limit: 24 }))
     signal.throwIfAborted()
     for (const parameter of page.params) entries.set(parameter.name, parameter)
-    receive([...entries.values()], page.total)
+    receive([...entries.values()], page.total, page.canEdit)
     if (!page.next) return
     if (page.next <= after) throw new Error('The device returned an invalid parameter page.')
     after = page.next
@@ -45,7 +44,7 @@ export async function loadParameterCatalog(client: AppClient, device: string, si
 }
 
 export async function loadParameterValue(client: AppClient, device: string, parameter: DeviceParameter, signal: AbortSignal) {
-  if (parameter.size <= 256) return initialParameterValue(parameter)
+  if (parameter.size <= 256) return parameter.value ?? parameter.defaultValue ?? ''
   const parts: Uint8Array[] = []
   let offset = 0
   for (;;) {
@@ -67,7 +66,7 @@ export async function loadParameterValue(client: AppClient, device: string, para
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
 }
 
-export async function saveParameterValue(client: AppClient, device: string, parameter: DeviceParameter, value: string | null, signal: AbortSignal) {
+export async function saveParameterValue(client: AppClient, device: string, parameter: DeviceParameter, value: string | null, signal?: AbortSignal) {
   if (value !== null) {
     const error = validateParameterValue(parameter.type, value)
     if (error) throw new Error(error)
@@ -77,11 +76,11 @@ export async function saveParameterValue(client: AppClient, device: string, para
   const uploadId = crypto.randomUUID()
   let offset = 0
   for (;;) {
-    signal.throwIfAborted()
+    signal?.throwIfAborted()
     const part = bytes.subarray(offset, offset + 8192)
     const final = offset + part.length === bytes.length
     const result = ParamWriteResult.parse(await client.callMethod(device, 'writeParamValue', { name: parameter.name, revision: parameter.revision, uploadId, offset, chunk: encodeParameterChunk(part), final, clear: value === null }))
-    signal.throwIfAborted()
+    signal?.throwIfAborted()
     if (result.nextOffset !== offset + part.length) throw new Error('The device did not accept this value. Refresh and try again.')
     offset = result.nextOffset
     if (final) {

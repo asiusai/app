@@ -1,3 +1,4 @@
+import { serverUrls } from './server-urls.ts'
 import { z } from 'zod'
 import { NavDestination } from './openpilot-methods.ts'
 import type { AppClient } from './app-client.ts'
@@ -115,4 +116,16 @@ export const distanceLabel = (meters: number, metric = true) =>
 export const durationLabel = (seconds: number) => {
   const minutes = Math.max(1, Math.round(seconds / 60))
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+let networkLookup: Promise<Coordinates | undefined> | undefined
+/** Coarse location of this app's network (about 1 km), from the API. It only centers an empty map. */
+export function networkLocation(): Promise<Coordinates | undefined> {
+  if (!serverUrls.api) return Promise.resolve(undefined)
+  networkLookup ??= fetch(`${serverUrls.api}/v1/nav/locate`, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(8000) })
+    .then((response) => (response.ok ? response.json() : undefined))
+    .then((value) => Coordinates.safeParse(value).data)
+    .catch(() => undefined)
+    .finally(() => { networkLookup = undefined })
+  return networkLookup
 }

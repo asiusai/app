@@ -1,78 +1,94 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { DeviceHome, DeviceHomeAlerts, DeviceStatusSummary, type DeviceHomeInfo } from './device-home.tsx'
+import { DeviceHome, DeviceIndicators, DrivingAlert, IssueBadge, deviceIssues, drivingNotices, lastConnected, type DeviceHomeInfo } from './device-home.tsx'
 
-const render = (info: DeviceHomeInfo) =>
+const personality = { value: 1, disabled: false, onChange: () => {} }
+const render = (info: DeviceHomeInfo, selected: number | null = 1) =>
   renderToStaticMarkup(
     <>
-      <DeviceStatusSummary info={info} />
-      <DeviceHomeAlerts info={info} onControls={() => {}} />
-      <DeviceHome info={info} onControls={() => {}} onRoutes={() => {}} onLive={() => {}} />
+      <DeviceIndicators info={info} />
+      <IssueBadge info={info} onClick={() => {}} />
+      <DrivingAlert notice={drivingNotices(info)[0]} />
+      <DeviceHome info={info} onControls={() => {}} onRoutes={() => {}} onShare={() => {}} personality={{ ...personality, value: selected ?? undefined }} />
     </>,
   )
 const current = (): DeviceHomeInfo => ({
   connected: true,
   software: {},
+  version: '0.11.2',
   liveState: {
     receivedAt: Date.now(),
-    services: { deviceState: { started: true }, selfdriveState: { alertStatus: 'userPrompt', alertText1: 'Pay attention' }, managerState: { processes: [] } },
+    services: { deviceState: { started: true }, selfdriveState: { alertStatus: 'userPrompt', alertText1: 'Pay attention', alertText2: 'Driver distracted' }, managerState: { processes: [] } },
   },
 })
 
-test('home hides cached driving alerts and ignition when device state is stale or disconnected', () => {
+test('Home hides cached driving alerts and device controls when state is stale or disconnected', () => {
   const info = current()
   expect(render(info)).toContain('Pay attention')
   info.liveState!.receivedAt! -= 10000
   expect(render(info)).not.toContain('Pay attention')
-  expect(render(info)).not.toContain('Ignition on')
+  expect(render(info)).toMatch(/aria-pressed="true" disabled=""[^>]*>.*?Standard<\/button>/s)
   const offline = render({ ...current(), connected: false })
   expect(offline).not.toContain('Pay attention')
-  expect(offline).not.toContain('Power:')
-  expect(offline).toContain('Voltage: -')
-  expect(offline).toContain('aria-label="Settings"')
-  expect(offline).toContain('aria-label="Live view"')
-  expect(offline).not.toContain('home-software-title')
-  expect(offline).not.toContain('Your drives')
+  expect(offline).toContain('Driving personality')
+  expect(offline.match(/disabled=""/g)?.length).toBe(3)
+  expect(offline).toContain('Drives')
+  expect(offline).toContain('Settings')
+  expect(offline).not.toContain('Check for updates')
 })
 
-test('Home stacks notices and places errors before warnings', () => {
+test('offline Home shows all three disabled personalities and keeps only the last known selection', () => {
+  const info = { ...current(), connected: false }
+  const offline = render(info, 0)
+  expect(offline).toMatch(/aria-pressed="true" disabled=""[^>]*><svg[^>]*class="[^"]*personality-aggressive/)
+  expect(offline.match(/aria-pressed="false" disabled=""/g)).toHaveLength(2)
+  expect(render(info, null).match(/aria-pressed="false" disabled=""/g)).toHaveLength(3)
+})
+
+test('driving alerts go on the top view and device problems below it', () => {
   const info = current()
   info.liveState!.services!.managerState = { processes: [{ name: 'modeld', shouldBeRunning: true, running: false }] }
+  expect(drivingNotices(info).map((notice) => notice.id)).toEqual(['driving-alert'])
+  expect(deviceIssues(info).map((notice) => notice.id)).toEqual(['processes'])
   const html = render(info)
+  expect(html).toContain('home-driving-alert alert-warning')
+  expect(html).toContain('<strong>Pay attention</strong><small>Driver distracted</small>')
   expect(html).toContain('Openpilot error')
   expect(html).toContain('modeld')
-  expect(html).toContain('Pay attention')
-  expect(html.indexOf('Openpilot error')).toBeLessThan(html.indexOf('Pay attention'))
-  info.liveState!.services!.managerState.processes[0].running = true
-  expect(render(info)).toContain('Pay attention')
+  info.liveState!.services!.selfdriveState.alertStatus = 'critical'
+  expect(render(info)).toContain('home-driving-alert alert-error')
 })
 
-test('lane-change prompts remain visible below warnings and errors', () => {
+test('device problems list errors before warnings and count in the badge', () => {
+  const info = current()
+  const services = info.liveState!.services!
+  services.selfdriveState = { enabled: true, alertSize: 'none' }
+  services.extrinsicsCalibration = { calStatus: 'uncalibrated', calPerc: 10 }
+  let html = render(info)
+  expect(html).toContain('Calibrating')
+  expect(html).toContain('home-issue-badge is-warning')
+  expect(html).toContain('aria-label="1 device problem"')
+  services.managerState = { processes: [{ name: 'modeld', shouldBeRunning: true, running: false }] }
+  html = render(info)
+  expect(html.indexOf('Openpilot error')).toBeLessThan(html.indexOf('Calibrating'))
+  expect(html).toContain('home-issue-badge is-error')
+  expect(html).toContain('aria-label="2 device problems"')
+})
+
+test('lane-change prompts show on the top view', () => {
   const info = current()
   const services = info.liveState!.services!
   services.selfdriveState = { enabled: true, alertType: 'preLaneChangeLeft/warning', alertStatus: 'normal', alertSize: 'mid', alertText1: 'Steer Left', alertText2: 'Confirm Lane Change' }
   let html = render(info)
   expect(html).toContain('Change lane left')
-  expect(html).toContain('Steer Left: Confirm Lane Change')
   expect(html).toContain('lucide-arrow-left')
-  expect(html).toContain('notice-info')
-  services.extrinsicsCalibration = { calStatus: 'uncalibrated', calPerc: 10 }
-  html = render(info)
-  expect(html).toContain('Calibrating')
-  expect(html).toContain('Change lane left')
-  expect(html.indexOf('Calibrating')).toBeLessThan(html.indexOf('Change lane left'))
-  delete services.extrinsicsCalibration
+  expect(html).toContain('alert-info')
   services.selfdriveState.alertType = 'laneChangeBlocked/warning'
   services.selfdriveState.alertText1 = 'Car in Blindspot'
   services.selfdriveState.alertText2 = ''
   html = render(info)
   expect(html).toContain('Lane change blocked')
-  expect(html).toContain('notice-warning')
-  services.managerState = { processes: [{ name: 'modeld', shouldBeRunning: true, running: false }] }
-  expect(render(info)).toContain('Openpilot error')
-  html = render(info)
-  expect(html).toContain('Lane change blocked')
-  expect(html.indexOf('Openpilot error')).toBeLessThan(html.indexOf('Lane change blocked'))
+  expect(html).toContain('alert-warning')
 })
 
 test('lane-change event prompts clear without fresh engaged device state', () => {
@@ -81,9 +97,6 @@ test('lane-change event prompts clear without fresh engaged device state', () =>
   services.selfdriveState = { enabled: true, alertSize: 'none' }
   services.onroadEvents = [{ name: 'preLaneChangeRight', warning: true }]
   expect(render(info)).toContain('Steer right to confirm when safe')
-  services.selfdriveState = { enabled: true, alertStatus: 'userPrompt', alertSize: 'mid', alertText1: 'Take control' }
-  expect(render(info)).toContain('Take control')
-  expect(render(info)).not.toContain('Change lane right')
   services.selfdriveState = { enabled: false, alertSize: 'none' }
   expect(render(info)).not.toContain('Change lane right')
   services.selfdriveState.enabled = true
@@ -91,24 +104,27 @@ test('lane-change event prompts clear without fresh engaged device state', () =>
   expect(render(info)).not.toContain('Change lane right')
   services.deviceState.started = true
   expect(render({ ...info, connected: false })).not.toContain('Change lane right')
-  info.liveState!.receivedAt! -= 6000
-  expect(render(info)).not.toContain('Change lane right')
 })
 
-test('ignition off hides retained driving and update notices', () => {
+test('a staged update shows on Home and opens Software', () => {
   const info = current()
-  info.liveState!.services!.deviceState.started = false
-  info.liveState!.services!.onroadEvents = [{ name: 'chestnutDisconnected', noEntry: true }]
   info.software.UpdateAvailable = 1
+  info.software.UpdaterNewDescription = '0.11.3 (2026-12-01)\nRelease notes'
   const html = render(info)
-  expect(html).toContain('Ignition off')
-  expect(html).not.toContain('Pay attention')
-  expect(html).not.toContain('Chestnut disconnected')
-  expect(html).not.toContain('Update ready')
-  expect(html).not.toContain('Restart to install')
+  expect(html).toContain('openpilot 0.11.3 is ready')
+  expect(html).toContain('Install &amp; restart')
+  expect(html).not.toContain('Release notes')
+  expect(html).toContain('<span class="app-badge is-info">Update ready</span>')
+  expect(html).toContain('<dt>openpilot</dt><dd>0.11.2</dd>')
+  delete info.software.UpdateAvailable
+  expect(render(info)).toContain('Up to date')
+  expect(render(info)).not.toContain('Check for updates')
+  expect(render(info)).not.toContain('is ready')
+  info.software.UpdaterFetchAvailable = 1
+  expect(render(info)).toContain('Download update')
 })
 
-test('Home shows incomplete saved calibration with ignition off until fresh live calibration supersedes it', () => {
+test('Home shows incomplete saved calibration with ignition off until live calibration supersedes it', () => {
   const info = current()
   info.liveState!.ignition = false
   info.liveState!.services!.deviceState.started = false
@@ -119,52 +135,21 @@ test('Home shows incomplete saved calibration with ignition off until fresh live
   expect(render(info)).not.toContain('Calibration incomplete')
 })
 
-test('home shows GPS quality only in the colored indicator and expires stale telemetry', () => {
-  const info = current()
-  info.liveState!.services!.deviceState = { started: false, cpuTempC: [48], freeSpacePercent: 76 }
-  info.liveState!.sampledAt = 20
-  info.liveState!.services!.gpsLocation = { connected: true, sampleMonoTime: 20, hasFix: true, latitude: 59.4, longitude: 24.7, horizontalAccuracy: 6 }
-  const html = render(info)
-  expect(html).toContain('48°C')
-  expect(html).not.toContain('±6m')
-  expect(html).toContain('GPS: good fix')
-  expect(html).toContain('text-emerald-400')
-  expect(html).not.toContain('Latitude')
-  expect(html).not.toContain('Longitude')
-  info.liveState!.receivedAt! -= 10000
-  const stale = render(info)
-  expect(stale).not.toContain('±6m')
-  expect(stale).not.toContain('48°C')
-  expect(stale).toContain('GPS disconnected or unavailable')
-  expect(stale).not.toContain('GPS settings')
-  info.liveState!.receivedAt = Date.now()
-  info.liveState!.services!.gpsLocation.hasFix = false
-  expect(render(info)).toContain('GPS connected: no satellite fix')
-  expect(render(info)).toContain('text-red-400')
-  info.liveState!.services!.gpsLocation.hasFix = true
-  info.liveState!.services!.gpsLocation.horizontalAccuracy = 20
-  expect(render(info)).toContain('GPS: low or unknown accuracy')
-  expect(render(info)).toContain('text-amber-400')
-  expect(render(info)).not.toContain('GPS settings')
-})
-
-test('home indicators distinguish device networking, GPU presence and active recording from connection to the app', () => {
+test('header indicators show Chestnut and recording only from fresh state', () => {
   const info = current()
   info.liveState!.params = { RecordAudio: true }
   info.liveState!.gpu = 'active'
-  info.liveState!.services!.deviceState = { started: true, networkType: 'wifi', chestnutPresent: true }
+  info.liveState!.services!.deviceState = { started: true, chestnutPresent: true }
   const html = render(info)
-  expect(html).toContain('Wi-Fi')
-  expect(html).not.toContain('Experimental')
-  expect(html).toContain('External GPU: big model running')
+  expect(html).toContain('Chestnut: big model running')
   expect(html).toContain('Recording audio on the device')
-  info.liveState!.services!.deviceState = { started: false, networkType: 6, chestnutPresent: false }
+  info.liveState!.services!.deviceState = { started: false, chestnutPresent: false }
   const parked = render(info)
-  expect(parked).toContain('Ethernet')
-  expect(parked).not.toContain('External GPU: big model running')
+  expect(parked).not.toContain('Chestnut: big model running')
   expect(parked).not.toContain('Recording audio on the device')
+  info.liveState!.services!.deviceState = { started: true, chestnutPresent: true }
   info.liveState!.receivedAt! -= 10000
-  expect(render(info)).not.toContain('Device network settings')
+  expect(render(info)).not.toContain('home-gpu')
 })
 
 test.each([
@@ -174,7 +159,7 @@ test.each([
   ['failed', 'chestnut_orange.png', 'error'],
   ['uncompiled', 'chestnut_orange.png', 'model files missing'],
   ['unknown', 'chestnut.png', 'status unavailable'],
-])('GPU state %s has a distinct accessible status', (gpu, icon, label) => {
+])('Chestnut state %s has a distinct accessible status', (gpu, icon, label) => {
   const info = current()
   info.liveState!.gpu = gpu
   info.liveState!.services!.deviceState.chestnutPresent = true
@@ -184,28 +169,50 @@ test.each([
   expect(html.includes('home-gpu is-loading')).toBe(gpu === 'loading')
 })
 
-test('generic USB presence does not imply GPS or GPU operation', () => {
+test('USB presence alone never shows Chestnut', () => {
   const info = current()
   const device = info.liveState!.services!.deviceState
   device.usbState = { connected: true }
   device.chestnutPresent = false
   info.liveState!.gpu = 'disconnected'
-  expect(render(info)).not.toContain('USB device connected')
-  expect(render(info)).toContain('GPS disconnected or unavailable')
   expect(render(info)).not.toContain('home-gpu')
   info.liveState!.gpu = 'failed'
   expect(render(info)).toContain('chestnut_orange.png')
-  device.usbState.connected = false
-  expect(render(info)).not.toContain('USB device connected')
-  device.usbState.connected = true
-  info.liveState!.receivedAt! -= 6000
-  expect(render(info)).not.toContain('USB device connected')
-  expect(render(info)).not.toContain('home-gpu')
 })
 
-test('GPU detection without model status never turns the icon green', () => {
+test('last connected describes how long ago the device reported', () => {
+  const now = Date.UTC(2026, 11, 3, 12)
+  expect(lastConnected({ connected: false, software: {} }, now)).toBe('Not connected')
+  expect(lastConnected({ connected: false, software: {}, lastReportAt: now - 20000 }, now)).toBe('Last connected just now')
+  expect(lastConnected({ connected: false, software: {}, lastReportAt: now - 12 * 60000 }, now)).toBe('Last connected 12 min ago')
+  expect(lastConnected({ connected: false, software: {}, lastReportAt: now - 2 * 3600000 }, now)).toBe('Last connected 2 h ago')
+})
+
+test('Home shows the identified car, installed versions and branch', () => {
+  const info = { ...current(), osVersion: '18.17', deviceType: 'v0', car: { brand: 'tesla', fingerprint: 'TESLA_MODEL_3' }, branch: 'master', commit: 'abcdef123456' }
+  info.software.UpdaterLastFetchTime = '2026-12-03T10:15:00Z'
+  const html = render(info)
+  expect(html).toContain('<dt>VamOS</dt><dd>18.17</dd>')
+  expect(html).toContain('<dt>Branch</dt><dd>master<span class="app-badge is-ok">Up to date</span></dd>')
+  expect(html).not.toContain('<dt>Last check</dt>')
+  expect(html).toContain('<dt>Car</dt><dd>Tesla Model 3</dd>')
+  expect(render({ ...info, osVersion: undefined })).toContain('<dt>VamOS</dt><dd>Not reported</dd>')
+  expect(render({ ...info, deviceType: 'mici' })).toContain('<dt>OS version</dt>')
+  info.software.UpdaterProgress = 42
+  info.software.UpdaterState = 'downloading...'
+  expect(render(info)).toContain('Updating 42%')
+})
+
+
+test('Home shows the connected Wi-Fi name and fresh device readings', () => {
   const info = current()
-  info.liveState!.services!.deviceState.chestnutPresent = true
-  expect(render(info)).toContain('status unavailable')
-  expect(render(info)).not.toContain('chestnut_green.png')
+  info.wifiName = 'Garage Wi-Fi'
+  info.liveState!.services!.deviceState.cpuTempC = [47.1, 52.3, 50.8]
+  info.liveState!.services!.peripheralState = { voltage: 12845 }
+  const html = render(info)
+  expect(html).toContain('<dt>Device temperature</dt><dd>52 °C</dd>')
+  expect(html).toContain('<dt>Supply voltage</dt><dd>12.8 V</dd>')
+  expect(html).toContain('<dt>Wi-Fi</dt><dd>Garage Wi-Fi</dd>')
+  expect(render({ ...info, connected: false })).toContain('<dt>Wi-Fi</dt><dd>—</dd>')
+  expect(render({ ...info, connected: false })).toContain('<dt>Supply voltage</dt><dd>—</dd>')
 })

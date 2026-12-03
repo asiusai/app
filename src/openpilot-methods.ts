@@ -87,21 +87,6 @@ const NavigationChunkRequest = z.object({ revision: z.string().regex(/^[a-f0-9]{
 const NavigationChunk = z.object({ revision: z.string(), offset: z.number().int(), total: z.number().int().positive().max(8388608), chunk: z.string().max(4096), nextOffset: z.number().int(), done: z.boolean() })
 
 export const OPENPILOT_METHODS = {
-  getLiveLighting: req(
-    NoParams,
-    z.object({
-      capabilities: z.object({ leds: z.boolean(), ir: z.boolean(), maxLedBrightness: z.number().int(), maxIrMa: z.number().int() }),
-      canEdit: z.boolean(),
-    }),
-  ),
-  setLiveLighting: req(
-    z.object({
-      lease: z.string().regex(/^[a-f0-9]{32}$/),
-      led: z.object({ color: z.string().regex(/^#[a-f0-9]{6}$/i), brightness: z.number().int().min(0).max(255) }).nullable(),
-      irMa: z.number().int().min(0).max(185).nullable(),
-    }),
-    z.object({ expiresIn: z.number().nonnegative() }),
-  ),
   claimNavigationRequest: req(z.object({ requestId: z.string().regex(/^[a-f0-9]{32}$/) }), z.object({ accepted: z.boolean(), lease: z.string().optional(), path: z.string().optional() })),
   releaseNavigationRequest: req(z.object({ requestId: z.string().regex(/^[a-f0-9]{32}$/), lease: z.string().regex(/^[a-f0-9]{32}$/) }), z.object({ released: z.boolean() })),
   writeNavigationResponse: req(
@@ -171,7 +156,6 @@ export const OPENPILOT_METHODS = {
   getParams: req(z.object({ names: z.array(z.string()).max(256) }), z.record(z.string(), z.unknown())),
   saveParams: req(z.object({ params_to_update: z.record(z.string(), z.unknown()) }), z.record(z.string(), z.string())),
   setDeviceName: req(z.object({ name: z.string() }), z.object({ name: z.string() })),
-  previewSound: req(NoParams, z.object({ queued: z.boolean() })),
   getAuthorizedPeers: req(
     NoParams,
     z.object({

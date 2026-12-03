@@ -20,11 +20,12 @@ export type LiveState = {
   dongleId?: string
   deviceName?: string
   serial?: string
-  version?: { fork?: string; version?: string; branch?: string; commit?: string; remote?: string }
+  version?: { fork?: string; version?: string; branch?: string; commit?: string; remote?: string; os?: string }
   params?: Record<string, unknown>
   software?: SoftwareState
   services?: Record<string, any>
   savedCalibration?: Record<string, unknown> | null
+  car?: { brand?: string; fingerprint?: string } | null
   offroadAlerts?: { key: string; text: string; severity: number }[]
   authorizedPeers?: string[]
 }

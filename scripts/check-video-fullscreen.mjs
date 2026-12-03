@@ -32,43 +32,12 @@ try {
         await page.waitForFunction(({ selector, expected }) => document.querySelector(selector)?.dataset.fullscreen === String(expected), { selector, expected }, { timeout: 10_000 })
       }
       await page.goto(`${base}/EWWJMCUDYtbmAAWV86rpzymokKmcAyQAvdBEgUh6uLSo`)
-      await page.getByRole('button', { name: 'Live view', exact: true }).click()
+      await page.getByRole('button', { name: 'Camera', exact: true }).click()
       const live = page.locator('.device-live-view')
-      const camera = page.getByRole('button', { name: 'Camera: Road. Switch to Wide' })
-      const viewBox = await live.boundingBox()
-      const cameraBox = await camera.boundingBox()
-      assert(cameraBox.x < viewBox.x + viewBox.width / 2, 'Camera selector is on the left')
-      const canvas = await live.locator('canvas').first().elementHandle()
-      await page.getByRole('button', { name: 'Enter fullscreen', exact: true }).click()
-      await assertFullscreen('.device-live-view', true)
-      await page.waitForTimeout(200)
-      const controls = await camera.evaluate((element) => ({ left: element.offsetLeft, width: element.parentElement.clientWidth }))
-      assert(controls.left < controls.width / 2, 'Camera selector remains on the landscape left')
-      await page.getByRole('button', { name: 'Light settings', exact: true }).click()
-      await page.getByRole('dialog', { name: 'Light settings' }).waitFor()
-      await page.getByRole('button', { name: 'Close light settings' }).click()
-      for (const [dx, dy] of [
-        [0, 30],
-        [100, 0],
-        [0, -65],
-      ]) {
-        await drag(...movement(dx, dy))
-        await assertFullscreen('.device-live-view', true)
-      }
-      const [start, end] = movement(0, 100)
-      await touch('touchStart', [start])
-      await touch('touchStart', [start, point(start.x + 30, start.y + 20, 2)])
-      await touch('touchMove', [end, point(end.x + 30, end.y + 20, 2)])
-      await touch('touchEnd', [])
-      await assertFullscreen('.device-live-view', true)
-      await touch('touchStart', [start])
-      await touch('touchMove', [end])
-      await touch('touchCancel', [])
-      await assertFullscreen('.device-live-view', true)
-      await drag(...movement(0, 100))
-      await assertFullscreen('.device-live-view', false)
-      assert(await canvas.evaluate((element) => element.isConnected), 'Swipe preserves the live canvas')
+      await live.waitFor()
+      // Home's camera has no buttons. Double-tap enters fullscreen in landscape only.
       if (!portrait) {
+        const canvas = await live.locator('canvas').first().elementHandle()
         const doubleTap = async () => {
           const box = await page.locator('.device-live-stage').boundingBox()
           for (let i = 0; i < 2; i++) {
@@ -79,13 +48,35 @@ try {
         await doubleTap()
         await assertFullscreen('.device-live-view', true)
         await page.waitForTimeout(200)
+        for (const [dx, dy] of [
+          [0, 30],
+          [100, 0],
+          [0, -65],
+        ]) {
+          await drag(...movement(dx, dy))
+          await assertFullscreen('.device-live-view', true)
+        }
+        const [start, end] = movement(0, 100)
+        await touch('touchStart', [start])
+        await touch('touchStart', [start, point(start.x + 30, start.y + 20, 2)])
+        await touch('touchMove', [end, point(end.x + 30, end.y + 20, 2)])
+        await touch('touchEnd', [])
+        await assertFullscreen('.device-live-view', true)
+        await touch('touchStart', [start])
+        await touch('touchMove', [end])
+        await touch('touchCancel', [])
+        await assertFullscreen('.device-live-view', true)
+        await drag(...movement(0, 100))
+        await assertFullscreen('.device-live-view', false)
+        assert(await canvas.evaluate((element) => element.isConnected), 'Swipe preserves the live canvas')
+        await doubleTap()
+        await assertFullscreen('.device-live-view', true)
+        await page.waitForTimeout(200)
         await doubleTap()
         await assertFullscreen('.device-live-view', false)
       }
-      await camera.click()
-      await page.getByRole('button', { name: 'Camera: Wide. Switch to Driver' }).waitFor()
-      await page.getByRole('button', { name: 'Close live view', exact: true }).click()
-      await page.getByRole('button', { name: 'Routes', exact: true }).click()
+      await page.getByRole('button', { name: 'Map', exact: true }).click()
+      await page.getByRole('button', { name: /^(Routes|Drives)$/ }).first().click()
       await page.getByRole('button', { name: /Sample drive/ }).click()
       await page.getByRole('button', { name: 'Fullscreen recording', exact: true }).click()
       await assertFullscreen('.route-player', true)
@@ -100,7 +91,7 @@ try {
       await drag(...movement(0, 100))
       await assertFullscreen('.route-player', false)
       assert(await video.evaluate((element) => !element.paused), 'Swipe does not pause recording playback')
-      console.log(`${fallback ? 'Popover' : 'Fullscreen'} / ${portrait ? 'rotated portrait' : 'landscape'}: swipe exit, rejected gestures, stream continuity, camera selector and recording playback passed`)
+      console.log(`${fallback ? 'Popover' : 'Fullscreen'} / ${portrait ? 'rotated portrait' : 'landscape'}: swipe exit, rejected gestures, stream continuity and recording playback passed`)
       await page.close()
     }
   }

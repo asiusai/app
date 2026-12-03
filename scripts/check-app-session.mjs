@@ -30,6 +30,7 @@ const routerPath = sessionSource.split('"').find(part => part.startsWith('/node_
 const {BrowserRouter} = await import(routerPath);
 const {useAppSession} = await import('/src/use-app-session.ts');
 const {ControlsSettings} = await import('/src/controls-page.tsx');
+const {NetworkSettings} = await import('/src/network-page.tsx');
 localStorage.clear();
 history.replaceState({}, '', '/first');
 window.calls = [];
@@ -48,7 +49,7 @@ const client = {
     window.calls.push([method, peer, params]);
     if (method === 'getNetworkState') {
       if (window.delayNetwork) return new Promise(resolve => window.pending.push({peer, resolve}));
-      return Promise.resolve({capabilities:{hotspot:false, cellular:false}, wifi:{ssid:peer}});
+      return Promise.resolve({capabilities:{hotspot:false, cellular:false}, wifi:{ssid:peer},networks:[{ssid:"Garage",strength:70,securityType:1,saved:false}]});
     }
     if (method === 'getTailscaleState') return Promise.resolve({running:false, connected:false});
     if (method === 'getParams') return Promise.resolve({UpdaterTargetBranch:'master'});
@@ -62,6 +63,7 @@ window.client = client;
 function Harness() {
   const session = useAppSession({client, onIdentityReset() {}});
   window.session = session;
+  if (session.mode === 'network') return React.createElement(NetworkSettings, {key: session.to, session});
   return session.mode === 'controls' ? React.createElement(ControlsSettings, {session}) : React.createElement('div', null, session.to + ':' + session.mode);
 }
 const root = createRoot(document.getElementById('root'));
@@ -93,8 +95,9 @@ root.render(React.createElement(BrowserRouter, null, React.createElement(Harness
   await page.waitForFunction(() => window.session.mode === 'network')
   await page.evaluate(() => window.session.settings.saveParams({ VoiceAlertsEnabled: true }))
   await page.waitForFunction(() => window.session.params.VoiceAlertsEnabled === true)
+  await page.getByRole('button', { name: 'Connect to Garage' }).click()
+  await page.getByLabel('Wi-Fi password').fill('sample-password')
   await page.evaluate(() => {
-    window.session.settings.setNetworksOpen(true)
     window.session.settings.setNetworkError('old device error')
     window.delayNetwork = true
   })
@@ -107,10 +110,10 @@ root.render(React.createElement(BrowserRouter, null, React.createElement(Harness
       ignitionOff: window.session.ignitionOff,
       network: window.session.settings.networkState ?? null,
       error: window.session.settings.networkError,
-      open: window.session.settings.networksOpen,
+      passwordPrompt: !!document.querySelector('#wifi-password'),
       closed: window.sessionCloseCount,
     })),
-    { fresh: false, ignitionOff: false, network: null, error: '', open: false, closed: 0 },
+    { fresh: false, ignitionOff: false, network: null, error: '', passwordPrompt: false, closed: 0 },
   )
   await page.evaluate(() => {
     window.delayNetwork = false
@@ -118,7 +121,7 @@ root.render(React.createElement(BrowserRouter, null, React.createElement(Harness
   })
   await page.waitForFunction(() => window.session.settings.networkState?.wifi?.ssid === 'second')
   await page.evaluate(() => window.session.setMode('software'))
-  await page.waitForFunction(() => window.session.settings.branchInput === 'master')
+  await page.waitForFunction(() => window.session.settings.softwareState?.UpdaterTargetBranch === 'master')
   await page.evaluate(() => window.session.setMode('overview'))
   await page.waitForFunction(() => window.session.mode === 'overview')
   assert.equal(await page.evaluate(() => window.sessionCloseCount), 0, 'Page changes must not close the session')

@@ -67,35 +67,87 @@
   pointer-events: none;
   background: linear-gradient(0deg, #0007, transparent 38%);
 }
+/* Loading: a slow light sweep over the frame, and a camera tile with a turning arc. */
 .in-car-buffering {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  inset: 0;
   z-index: 6;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  overflow: hidden;
   text-align: center;
+  background: #0b0d0e;
+}
+.in-car-buffering::before {
+  content: "";
+  position: absolute;
+  inset: -20% -60%;
+  background: linear-gradient(105deg, transparent 40%, #ffffff0d 50%, transparent 60%);
+  animation: in-car-buffering-sweep 2.4s ease-in-out infinite;
 }
 .in-car-buffering button {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  margin: auto;
+  width: 64px;
+  height: 64px;
   border: 0;
   border-radius: 50%;
-  color: #fff;
-  background: #18181b90;
+  color: #f2f4f3;
+  background: #1b1e1e;
 }
-.in-car-buffering-icon {
-  animation: in-car-buffering-spin 900ms linear infinite;
+.in-car-buffering button::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 62%, #f2f4f3 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  animation: in-car-buffering-spin 1.1s linear infinite;
+}
+.in-car-buffering.is-error button {
+  color: #ff7a7a;
+}
+.in-car-buffering.is-error button::after {
+  background: #ff6b6b66;
+  animation: none;
 }
 .in-car-buffering p {
-  margin-top: 12px;
-  font-size: 13px;
+  position: relative;
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  max-width: 26ch;
+}
+.in-car-buffering strong {
+  color: #f2f4f3;
+  font-size: 14px;
+  font-weight: 650;
+}
+.in-car-buffering small {
+  color: #8b9391;
+  font-size: 12px;
 }
 @keyframes in-car-buffering-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+@keyframes in-car-buffering-sweep {
+  from {
+    transform: translateX(-35%);
+  }
+  to {
+    transform: translateX(35%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .in-car-buffering::before,
+  .in-car-buffering button::after {
+    animation: none;
   }
 }
 .in-car-engagement {

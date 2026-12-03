@@ -17,6 +17,7 @@ import type { RouteFile, RouteSummary } from './storage/schema.ts'
 import { RoutePlayback } from './route-playback.ts'
 import { type RouteLog } from './route-log.ts'
 import { routeJourney, summaryJourney } from './route-journey.ts'
+import { distanceLabel } from './navigation-api.ts'
 import { Button } from './ui.tsx'
 import './in-car.css'
 
@@ -26,7 +27,7 @@ const RouteMap = lazy(() => import('./route-map.tsx'))
 export const videoTime = (time: number) => `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`
 export type RouteVideoSelection = { name: string; segment: number; revision: number }
 type Props = {
-  children?: (time: number, onSeek: (time: number) => void, duration: number, useRlog: boolean) => ReactNode
+  children?: (playback: { time: number; onSeek: (time: number) => void; duration: number; useRlog: boolean; routeMap: ReactNode }) => ReactNode
   cabana?: RouteCabanaSource
   onDbc?: (name: string | undefined) => void
   storage?: { client: RouteMediaClient; owner: string; files: RouteFile[] }
@@ -120,6 +121,9 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
   const [controlsIdle, setControlsIdle] = useState(false)
   const [mapHovered, setMapHovered] = useState(false)
   const [mapDragging, setMapDragging] = useState(false)
+  const mapPanelRef = useCallback((element: HTMLDivElement | null) => {
+    if (!element) setMapHovered(false)
+  }, [])
   const [lastInteraction, setLastInteraction] = useState(() => performance.now())
   const showControls = () => {
     setControlsIdle(false)
@@ -233,7 +237,7 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
       }
     }
   }, [camera, baseSegment, storage?.client, storage?.owner, demo, retry, softwareHevc])
-  const routeDuration = summary?.durationSeconds ?? (demo ? duration : 0)
+  const routeDuration = summary?.durationSeconds ?? (demo && duration > 0 ? duration : undefined)
   const timelineDuration = summary?.durationSeconds != null ? Math.max(0, summary.durationSeconds - baseSegment * 60) : duration
   const recordedJourney = useMemo(() => summaryJourney(summary, baseSegment * 60), [summary, baseSegment])
   const demoJourney = useMemo(() => (demo && log ? routeJourney(new Map([[0, log]]), 0, duration) : undefined), [demo, log, duration])
@@ -566,72 +570,71 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
           </p>
         ) : null}
         {!cabana ? (
-          <section className="route-info-card" aria-label="Drive information" aria-busy={summaryLoading}>
+          <section aria-label="Drive information" aria-busy={summaryLoading}>
             <dl className="route-statistics">
               <div>
                 <dt>Distance</dt>
-                <dd>
-                  {journey.meters === undefined ? '-' : (journey.meters / 1000).toFixed(1)}
-                  {journey.meters !== undefined ? <small>km</small> : null}
-                </dd>
+                <dd>{journey.meters === undefined ? '—' : distanceLabel(journey.meters)}</dd>
               </div>
               <div>
                 <dt>Duration</dt>
-                <dd>{routeDuration ? videoTime(routeDuration) : '-'}</dd>
+                <dd>{routeDuration === undefined ? '—' : videoTime(routeDuration)}</dd>
               </div>
-              <div className="route-statistic-engaged">
+              <div>
                 <dt>Engaged</dt>
                 <dd>
-                  {journey.engaged === undefined ? '-' : Math.round(journey.engaged * 100)}
-                  {journey.engaged !== undefined ? <small>%</small> : null}
+                  {journey.engaged === undefined ? (
+                    '—'
+                  ) : (
+                    <>
+                      <span className="route-engagement-ring" aria-hidden="true" style={{ '--engaged': `${journey.engaged * 100}%` } as CSSProperties} />
+                      {Math.round(journey.engaged * 100)}%
+                    </>
+                  )}
                 </dd>
               </div>
             </dl>
           </section>
         ) : null}
       </div>
-      {!cabana ? (
-        <section
-          className={`route-map-card${!summaryLoading && !journey.gps.length ? ' route-map-card-empty' : ''}`}
-          aria-label="Route"
-          onPointerEnter={(event) => {
-            if (event.pointerType === 'mouse') setMapHovered(true)
-            showControls()
-          }}
-          onPointerLeave={() => {
-            setMapHovered(false)
-            showControls()
-          }}
-        >
-          <div className="route-section-heading">
-            <h3>Route</h3>
-          </div>
-          {journey.gps.length ? (
-            <Suspense fallback={<div className="route-map-empty">Loading map…</div>}>
-              <RouteMap journey={journey} time={time} onSeek={seek} onDraggingChange={setMapDragging} />
-            </Suspense>
-          ) : (
-            <div className="route-map-empty">
-              <MapPin size={28} />
-              <strong>{summaryLoading ? 'Loading route…' : 'No GPS recorded'}</strong>
-            </div>
-          )}
-        </section>
-      ) : null}
     </div>
   )
   return (
     <>
       {player}
-      {children?.(
-        time + baseSegment * 60,
-        (target) => {
+      {children?.({
+        time: time + baseSegment * 60,
+        onSeek: (target) => {
           showControls()
           seek(target - baseSegment * 60)
         },
-        routeDuration || baseSegment * 60 + duration,
+        duration: routeDuration ?? baseSegment * 60 + duration,
         useRlog,
-      )}
+        routeMap: (
+          <div
+            ref={mapPanelRef}
+            onPointerEnter={(event) => {
+              if (event.pointerType === 'mouse') setMapHovered(true)
+              showControls()
+            }}
+            onPointerLeave={() => {
+              setMapHovered(false)
+              showControls()
+            }}
+          >
+            {journey.gps.length ? (
+              <Suspense fallback={<div className="route-map-empty">Loading map…</div>}>
+                <RouteMap journey={journey} time={time} onSeek={seek} onDraggingChange={setMapDragging} />
+              </Suspense>
+            ) : (
+              <div className="route-map-empty">
+                <MapPin size={28} />
+                <strong>{summaryLoading ? 'Loading route…' : 'No GPS recorded'}</strong>
+              </div>
+            )}
+          </div>
+        ),
+      })}
     </>
   )
 }

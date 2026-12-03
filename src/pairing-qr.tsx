@@ -88,7 +88,7 @@ export const QRScanner = ({ onUrl, caption = 'Scan the QR code' }: { onUrl: (url
       {error ? (
         <div role="alert" className="text-sm text-red-400">
           <p>{error}</p>
-          <Button className="mt-2 min-h-11 text-blue-400" onClick={() => setAttempt((value) => value + 1)}>
+          <Button variant="secondary" className="mt-2" onClick={() => setAttempt((value) => value + 1)}>
             Try camera again
           </Button>
         </div>
@@ -118,9 +118,9 @@ export const PairingQRCode = ({ url, showUrl = true }: { url: string; showUrl?: 
   return (
     <div className="grid justify-items-center gap-3">
       <div className="grid aspect-square w-full max-w-72 place-items-center overflow-hidden rounded-xl bg-white">
-        {dataUrl ? <img className="size-full" src={dataUrl} alt="Pairing QR code" /> : <span className="p-4 text-sm text-zinc-600">{failed ? 'Could not create QR code. Reload and try again.' : 'Creating QR code...'}</span>}
+        {dataUrl ? <img className="size-full" src={dataUrl} alt="Pairing QR code" /> : <span className="p-4 text-sm text-[var(--sheet-dim)]">{failed ? 'Could not create QR code. Reload and try again.' : 'Creating QR code...'}</span>}
       </div>
-      {showUrl ? <div className="w-full break-all rounded-xl bg-white/[0.04] p-3 font-mono text-[0.7rem] text-zinc-500">{url}</div> : null}
+      {showUrl ? <div className="w-full break-all rounded-[14px] bg-[var(--sheet-panel)] p-3 font-mono text-[0.7rem] text-[var(--sheet-muted)]">{url}</div> : null}
     </div>
   )
 }

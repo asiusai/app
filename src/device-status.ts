@@ -19,6 +19,7 @@ type LiveState = {
   params?: Record<string, unknown>
   services?: Record<string, any>
   savedCalibration?: Record<string, unknown> | null
+  car?: { brand?: string; fingerprint?: string } | null
   offroadAlerts?: { key: string; text: string; severity: number }[]
 }
 

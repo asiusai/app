@@ -1,3 +1,4 @@
+import { identifiedCar, savedCar, saveCar, type DeviceCar } from './car-brands.ts'
 import { useAppPreferences } from './app-preferences.ts'
 import { useDeviceSettings } from './use-device-settings.ts'
 import { parseRouteLocation, routePath } from './route-location.ts'
@@ -18,7 +19,7 @@ import { SCREEN_PAIRING_EVENT } from './screen-pairing.ts'
 import { isSelectedPeer } from './selected-peer.ts'
 import { LAST_DEVICE_STORAGE_KEY, RELAY_WS_URL, ATHENA_DEVICE_TIMEOUT_MS, saveClient, LiveState, BlePairingState, deviceCacheKey, loadDeviceCache, saveDeviceCache, loadBleDevices, saveBleDevices, shortKey } from './app-state.ts'
 import { applyPageTheme } from './app-preferences.ts'
-import { Mode, modeFromPath } from './app-routing.ts'
+import { devicePagePath, Mode, modeFromPath } from './app-routing.ts'
 export type AppSession = ReturnType<typeof useAppSession>
 export function useAppSession({ client, onIdentityReset }: { client: AppClient; onIdentityReset: (client: AppClient) => void }) {
   const location = useLocation()
@@ -114,8 +115,8 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   }, [liveState, networkState, softwareState, tailscaleState, to])
 
   useEffect(() => {
-    if (mode === 'pair' || mode === 'app-settings') return
     const routeDevice = location.pathname.split('/').filter(Boolean)[0]
+    if (mode === 'pair' || (mode === 'app-settings' && routeDevice === 'settings')) return
     if (routeDevice && client.peers[routeDevice]) {
       if (routeDevice !== selectedPeerKey.current) selectPeer(routeDevice)
     } else if (!routeDevice && selectedPeerKey.current) {
@@ -127,20 +128,11 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
 
   const setMode = useCallback(
     (nextMode: Mode) => {
-      if (nextMode === 'pair') {
-        navigate('/pair')
-        return
-      }
-      if (nextMode === 'app-settings') {
-        navigate(selectedPeerKey.current ? `/${selectedPeerKey.current}/app-settings` : '/settings')
-        return
-      }
-      const section = nextMode === 'overview' ? '' : nextMode === 'ssh' ? '/terminal' : nextMode === 'device-settings' ? '/settings' : `/${nextMode}`
       const device = selectedPeerKey.current
       const route = parseRouteLocation(location.pathname)
-      if (route && device && nextMode !== 'overview') {
+      if (route && route.owner === device && nextMode !== 'overview' && nextMode !== 'pair' && nextMode !== 'app-settings') {
         navigate(`${routePath(device, route.id, route)}${nextMode === 'routes' ? '' : `?tab=${nextMode}`}`)
-      } else navigate(device ? `/${device}${section}` : '/')
+      } else navigate(devicePagePath(device, nextMode))
     },
     [navigate, location.pathname],
   )
@@ -159,11 +151,17 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
 
   const selectPeerOnCurrentPage = useCallback(
     (publicKey: string) => {
-      const suffix = location.pathname.split('/').filter(Boolean).slice(1).join('/')
-      selectPeer(publicKey)
-      navigate(`/${publicKey}${suffix ? `/${suffix}` : ''}`)
+      if (publicKey === selectedPeerKey.current) return
+      if (mode === 'pair') {
+        selectPeer(publicKey)
+        return
+      }
+      const recording = parseRouteLocation(location.pathname)
+      const query = new URLSearchParams(location.search)
+      if (recording) query.delete('tab')
+      navigate({ pathname: devicePagePath(publicKey, mode), search: query.toString(), hash: recording ? '' : location.hash })
     },
-    [location.pathname, navigate, selectPeer],
+    [location.pathname, location.search, location.hash, mode, navigate, selectPeer],
   )
 
   useEffect(() => {
@@ -222,6 +220,9 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
       if (name === SCREEN_PAIRING_EVENT) return
       if (name === 'liveState') {
         const incoming = event as LiveState
+        const cp = incoming.services?.carParams
+        const car = identifiedCar(incoming.car?.brand, incoming.car?.fingerprint) ?? identifiedCar(cp?.brand ?? cp?.carName, cp?.carFingerprint)
+        if (car) saveCar(from, car)
         const reportedName = incoming.deviceName?.trim()
         if (reportedName && client.peers[from] && client.peers[from].label !== reportedName) {
           client.peers[from] = { ...client.peers[from], label: reportedName }
@@ -332,9 +333,25 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   }, [blePairing.expiresAt, blePairing.status])
 
   const peers = Object.keys(client.peers)
+  // Older builds expose the last vehicle through the parameter catalog, even while parked.
+  const legacyCarReport = deviceDataFresh && !!liveState && !('car' in liveState)
+  const [lastReadCar, setLastReadCar] = useState<{ device: string; car: DeviceCar }>()
+  useEffect(() => {
+    if (!to || status !== 'connected' || !legacyCarReport) return
+    const abort = new AbortController()
+    void import('./read-device-car.ts').then(async ({ readDeviceCar }) => {
+      const car = await readDeviceCar(client, to, abort.signal)
+      if (!abort.signal.aborted && car) {
+        saveCar(to, car)
+        setLastReadCar({ device: to, car })
+      }
+    }).catch(() => { /* Keep the last identified vehicle if this device cannot report it. */ })
+    return () => abort.abort()
+  }, [client, to, status, legacyCarReport])
+
   const selectedPeer = to ? client.peers[to] : undefined
 
-  const params = liveState?.params ?? {}
+  const params = settings.shownParams
   const fork = getFork(liveState?.version)
   const ignitionOff = deviceDataFresh && liveState?.ignition === false
   const ignitionRestricted = deviceControlsDisabled || !ignitionOff
@@ -442,14 +459,19 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   const standalonePage = mode === 'pair' || (mode === 'app-settings' && !selectedPeer)
 
   const deviceHome: DeviceHomeInfo = {
+    lastReportAt: liveState?.receivedAt,
+    connectionLabel: athenaDeviceConnected && bluetoothConnected ? 'Internet + Bluetooth' : athenaDeviceConnected ? 'Internet' : bluetoothConnected ? 'Bluetooth' : undefined,
     connected: status === 'connected',
     liveState: deviceDataFresh ? liveState : undefined,
     software,
     version: liveState?.version?.version,
     branch: liveState?.version?.branch,
+    osVersion: liveState?.version?.os,
+    wifiName: settings.networkStateError ? undefined : settings.connectedWifiName,
+    deviceType: selectedPeer?.deviceType ?? liveState?.services?.deviceState?.deviceType,
+    car: identifiedCar(liveState?.car?.brand, liveState?.car?.fingerprint) ?? (lastReadCar?.device === to && legacyCarReport ? lastReadCar.car : savedCar(to)),
   }
 
-  const updatingDeviceData = !deviceDataFresh && (status === 'connecting' || status === 'connected')
   const activeTab: DeviceTab =
     mode === 'routes' ? 'routes' : ['device-settings', 'controls', 'network', 'access', 'access-scan', 'access-qr', 'software', 'developer', 'params', 'ssh', 'cabana', 'app-settings'].includes(mode) ? 'settings' : 'home'
   const pageTitle =
@@ -461,13 +483,13 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
         network: 'Network',
         software: 'Software',
         params: 'Parameters',
-        developer: 'Developer',
+        developer: 'Developer settings',
         access: 'Access',
         'access-scan': 'Scan QR',
         'access-qr': 'Show QR',
         ssh: 'Terminal',
         cabana: 'Cabana',
-        pair: pairPage === 'approve' ? 'Share access' : pairPage === 'qr' ? 'Scan QR' : pairPage === 'phone' ? 'Show QR' : '',
+        pair: pairPage === 'approve' ? 'Share access' : pairPage === 'qr' || pairPage === 'phone' ? 'With QR code' : '',
         'app-settings': 'App settings',
       } as Partial<Record<Mode, string>>
     )[mode] ?? ''
@@ -527,7 +549,6 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     status,
     themePreference,
     to,
-    updatingDeviceData,
     webConnected,
   }
 }

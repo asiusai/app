@@ -209,9 +209,9 @@ export function DemoRoutes({ appClient, owner, onBack, children }: RoutesProps) 
           onClip={routeLocation.setClip}
           onTime={onTime}
         >
-          {(time, onSeek, duration, useRlog) =>
+          {(playback) =>
             !routeLocation.cabana ? (
-              <RouteDetails logs={logs} useRlog={useRlog} clip={routeLocation.clip} time={time} duration={duration} onSeek={onSeek}>
+              <RouteDetails {...playback} logs={logs} clip={routeLocation.clip}>
                 <RouteFiles
                   embedded
                   files={files}

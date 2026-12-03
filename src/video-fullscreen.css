@@ -38,10 +38,4 @@
     --video-width: 100dvh;
     --video-height: 100vw;
   }
-  .video-fullscreen[data-fullscreen="true"] .live-lighting-panel {
-    inset: 50% auto auto 50%;
-    width: min(280px, calc(100dvh - 32px));
-    max-height: calc(100vw - 32px);
-    transform: translate(-50%, -50%) rotate(90deg);
-  }
 }

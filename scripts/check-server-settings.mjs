@@ -6,7 +6,6 @@ const browser = await chromium.launch({ headless: true })
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
   const errors = []
-  const requests = []
   await context.route('**/server-settings-test', (route) => route.fulfill({ contentType: 'text/html', body: '<div id="root" style="max-width:480px;padding:24px"></div><script type="module" src="/server-settings-fixture.js"></script>' }))
   await context.route('**/server-settings-fixture.js', (route) =>
     route.fulfill({
@@ -32,10 +31,6 @@ createRoot(document.getElementById('root')).render(React.createElement(ServerSet
 `,
     }),
   )
-  await context.route('https://storage.example:8443/**', async (route) => {
-    requests.push({ url: route.request().url(), headers: await route.request().allHeaders() })
-    await route.fulfill({ contentType: 'application/json', body: '{}' })
-  })
   const page = await context.newPage()
   page.on('pageerror', (error) => {
     errors.push(error.message)
@@ -49,25 +44,19 @@ createRoot(document.getElementById('root')).render(React.createElement(ServerSet
   await other.goto(`${origin}/server-settings-test`)
   await other.getByLabel('API URL').waitFor()
 
-  await page.getByLabel('Storage URL').fill('http://storage.example')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  assert.equal(await page.getByLabel('Storage URL').count(), 0)
+  assert.equal(await page.getByRole('button', { name: /^(Save|Use defaults)$/ }).count(), 0)
+  await page.getByLabel('API URL').fill('http://api.example')
+  await page.getByLabel('API URL').press('Enter')
   await page.getByRole('alert').filter({ hasText: 'https://' }).waitFor()
   assert.equal(await page.evaluate(() => localStorage.getItem('asius-server-urls')), null)
 
   await page.getByLabel('API URL').fill('https://api.example:8443/')
-  await page.getByLabel('Storage URL').fill('https://storage.example:8443/')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await page.waitForFunction(() => window.servers?.storage === 'https://storage.example:8443' && window.relay === 'wss://api.example:8443' && window.client)
-  await other.waitForFunction(() => window.servers?.storage === 'https://storage.example:8443')
+  await page.getByLabel('API URL').blur()
+  await page.waitForFunction(() => window.relay === 'wss://api.example:8443' && window.client)
+  await other.waitForFunction(() => window.servers?.api === 'https://api.example:8443')
   assert.equal(await page.evaluate(() => window.relay), 'wss://api.example:8443')
   assert.equal(await page.evaluate(() => window.client.publicKey), identity)
-  await page.evaluate(() => window.client.authenticatedRequest('storage', '/v1/device/routes').then((response) => response.json()))
-  assert.equal(requests[0].url, 'https://storage.example:8443/v1/device/routes')
-  const proof = JSON.parse(Buffer.from(requests[0].headers.authorization.slice(5), 'base64url'))
-  assert.equal(proof.identity, identity)
-  assert.equal(proof.path, '/v1/device/routes')
-  assert.ok(proof.signature)
-
   await context.route('https://api.example:8443/v1/devices/*/storage', (route) => {
     const owner = new URL(route.request().url()).pathname.split('/')[3]
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ storage: owner === identity ? 'https://first.storage.example' : 'https://second.storage.example' }) })
@@ -93,11 +82,11 @@ createRoot(document.getElementById('root')).render(React.createElement(ServerSet
 
   await page.getByLabel('API URL').waitFor()
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-  await page.screenshot({ path: '/tmp/opencode/asius-server-settings.png', fullPage: true })
-  await page.getByRole('button', { name: 'Use defaults' }).click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await page.waitForFunction((storage) => window.servers?.storage === storage, defaults.storage)
-  await other.waitForFunction((storage) => window.servers?.storage === storage, defaults.storage)
+  await page.screenshot({ path: '/tmp/asius-server-settings.png', fullPage: true })
+  await page.getByLabel('API URL').fill(defaults.api)
+  await page.getByLabel('API URL').blur()
+  await page.waitForFunction((api) => window.servers?.api === api, defaults.api)
+  await other.waitForFunction((api) => window.servers?.api === api, defaults.api)
   assert.deepEqual(await page.evaluate(() => window.servers), defaults)
   assert.deepEqual(errors, [])
   console.log('Server settings: validation, persistence, reload, other tabs, per-device storage authentication and mobile layout passed.')

@@ -1,0 +1,116 @@
+.wifi-current,
+.wifi-list {
+  border-radius: 16px;
+  background: var(--sheet-panel);
+}
+.wifi-current {
+  padding: 16px;
+  display: grid;
+  gap: 16px;
+}
+.wifi-current-heading,
+.wifi-list-heading,
+.wifi-feedback,
+.wifi-operation,
+.wifi-ip,
+.wifi-scan {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wifi-current-heading {
+  gap: 12px;
+}
+.wifi-current-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--sheet-raised);
+  color: var(--sheet-green);
+}
+.wifi-ip,
+.wifi-networks h3 {
+  font-size: 13px;
+  color: var(--sheet-muted);
+}
+.wifi-usage {
+  border-top: 1px solid var(--sheet-border);
+  padding-top: 12px;
+}
+.wifi-usage .settings-label,
+.wifi-usage button {
+  font-size: 13px;
+}
+.wifi-usage .settings-field-control {
+  max-width: 22rem;
+}
+.wifi-networks {
+  display: grid;
+  gap: 14px;
+}
+.wifi-list-heading,
+.wifi-feedback {
+  justify-content: space-between;
+}
+.wifi-scan,
+.wifi-more {
+  color: var(--sheet-text);
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 36px;
+}
+.wifi-scan svg {
+  color: var(--sheet-muted);
+}
+.wifi-networks h3 {
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+.wifi-list {
+  overflow: hidden;
+}
+.wifi-row + .wifi-row {
+  border-top: 1px solid var(--sheet-border);
+}
+.wifi-row .wifi-join {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 12px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 14px;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 500;
+}
+.wifi-row .wifi-join:hover:enabled,
+.wifi-row .wifi-join:focus-visible {
+  background: color-mix(in srgb, var(--sheet-text) 5%, transparent);
+}
+.wifi-row .wifi-join svg {
+  flex-shrink: 0;
+  color: var(--sheet-muted);
+}
+.wifi-feedback {
+  font-size: 13px;
+  color: var(--sheet-red);
+}
+.wifi-operation {
+  font-size: 13px;
+  color: var(--sheet-muted);
+}
+.wifi-password {
+  display: grid;
+  gap: 10px;
+  padding: 4px 14px 14px;
+  max-width: 30rem;
+}
+@container settings (min-width: 36rem) {
+  .wifi-usage .settings-field {
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 19rem);
+    align-items: center;
+  }
+}

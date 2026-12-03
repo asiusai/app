@@ -4,10 +4,11 @@ import type { ButtonHTMLAttributes } from 'react'
 import { Button } from './ui.tsx'
 import './page-layout.css'
 
+// `icon-frame` keeps the round frame that index.css removes from other icon-only buttons.
 export function BackButton({ label = 'Back', className = '', ...props }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { label?: string }) {
   return (
-    <Button {...props} className={`page-back ${className}`} aria-label={label} title={label}>
-      <ChevronLeft size={24} aria-hidden="true" />
+    <Button {...props} className={`page-back icon-frame ${className}`.trim()} aria-label={label} title={label}>
+      <ChevronLeft size={22} aria-hidden="true" />
     </Button>
   )
 }
@@ -15,7 +16,7 @@ export function BackButton({ label = 'Back', className = '', ...props }: Omit<Bu
 export function BackLink({ to, label }: { to: string; label: string }) {
   return (
     <Link to={to} className="page-back" aria-label={label} title={label}>
-      <ChevronLeft size={24} aria-hidden="true" />
+      <ChevronLeft size={22} aria-hidden="true" />
     </Link>
   )
 }

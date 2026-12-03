@@ -30,7 +30,7 @@ flowchart LR
 - Bluetooth-only setup needs no Asius services.
 
 The defaults are `https://api.asius.ai` and `https://storage.asius.ai`.
-To use your own servers, open **Settings > App settings > Servers**. Set matching `ApiHost` and `StorageHost` values on the device.
+Set the API URL in **Settings > App settings**. Choose the device upload destination during custom server setup. Each device publishes its storage URL to the API.
 Hosted services require device registration. Public route links find the owner's storage server through the API.
 
 ## Quick start

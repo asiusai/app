@@ -109,7 +109,10 @@ test('demo parameters use the normal paged, chunked editor and reject stale writ
   expect(large.length).toBeGreaterThan(8192)
   const changed = await saveParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, find('DemoLargeText'), large + 'Saved', signal)
   expect(await loadParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, changed, signal)).toBe(large + 'Saved')
-  expect(await call('saveParams', { params_to_update: { SoundVolume: 101, HasAcceptedTerms: 'bad' } })).toMatchObject({ SoundVolume: expect.stringContaining('error:'), HasAcceptedTerms: expect.stringContaining('error:') })
+  expect(await call('saveParams', { params_to_update: { LongitudinalPersonality: 3, HasAcceptedTerms: 'bad' } })).toMatchObject({
+    LongitudinalPersonality: expect.stringContaining('error:'),
+    HasAcceptedTerms: expect.stringContaining('error:'),
+  })
 })
 
 test('demo Wi-Fi, updates, reboot, calibration and setup have confirmed state transitions', async () => {
@@ -142,7 +145,7 @@ test('demo Wi-Fi, updates, reboot, calibration and setup have confirmed state tr
   await save({ DemoIgnition: true, CalibrationParams: null })
   expect(device.snapshot().services.extrinsicsCalibration?.calPerc).toBe(0)
   advance(30000)
-  expect(device.snapshot().services.extrinsicsCalibration?.calStatus).toBe(1)
+  expect(device.snapshot().services.extrinsicsCalibration?.calStatus).toBe('calibrated')
   await save({ DoShutdown: true })
   expect(device.connected).toBe(false)
   device.resume()
@@ -225,18 +228,10 @@ test('demo CAN replay preserves frames, applies acknowledgement backpressure and
   expect(() => source.ack(100)).toThrow('acknowledgement')
 })
 
-test('parked leases, time challenges, invitations, revocation and uploads enforce their lifecycle', async () => {
+test('time challenges, invitations, revocation and uploads enforce their lifecycle', async () => {
   const { device, call, save, advance } = setup()
-  const lease = 'a'.repeat(32)
   await expect(call('getPairingUrl')).rejects.toThrow('DemoIgnition')
   await save({ DemoIgnition: false })
-  await call('setLiveLighting', { lease, led: { color: '#112233', brightness: 50 }, irMa: 0 })
-  expect(device.cameraBrightness('driver')).toBe(0.25)
-  await expect(call('setLiveLighting', { lease: 'b'.repeat(32), led: null, irMa: 10 })).rejects.toThrow('Another')
-  advance(5000)
-  expect(device.cameraBrightness('driver')).toBe(1)
-  await call('setLiveLighting', { lease: 'b'.repeat(32), led: null, irMa: 185 })
-  expect(device.cameraBrightness('driver')).toBe(1.25)
   const challenge = (await call('getTimeChallenge')) as { challenge: string }
   expect(await call('syncTime', { ...challenge, unixTimeMs: Date.now() })).toMatchObject({ accepted: true })
   await expect(call('syncTime', { ...challenge, unixTimeMs: Date.now() })).rejects.toThrow('already used')

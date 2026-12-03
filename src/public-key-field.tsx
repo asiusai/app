@@ -1,34 +1,42 @@
-import { Copy } from 'lucide-react'
-import { useState } from 'react'
+import { Check, Copy } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { SettingsField } from './settings-fields.tsx'
 import { Button } from './ui.tsx'
 
 export function PublicKeyField({ publicKey, owner }: { publicKey: string; owner: 'app' | 'device' }) {
-  const [copyStatus, setCopyStatus] = useState('')
+  const [status, setStatus] = useState<'idle' | 'copied' | 'error'>('idle')
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
   return (
-    <div>
+    <SettingsField label="Public key">
       <Button
-        className="flex min-h-11 w-full items-center gap-3 rounded-xl bg-white/[0.04] px-3 py-2 text-left"
+        className="settings-copy flex w-full items-center gap-3 text-left"
         aria-label={`Copy ${owner} public key`}
-        onClick={async () => {
+        onClick={async (event) => {
+          const button = event.currentTarget
           try {
             await navigator.clipboard.writeText(publicKey)
-            setCopyStatus('Copied')
+            if (!button.isConnected) return
+            clearTimeout(timer.current)
+            setStatus('copied')
+            timer.current = setTimeout(() => setStatus('idle'), 2000)
           } catch {
-            setCopyStatus('Could not copy. Select the key to copy it manually.')
+            clearTimeout(timer.current)
+            setStatus('error')
           }
         }}
       >
-        <span className="min-w-0 flex-1">
-          <span className="mb-1 block text-xs text-zinc-500">Public key</span>
-          <span className="block select-text break-all font-mono text-xs leading-5">{publicKey}</span>
-        </span>
-        <Copy size={17} className="shrink-0 text-zinc-400" />
+        <span className="public-key-text">{publicKey}</span>
+        {status === 'copied' ? <Check size={18} aria-hidden="true" className="shrink-0 text-(--sheet-green)" /> : <Copy size={18} aria-hidden="true" className="shrink-0 text-(--sheet-muted)" />}
       </Button>
-      {copyStatus ? (
-        <p role="status" className="mt-1 text-xs text-zinc-500">
-          {copyStatus}
+      <span className="sr-only" role="status">
+        {status === 'copied' ? 'Public key copied' : ''}
+      </span>
+      {status === 'error' && (
+        <p role="alert" className="settings-error">
+          Could not copy. Select the key to copy it manually.
         </p>
-      ) : null}
-    </div>
+      )}
+    </SettingsField>
   )
 }

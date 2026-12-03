@@ -11,6 +11,7 @@ test('typed values reject invalid numbers and preserve exact large integers', ()
   expect(validateParameterValue('json', '{"enabled":true}')).toBeUndefined()
   expect(validateParameterValue('bytes', 'AQIDBA==')).toBeUndefined()
   expect(validateParameterValue('bytes', 'AQI!')).toBeDefined()
+  expect(validateParameterValue('bytes', 'A'.repeat(16 * 1024 * 1024))).toBeUndefined()
 })
 
 test('catalog pagination, chunk reads/writes, conflicts, clearing and cancellation', async () => {

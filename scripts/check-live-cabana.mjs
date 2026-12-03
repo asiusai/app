@@ -11,15 +11,14 @@ try {
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(`${origin}/pair/demo`)
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: /Developer/ }).click()
+  await page.locator('[data-tab="settings"]').click()
   await page.getByRole('button', { name: 'Terminal', exact: true }).waitFor()
   const links = await page.locator('.device-section-links strong').allTextContents()
   assert.equal(links[links.indexOf('Terminal') + 1], 'Cabana')
   await page.getByRole('button', { name: /Cabana/ }).click()
   await page.locator('.route-can-message').first().waitFor({ timeout: 45000 })
   assert.equal(await page.locator('video').count(), 0)
-  await page.getByRole('button', { name: 'Back to developer' }).click()
+  await page.getByRole('button', { name: 'Back to settings' }).click()
   await page.getByRole('button', { name: /Cabana/ }).waitFor()
   await page.close()
 

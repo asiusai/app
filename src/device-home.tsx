@@ -1,150 +1,252 @@
-import { ArrowLeft, ArrowRight, ArrowLeftRight, Route, Settings, CircleAlert, TriangleAlert, BatteryMedium, Download, EthernetPort, Mic, PowerOff, Satellite, Signal, Thermometer, Wifi, WifiOff } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
-import { gpsConnection } from './gps-status.ts'
-import { getDeviceNotices, type getDeviceStatus, getHomeVehicleStatus } from './device-status.ts'
+import { DrivingPersonality } from './driving-personality.tsx'
+import { ArrowLeft, ArrowLeftRight, ArrowRight, Bluetooth, BluetoothOff, CircleAlert, Info, Mic, OctagonAlert, Route, Settings, Share2, TriangleAlert, Wifi } from 'lucide-react'
+import { getDeviceNotices, softwareUpdateProgress, type DeviceNotice, type getDeviceStatus } from './device-status.ts'
+import { brandLogo, carBrand, carDisplayName, savedCar, type DeviceCar } from './car-brands.ts'
+import { describeSoftwareError } from './software-errors.ts'
+import { deviceModelName } from './core/device-model.ts'
+import { formatDateTime } from './time-format.ts'
 import { Button } from './ui.tsx'
 
-export type DeviceHomeInfo = Parameters<typeof getDeviceStatus>[0] & { version?: string; branch?: string }
+export type DeviceHomeInfo = Parameters<typeof getDeviceStatus>[0] & { version?: string; branch?: string; osVersion?: string; deviceType?: string; car?: DeviceCar; wifiName?: string; connectionLabel?: string; lastReportAt?: number }
+
+const DRIVING_NOTICES = new Set(['driving-alert', 'lane-change', 'driver-lockout'])
+const severity = { error: 3, warning: 2, info: 1, success: 0, neutral: 0 }
+const fresh = (info: DeviceHomeInfo, now = Date.now()) => info.connected && !!info.liveState?.receivedAt && now - info.liveState.receivedAt < 5000
+const enabled = (value: unknown) => value === true || value === 1 || value === '1'
+
+/** Alerts that belong on the driving view, most severe first. */
+export const drivingNotices = (info: DeviceHomeInfo) =>
+  getDeviceNotices(info)
+    .filter((notice) => DRIVING_NOTICES.has(notice.id))
+    .sort((a, b) => severity[b.tone] - severity[a.tone])
+
+/** Device problems for the cards below the driving view, errors first. */
+export const deviceIssues = (info: DeviceHomeInfo) =>
+  getDeviceNotices(info)
+    .filter((notice) => !DRIVING_NOTICES.has(notice.id))
+    .sort((a, b) => severity[b.tone] - severity[a.tone])
+
+/** Car brand logo for the selected device, or the Asius mark. */
+export function CarLogo({ device, info, className = '' }: { device: string; info?: DeviceHomeInfo; className?: string }) {
+  const logo = brandLogo(carBrand(info?.car ?? savedCar(device)))
+  return (
+    <span className={`car-logo ${className}`} aria-hidden="true">
+      {logo ? <img src={logo} alt="" /> : <img className="car-logo-asius" src="/asius-logo.svg" alt="" />}
+    </span>
+  )
+}
+
+/** Chestnut and microphone state, as on the comma four home screen. */
+export function DeviceIndicators({ info }: { info: DeviceHomeInfo }) {
+  if (!fresh(info)) return null
+  const deviceState = info.liveState?.services?.deviceState
+  const gpu = info.liveState?.gpu
+  const labels: Record<string, string> = {
+    active: 'Chestnut: big model running',
+    loading: 'Chestnut: loading big model',
+    ready: 'Chestnut connected: ready',
+    uncompiled: 'Chestnut: model files missing',
+    failed: 'Chestnut: error',
+  }
+  const showGpu = !!deviceState && (deviceState.chestnutPresent === true || ['loading', 'failed', 'uncompiled'].includes(gpu ?? ''))
+  const icon = gpu === 'active' ? 'chestnut_green.png' : ['failed', 'uncompiled'].includes(gpu ?? '') ? 'chestnut_orange.png' : 'chestnut.png'
+  const recording = deviceState?.started === true && enabled(info.liveState?.params?.RecordAudio)
+  return (
+    <>
+      {showGpu ? (
+        <span className={`home-gpu${gpu === 'loading' ? ' is-loading' : ''}`} title={labels[gpu ?? ''] ?? 'Chestnut: status unavailable'} aria-label={labels[gpu ?? ''] ?? 'Chestnut: status unavailable'}>
+          <img src={`/in-car/${icon}`} alt="" />
+        </span>
+      ) : null}
+      {recording ? (
+        <span className="home-recording" title="Recording audio on the device" aria-label="Recording audio on the device">
+          <Mic size={15} />
+        </span>
+      ) : null}
+    </>
+  )
+}
+
+/** Count of device problems. Errors make it red, warnings amber. */
+export function IssueBadge({ info, onClick }: { info: DeviceHomeInfo; onClick: () => void }) {
+  const issues = deviceIssues(info).filter((notice) => notice.tone === 'error' || notice.tone === 'warning')
+  if (!issues.length) return null
+  const error = issues.some((notice) => notice.tone === 'error')
+  const label = `${issues.length} device ${issues.length === 1 ? 'problem' : 'problems'}`
+  return (
+    <Button className={`home-issue-badge ${error ? 'is-error' : 'is-warning'} icon-frame`} aria-label={label} title={label} onClick={onClick}>
+      {error ? <OctagonAlert size={12} /> : <TriangleAlert size={12} />}
+      {issues.length}
+    </Button>
+  )
+}
+
+/** Read-only status for the device picker: link icons, indicators, and problem count. */
+export function DeviceLinkSummary({ info, bluetooth, bluetoothAvailable }: { info: DeviceHomeInfo; bluetooth: boolean; bluetoothAvailable: boolean }) {
+  if (!info.connected) return <span className="home-last-connected">{lastConnected(info)}</span>
+  const internet = !!info.connectionLabel?.includes('Internet')
+  const issues = deviceIssues(info).filter((notice) => notice.tone === 'error' || notice.tone === 'warning')
+  const error = issues.some((notice) => notice.tone === 'error')
+  return (
+    <span className="home-status-line">
+      {bluetoothAvailable ? <span className={`home-link-icon ${bluetooth ? 'is-connected' : ''}`}>{bluetooth ? <Bluetooth size={15} aria-label="Bluetooth connected" /> : <BluetoothOff size={15} aria-label="Bluetooth off" />}</span> : null}
+      {internet ? (
+        <span className="home-link-icon is-connected">
+          <Wifi size={15} aria-label="Internet connected" />
+        </span>
+      ) : null}
+      <DeviceIndicators info={info} />
+      {issues.length ? (
+        <span className={`home-issue-badge ${error ? 'is-error' : 'is-warning'}`}>
+          {error ? <OctagonAlert size={12} /> : <TriangleAlert size={12} />}
+          {issues.length}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+/** "Last connected …" for a device that is not connected. */
+export function lastConnected(info: DeviceHomeInfo, now = Date.now()) {
+  const at = info.lastReportAt
+  if (!at) return 'Not connected'
+  const minutes = Math.round((now - at) / 60000)
+  if (minutes < 1) return 'Last connected just now'
+  if (minutes < 60) return `Last connected ${minutes} min ago`
+  if (minutes < 24 * 60) return `Last connected ${Math.round(minutes / 60)} h ago`
+  return `Last connected ${formatDateTime(new Date(at))}`
+}
+
+/** Driving alert over the map or camera, like openpilot's onroad alerts. */
+export function DrivingAlert({ notice }: { notice?: DeviceNotice }) {
+  if (!notice) return null
+  const Icon = notice.maneuver === 'left' ? ArrowLeft : notice.maneuver === 'right' ? ArrowRight : notice.maneuver === 'changing' ? ArrowLeftRight : notice.tone === 'error' ? OctagonAlert : notice.tone === 'info' ? Info : TriangleAlert
+  return (
+    <div className={`home-driving-alert alert-${notice.tone}`} role="alert">
+      <Icon size={28} strokeWidth={2.4} aria-hidden="true" />
+      <span>
+        <strong>{notice.detail && notice.id === 'driving-alert' ? notice.detail.split(': ')[0] : notice.label}</strong>
+        {notice.id === 'driving-alert' ? notice.detail.split(': ')[1] ? <small>{notice.detail.split(': ')[1]}</small> : null : notice.detail ? <small>{notice.detail}</small> : null}
+      </span>
+    </div>
+  )
+}
+
+type Personality = { value?: number; disabled: boolean; onChange: (value: number) => void }
 
 type Props = {
   info: DeviceHomeInfo
   onControls: (section?: 'software' | 'network') => void
   onRoutes: (route?: string) => void
-  onLive: () => void
-  navigation?: ReactNode
-  live?: boolean
+  onShare: () => void
+  personality: Personality
 }
 
-export function DeviceStatusSummary({ info }: { info: DeviceHomeInfo }) {
-  const fresh = info.connected && !!info.liveState?.receivedAt && Date.now() - info.liveState.receivedAt < 5000
-  const device = fresh ? (info.liveState?.services?.deviceState ?? {}) : {}
-  const peripheral = fresh ? (info.liveState?.services?.peripheralState ?? {}) : {}
-  const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
-  const temperature = Math.max(0, ...[...(Array.isArray(device.cpuTempC) ? device.cpuTempC : []), ...(Array.isArray(device.gpuTempC) ? device.gpuTempC : []), device.memoryTempC].filter(finite))
-  const number = (value: number) => value.toFixed(1)
-  const voltage = finite(peripheral.voltage) && peripheral.voltage > 0 ? `${number(peripheral.voltage / 1000)}V` : undefined
-  const readings = [
-    {
-      label: 'Temperature',
-      icon: Thermometer,
-      color: ['red', 'danger', 2, 3].includes(device.thermalStatus) ? 'text-red-400' : ['yellow', 1].includes(device.thermalStatus) ? 'text-amber-400' : 'text-orange-300',
-      value: temperature > 0 ? `${Math.round(temperature)}°C` : undefined,
-    },
-    { label: 'Voltage', icon: BatteryMedium, color: 'text-amber-400', value: voltage },
+/** Installed software and update state. Actions open the Software page. */
+function DeviceInfoCard({ info, live, started, onOpen }: { info: DeviceHomeInfo; live: boolean; started: boolean; onOpen: () => void }) {
+  const software = info.software ?? {}
+  const progress = live ? softwareUpdateProgress(software) : undefined
+  const issue = live ? describeSoftwareError(software.LastUpdateException) : undefined
+  const ready = live && enabled(software.UpdateAvailable)
+  const available = live && enabled(software.UpdaterFetchAvailable)
+  const status = !live
+    ? { label: 'Offline', tone: '' }
+    : progress !== undefined
+      ? { label: `Updating ${progress}%`, tone: 'is-info' }
+      : issue && issue.kind !== 'network'
+        ? { label: 'Update failed', tone: 'is-error' }
+        : ready
+          ? { label: 'Update ready', tone: 'is-info' }
+          : available
+            ? { label: 'Update available', tone: 'is-warning' }
+            : { label: 'Up to date', tone: 'is-ok' }
+  const osLabel = deviceModelName(info.deviceType) === 'Asius v0' ? 'VamOS' : 'OS version'
+  const sensors = live ? info.liveState?.services : undefined
+  const cpu = sensors?.deviceState?.cpuTempC
+  const temperatures: number[] = Array.isArray(cpu) ? cpu.filter(Number.isFinite) : []
+  const voltage = sensors?.peripheralState?.voltage
+  const rows = [
+    ['Car', carDisplayName(info.car) ?? 'Not identified'],
+    ['Branch', info.branch || 'Not reported'],
+    ['openpilot', info.version || 'Not reported'],
+    [osLabel, info.osVersion || 'Not reported'],
+    ['Device temperature', temperatures.length ? `${Math.round(Math.max(...temperatures))} °C` : '—'],
+    ['Supply voltage', Number.isFinite(voltage) && voltage > 0 ? `${(voltage / 1000).toFixed(1)} V` : '—'],
+    ['Wi-Fi', live && info.wifiName ? info.wifiName : '—'],
   ]
   return (
-    <div className="home-device-status" aria-label="Device status">
-      {readings.map(({ label, value, icon: Icon, color }) => (
-        <span key={label} title={label} aria-label={`${label}: ${value || '-'}`} className={`home-reading home-reading-${label.toLowerCase()} inline-flex items-center gap-1.5`}>
-          <Icon size={13} className={value ? color : 'text-zinc-500'} aria-hidden="true" />
-          {value || '-'}
-        </span>
-      ))}
-    </div>
+    <section className="home-info-card" aria-label="Device information">
+      <dl>
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}{label === 'Branch' ? <span className={`app-badge ${status.tone}`}>{status.label}</span> : null}</dd>
+          </div>
+        ))}
+      </dl>
+      {ready || available ? (
+        <Button variant={ready ? 'primary' : 'secondary'} className="w-full" disabled={ready && started} title={ready && started ? 'Install when the car is off' : undefined} onClick={onOpen}>
+          {ready ? 'Install & restart' : 'Download update'}
+        </Button>
+      ) : null}
+    </section>
   )
 }
 
-export function DeviceHomeAlerts({ info, onControls }: { info: DeviceHomeInfo; onControls: Props['onControls'] }) {
-  const priority = { error: 3, warning: 2, info: 1, success: 0, neutral: 0 }
-  const notices = getDeviceNotices(info).sort((a, b) => priority[b.tone] - priority[a.tone])
-  if (!notices.length) return null
-  return (
-    <div className="home-notices" aria-label="Device alerts" aria-live="polite">
-      {notices.map((notice) => {
-        const Element = notice.maneuver ? 'div' : Button
-        const Icon =
-          notice.maneuver === 'left' ? ArrowLeft : notice.maneuver === 'right' ? ArrowRight : notice.maneuver === 'changing' ? ArrowLeftRight : notice.id === 'update' ? Download : notice.tone === 'warning' ? TriangleAlert : CircleAlert
-        return (
-          <Element key={notice.id} className={`home-notice notice-${notice.tone}`} onClick={notice.maneuver ? undefined : () => onControls(notice.section)}>
-            <Icon size={notice.maneuver ? 26 : 19} />
-            <span>
-              <strong>{notice.label}</strong>
-              {notice.detail ? <small>{notice.detail}</small> : null}
-              {notice.progress !== undefined ? <progress max={100} value={notice.progress} aria-label={`${notice.label} progress`} /> : null}
-            </span>
-          </Element>
-        )
-      })}
-    </div>
-  )
-}
-
-export function DeviceHome({ info, onControls, onRoutes, onLive, live = false, navigation }: Props) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-  const fresh = !!info.liveState?.receivedAt && info.connected && now - info.liveState.receivedAt < 5000
-  const started = fresh ? info.liveState?.services?.deviceState?.started : undefined
-  const vehicle = fresh ? getHomeVehicleStatus(info) : undefined
-  const gear = started === false ? undefined : vehicle?.gear
-  const gearLabel = started === false ? 'Ignition off' : vehicle?.gear ? `Gear: ${vehicle.gear[1]}` : 'Gear unavailable'
-  const deviceState = fresh ? info.liveState?.services?.deviceState : undefined
-  const gps = fresh ? gpsConnection(info.liveState?.services, info.liveState?.sampledAt) : 'disconnected'
-  const gpsLabel = { good: 'GPS: good fix (estimated accuracy within 10 m)', weak: 'GPS: low or unknown accuracy', 'no-fix': 'GPS connected: no satellite fix', disconnected: 'GPS disconnected or unavailable' }[gps]
-  const gpsColor = { good: 'text-emerald-400', weak: 'text-amber-400', 'no-fix': 'text-red-400', disconnected: 'text-zinc-500' }[gps]
-  const params = fresh ? info.liveState?.params : undefined
-  const enabled = (value: unknown) => value === true || value === 1 || value === '1'
-  const networkType = String(deviceState?.networkType ?? '')
-  const wifi = networkType === 'wifi' || networkType === '1'
-  const ethernet = networkType === 'ethernet' || networkType === '6'
-  const cellular = ({ cell2G: '2G', cell3G: '3G', cell4G: 'LTE', cell5G: '5G', 2: '2G', 3: '3G', 4: 'LTE', 5: '5G' } as Record<string, string>)[networkType]
-  const NetworkIcon = wifi ? Wifi : ethernet ? EthernetPort : cellular ? Signal : WifiOff
-  const networkLabel = wifi ? 'Wi-Fi' : ethernet ? 'Ethernet' : cellular || 'Offline'
-  const gpu = fresh ? info.liveState?.gpu : undefined
-  const gpuLabels: Record<string, string> = {
-    active: 'External GPU: big model running',
-    loading: 'External GPU: loading big model',
-    ready: 'External GPU connected: ready',
-    uncompiled: 'External GPU: model files missing',
-    failed: 'External GPU: error',
-  }
-  const showGpu = !!deviceState && (deviceState.chestnutPresent === true || ['loading', 'failed', 'uncompiled'].includes(gpu ?? ''))
-  const gpuLabel = gpuLabels[gpu ?? ''] ?? 'External GPU: status unavailable'
-  const gpuIcon = gpu === 'active' ? 'chestnut_green.png' : ['failed', 'uncompiled'].includes(gpu ?? '') ? 'chestnut_orange.png' : 'chestnut.png'
+/** Home content below the search: device problems, driving personality, shortcuts, and software. */
+export function DeviceHome({ info, onControls, onRoutes, onShare, personality }: Props) {
+  const issues = deviceIssues(info)
+  const live = fresh(info)
+  const updateReady = live && enabled(info.software?.UpdateAvailable)
+  const started = live && info.liveState?.services?.deviceState?.started === true
+  const description = typeof info.software?.UpdaterNewDescription === 'string' ? info.software.UpdaterNewDescription : ''
+  const newVersion = description.split(/[\s/]/)[0]
   return (
     <div className="device-home" aria-label="Device home">
-      <div className="device-home-content">
-        <div className="home-heading">
-          <div className="home-indicators" aria-label="Device indicators">
-            <span className={`home-gear ${gear ? '' : 'is-off'}`} title={gearLabel} aria-label={gearLabel}>
-              {gear ? gear[0] : <PowerOff size={21} aria-hidden="true" />}
-            </span>
-            {networkType ? (
-              <Button onClick={() => onControls('network')} aria-label={`Device network settings: ${networkLabel}`} title={networkLabel}>
-                <NetworkIcon size={21} />
-              </Button>
-            ) : null}
-            <span title={gpsLabel} aria-label={gpsLabel}>
-              <Satellite size={21} className={gpsColor} aria-hidden="true" />
-            </span>
-            {showGpu ? (
-              <span className={`home-gpu${gpu === 'loading' ? ' is-loading' : ''}`} title={gpuLabel} aria-label={gpuLabel}>
-                <img src={`/in-car/${gpuIcon}`} alt="" />
-              </span>
-            ) : null}
-            {started && enabled(params?.RecordAudio) ? (
-              <span title="Recording audio on the device" aria-label="Recording audio on the device">
-                <Mic size={21} />
-              </span>
-            ) : null}
-            <div className="home-camera-controls">
-              <Button className="home-live-toggle" aria-label="Live view" aria-pressed={live} title={live ? 'Close live video' : 'Live view'} onClick={onLive} disabled={!live && !info.connected}>
-                <span className="home-live-dot" aria-hidden="true" />
-                <span>Live</span>
-              </Button>
-              <Button className="home-shortcut" aria-label="Routes" title="Routes" onClick={() => onRoutes()}>
-                <Route size={21} />
-              </Button>
-              <Button className="home-shortcut" aria-label="Settings" title="Settings" onClick={() => onControls()}>
-                <Settings size={21} />
-              </Button>
-            </div>
-          </div>
+      {updateReady ? (
+        <div className="home-update" aria-live="polite">
+          <strong>{newVersion ? `openpilot ${newVersion} is ready` : 'Software update ready'}</strong>
+          <Button disabled={started} title={started ? 'Install when the car is off' : undefined} onClick={() => onControls('software')}>
+            Install & restart
+          </Button>
         </div>
-        {navigation}
+      ) : null}
+      {issues.length ? (
+        <div id="home-issues" className="home-issues" aria-label="Device alerts" aria-live="polite">
+          {issues.map((notice) => {
+            const Icon = notice.tone === 'error' ? OctagonAlert : notice.tone === 'warning' ? TriangleAlert : CircleAlert
+            return (
+              <div key={notice.id} className={`home-issue issue-${notice.tone}`}>
+                <Icon size={20} aria-hidden="true" />
+                <span>
+                  <strong>{notice.label}</strong>
+                  {notice.detail ? <small>{notice.detail}</small> : null}
+                  {notice.progress !== undefined ? <progress max={100} value={notice.progress} aria-label={`${notice.label} progress`} /> : null}
+                </span>
+                {notice.section ? <Button onClick={() => onControls(notice.section)}>Open</Button> : null}
+              </div>
+            )
+          })}
+        </div>
+      ) : null}
+      <div className="home-personality">
+        <DrivingPersonality value={personality.value} disabled={!live || personality.disabled || personality.value === undefined} onChange={personality.onChange} />
       </div>
+      <nav className="home-shortcuts" aria-label="Device shortcuts">
+        <Button onClick={() => onRoutes()}>
+          <Route size={16} />
+          Drives
+        </Button>
+        <Button onClick={() => onControls()}>
+          <Settings size={16} />
+          Settings
+        </Button>
+        <Button onClick={onShare}>
+          <Share2 size={16} />
+          Share
+        </Button>
+      </nav>
+      {info.version || info.osVersion || info.car || (live && info.wifiName) ? <DeviceInfoCard info={info} live={live} started={started} onOpen={() => onControls('software')} /> : null}
     </div>
   )
 }

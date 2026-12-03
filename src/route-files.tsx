@@ -192,31 +192,43 @@ export function RouteFiles({ files, connected, uploadBlocked, busy, uploading, r
           const name = routeFileLabel(file.name)
           const label = segment === 'all' ? `all segments ${name}` : `segment ${segment} ${name}`
           const firstAvailable = group.find(uploaded)
+          const log = isLogFile(file)
+          const fileLabel = (
+            <>
+              {log ? <FileText size={16} /> : <Film size={16} />}
+              <span>
+                {name}
+                <small>
+                  {done
+                    ? formatBytes(group.reduce((sum, item) => sum + item.size, 0))
+                    : waiting
+                      ? `${Math.round(Math.max(0, Math.min(1, fraction(group))) * 100)}% uploaded`
+                      : segment === 'all'
+                        ? `${group.length - missing.length}/${group.length} uploaded`
+                        : 'Not uploaded'}
+                </small>
+              </span>
+            </>
+          )
           return (
             <div className="route-file-row" key={key}>
-              <Button
-                aria-label={`Preview ${label}`}
-                aria-pressed={selectedPath === file.path}
-                disabled={!firstAvailable || (segment === 'all' && isLogFile(file))}
-                onClick={() => {
-                  setSelectedPath(selectedPath === file.path ? '' : file.path)
-                  if (!isLogFile(file) && firstAvailable) onPreview(firstAvailable)
-                }}
-              >
-                {isLogFile(file) ? <FileText size={16} /> : <Film size={16} />}
-                <span>
-                  {name}
-                  <small>
-                    {done
-                      ? formatBytes(group.reduce((sum, item) => sum + item.size, 0))
-                      : waiting
-                        ? `${Math.round(Math.max(0, Math.min(1, fraction(group))) * 100)}% uploaded`
-                        : segment === 'all'
-                          ? `${group.length - missing.length}/${group.length} uploaded`
-                          : 'Not uploaded'}
-                  </small>
-                </span>
-              </Button>
+              {firstAvailable && !(segment === 'all' && log) ? (
+                <Button
+                  className="route-file-label"
+                  aria-label={`Preview ${label}`}
+                  aria-pressed={selectedPath === file.path}
+                  onClick={() => {
+                    setSelectedPath(selectedPath === file.path ? '' : file.path)
+                    if (!log) onPreview(firstAvailable)
+                  }}
+                >
+                  {fileLabel}
+                </Button>
+              ) : (
+                <div className={`route-file-label${firstAvailable ? '' : ' is-missing'}`} title={log && firstAvailable ? 'Select a segment to preview this log' : undefined}>
+                  {fileLabel}
+                </div>
+              )}
               {done ? (
                 <>
                   <Check size={14} className="is-uploaded" />

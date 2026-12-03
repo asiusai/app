@@ -28,7 +28,6 @@ const defaults = () => ({
   GsmRoaming: false,
   GsmMetered: true,
   GsmApn: '',
-  SoundVolume: 80,
   LongitudinalPersonality: 1,
   StorageUploadEnabled: true,
   ShareDrivingData: false,
@@ -57,7 +56,6 @@ type Options = {
   emit: (name: string, payload: unknown) => void
   changed: () => void
   stream: (params: StreamParams) => Promise<unknown>
-  sound?: (volume: number) => Promise<void>
   fetchMap?: DemoMapRequest
   clock?: () => number
 }
@@ -67,7 +65,7 @@ export class DemoDevice {
   readonly navigation: DemoNavigation
   readonly params: Record<string, unknown> = defaults()
   readonly peers = new Map<string, Peer>()
-  name = 'Asius v0 demo'
+  name = 'Toyota RAV4'
   private clock: () => number
   private startedAt: number
   private bootAt: number
@@ -86,7 +84,6 @@ export class DemoDevice {
   private metered = false
   private tailscale = false
   private networkOperation: Record<string, unknown> | undefined
-  private lighting?: { lease: string; led: unknown; irMa: number | null; expires: number }
   private timeChallenge?: { value: string; expires: number }
   private upload?: { paths: string[]; since: number }
   private uploaded = new Set(['qcamera.mp4', 'ecamera.mp4', 'dcamera.mp4', 'rlog.zst'].map((name) => `routes/demo-drive/0/${name}`))
@@ -133,7 +130,6 @@ export class DemoDevice {
     if (this.ignition && this.connected) this.calibrationProgress = Math.min(30000, this.calibrationProgress + Math.max(0, now - this.calibrationTick))
     this.calibrationTick = now
     if (this.calibrationProgress === 30000 && this.params.CalibrationParams === null) this.params.CalibrationParams = 'demo-calibration'
-    if (this.lighting && this.clock() >= this.lighting.expires) this.lighting = undefined
     if (!this.update) return
     const elapsed = (this.clock() - this.update.since) / 1000
     if (this.update.phase === 'checking' && elapsed >= 1) {
@@ -171,7 +167,9 @@ export class DemoDevice {
   }
   snapshot() {
     this.advance()
-    const elapsed = Math.max(0, (this.clock() - this.startedAt) / 1000)
+    const now = this.clock()
+    const sampledAt = (now - this.bootAt) / 1000
+    const elapsed = Math.max(0, (now - this.startedAt) / 1000)
     const ignition = this.ignition && this.connected
     const nav = this.navigation.tick(ignition)
     const warning = ignition && elapsed % 60 >= 35 && elapsed % 60 < 39
@@ -180,7 +178,7 @@ export class DemoDevice {
     const voltage = (ignition ? 13.8 : 12.4) + 0.15 * Math.sin(elapsed / 7)
     const temperature = 49 + 2 * Math.sin(elapsed / 23)
     const calibrated = Math.floor(this.calibrationProgress / 300)
-    const calibration = { calStatus: calibrated >= 100 ? 1 : 0, calPerc: calibrated, rpyCalib: [0.01, -0.02, 0.015], height: [1.22] }
+    const calibration = { calStatus: calibrated >= 100 ? 'calibrated' : 'uncalibrated', calPerc: calibrated, rpyCalib: [0.01, -0.02, 0.015], height: [1.22] }
     const enabled = ignition && this.params.OpenpilotEnabledToggle === true && this.setup().complete && calibrated === 100
     return {
       ts: Date.now() / 1000,
@@ -190,27 +188,29 @@ export class DemoDevice {
       serial: 'ASIUS-DEMO-V1',
       deviceName: this.name,
       bootId: `demo-${this.bootAt}`,
-      sampledAt: (this.clock() - this.bootAt) / 1000,
-      version: { fork: 'openpilot', version: this.version, termsVersion: 'demo', trainingVersion: 'demo', branch: this.branch, commit: 'demo001', remote: 'https://github.com/asiusai/openpilot' },
+      sampledAt,
+      version: { fork: 'openpilot', version: this.version, termsVersion: 'demo', trainingVersion: 'demo', branch: this.branch, commit: 'demo001', remote: 'https://github.com/asiusai/openpilot', os: '18.17' },
       params: this.values(),
       software: this.values(),
       onboarding: this.setup(),
       navigation: this.navigation.state(),
       savedCalibration: !ignition && calibrated === 100 ? calibration : null,
+      car: { brand: 'toyota', fingerprint: 'TOYOTA RAV4 2019' },
       services: {
-        gpsLocation: { ...nav.gps, unixTimestampMillis: Date.now(), sampleMonoTime: (this.clock() - this.bootAt) / 1000, connected: true, hasFix: true, horizontalAccuracy: 5.5 + 1.5 * Math.sin(Math.floor(elapsed) / 9), source: 'external' },
+        gpsLocation: { ...nav.gps, unixTimestampMillis: Date.now(), sampleMonoTime: sampledAt, connected: true, hasFix: true, horizontalAccuracy: 5.5 + 1.5 * Math.sin(Math.floor(elapsed) / 9), source: 'external' },
         navInstruction: nav.instruction,
         deviceState: {
           started: ignition,
           chestnutPresent: true,
           usbState: { connected: true },
           deviceType: 'asius-v0',
-          networkType: this.wifi ? 1 : 0,
+          // Live state carries capnp enum names, like the device's to_dict().
+          networkType: this.wifi ? 'wifi' : 'none',
           networkMetered: this.metered,
           powerDrawW: power,
           memoryUsagePercent: 36 + 1.5 * Math.sin(elapsed / 13),
           uptime: this.uptimeOffset + Math.floor((this.clock() - this.bootAt) / 1000),
-          thermalStatus: 0,
+          thermalStatus: 'green',
           freeSpacePercent: 76,
           cpuTempC: [temperature - 1, temperature, temperature - 2, temperature - 3],
           gpuTempC: [temperature - 4, temperature - 3],
@@ -278,7 +278,6 @@ export class DemoDevice {
     this.params.DoReboot = false
     this.params.OnroadCycleRequested = false
     this.navigation.reset()
-    this.lighting = undefined
     this.timeChallenge = undefined
     if (this.terminal) this.options.emit('terminal', { action: 'closed', sessionId: this.terminal.id, exitCode: 0 })
     this.terminal = undefined
@@ -287,15 +286,11 @@ export class DemoDevice {
     if (!Object.hasOwn(this.params, name) && name !== 'UpdaterTargetBranch') return 'Unknown or managed parameter'
     if (protectedParams.has(name) || /^(AppAuthorized|StorageUploadState|AsiusIdentity)/.test(name)) return 'This parameter is protected'
     if (restricted.has(name) && this.ignition) return 'Turn demo ignition off before changing this parameter'
-    if (name === 'SoundVolume' && value !== null && (typeof value !== 'number' || !Number.isInteger(value) || value < 10 || value > 100)) return 'Volume must be an integer from 10 to 100'
     if (name === 'LongitudinalPersonality' && value !== null && ![0, 1, 2].includes(value as number)) return 'Invalid driving personality'
     const initial = defaults() as Record<string, unknown>
     if (value !== null && typeof initial[name] === 'boolean' && typeof value !== 'boolean') return 'Expected a boolean'
     this.advance()
-    if (name === 'DemoIgnition') {
-      this.navigation.tick(this.ignition)
-      this.lighting = undefined
-    }
+    if (name === 'DemoIgnition') this.navigation.tick(this.ignition)
     this.params[name] = value === null ? (initial[name] ?? null) : value
     if (name === 'CalibrationParams' && value === null) {
       this.params.CalibrationParams = null
@@ -319,10 +314,6 @@ export class DemoDevice {
       this.poweredOff = false
       this.reboot()
     }
-  }
-  cameraBrightness(camera: string) {
-    this.advance()
-    return camera === 'driver' && this.lighting?.irMa != null ? 0.25 + this.lighting.irMa / 185 : 1
   }
   async call(method: string, raw?: unknown): Promise<unknown> {
     if (!this.connected) throw new Error('Demo device is offline. Reconnect to power it on.')
@@ -509,19 +500,6 @@ export class DemoDevice {
         this.reboot()
         this.options.changed()
         return { success: 1 }
-      case 'previewSound':
-        this.parked()
-        await this.options.sound?.(Number(this.params.SoundVolume))
-        return { queued: true }
-      case 'getLiveLighting':
-        return { capabilities: { leds: true, ir: true, maxLedBrightness: 255, maxIrMa: 185 }, canEdit: !this.ignition }
-      case 'setLiveLighting': {
-        this.advance()
-        if (p.led !== null || p.irMa !== null) this.parked()
-        if (this.lighting && this.lighting.lease !== p.lease) throw new Error('Another live view controls the lights')
-        this.lighting = p.led === null && p.irMa === null ? undefined : { ...p, expires: this.clock() + 5000 }
-        return { expiresIn: this.lighting ? 5 : 0 }
-      }
       case 'prepareLive':
         return { mode: 'internet', expiresAt: Date.now() + 60000, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] }
       case 'startStream':

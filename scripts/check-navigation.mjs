@@ -36,8 +36,8 @@ const client = {navigationToken: async () => 'test-proof', callMethod: async (de
 const root = ReactDOM.createRoot(document.getElementById('root'));
 function render() {
   root.render(e('div', {className: 'device-app theme-dark', style: {'--device-header-height': '76px'}},
-    e(NavigationHome, {key: generation, client, device: 'fixture', home, networkConnected: connected, active: true, onNavigate() {}, onControls() {}},
-      (navigation) => e('div', {className: 'device-home-content', style: {padding: 16}}, e('strong', null, 'openpilot'), navigation))));
+    e(NavigationHome, {key: generation, client, device: 'fixture', home, active: true, camera: false, liveCamera: 'road', onCycleCamera() {}, onDriverCamera() {}, onNavigate() {}},
+      e('div', {className: 'device-home'}, e('strong', null, 'openpilot')))));
 }
 function refresh() {
   home = {...home, connected, liveState: {...home.liveState, receivedAt: Date.now(), services: {...home.liveState.services,
@@ -125,7 +125,8 @@ try {
   })
   await page.goto(`${origin}/__navigation_check`)
   const search = page.getByRole('textbox', { name: 'Search destinations' })
-  const openSearch = page.getByRole('button', { name: 'Search destinations', exact: true })
+  const openSearch = search
+  const searchClosed = () => page.locator('.navigation-search-area:not(.is-open)').waitFor()
   const end = page.getByRole('button', { name: 'End route', exact: true })
   const map = page.locator('.navigation-map')
   await openSearch.waitFor()
@@ -142,17 +143,12 @@ try {
     Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: 60 })
     visualViewport.dispatchEvent(new Event('resize'))
   })
-  const keyboardLayout = await page.locator('.navigation-device-card').evaluate((panel) => {
-    const box = panel.getBoundingClientRect()
-    const input = panel.querySelector('input').getBoundingClientRect()
-    const content = panel.querySelector('.navigation-search-content').getBoundingClientRect()
-    return { top: box.top, bottom: box.bottom, inputTop: input.top, resultBottom: content.bottom }
-  })
-  assert(keyboardLayout.top >= 60 && keyboardLayout.bottom <= 320, 'Search must fit above the keyboard, including a panned visual viewport')
-  assert(keyboardLayout.inputTop >= keyboardLayout.top && keyboardLayout.resultBottom <= keyboardLayout.bottom)
+  await page.waitForTimeout(500)
+  const inputTop = await search.evaluate((input) => input.getBoundingClientRect().top)
+  assert(inputTop >= 60 && inputTop <= 260, 'Opening search slides the sheet up so the field stays above the keyboard')
   await page.keyboard.press('Escape')
-  await page.waitForFunction(() => document.activeElement?.matches('.navigation-search-trigger'))
-  assert(await openSearch.evaluate((button) => button === document.activeElement), 'Closing search restores keyboard focus')
+  await searchClosed()
+  assert(await search.evaluate((input) => input !== document.activeElement), 'Escape closes search')
   await page.evaluate(() => {
     delete visualViewport.height
     delete visualViewport.offsetTop
@@ -172,7 +168,7 @@ try {
   assert.equal(await map.getAttribute('data-navigating'), 'true', 'Following starts immediately after destination acceptance')
   await page.evaluate(() => window.navTest.echo())
   await end.click()
-  await openSearch.waitFor()
+  await search.waitFor()
   assert.equal(await map.getAttribute('data-route'), 'false', 'Successful cancellation clears the route before the next snapshot')
   assert.equal(await map.getAttribute('data-navigating'), 'false')
   await page.waitForTimeout(1200)
@@ -216,8 +212,7 @@ try {
   await page.getByText('Waiting for device GPS', {exact: true}).waitFor()
   await page.evaluate(() => window.navTest.gps(true))
   await page.getByTitle('Route preview', {exact: true}).waitFor()
-  assert.equal(await page.locator('.navigation-trip-duration').innerText(), '10 min')
-  assert.match(await page.locator('.navigation-trip-meta').innerText(), /4\.2 km\s*·\s*\d{2}:\d{2}/)
+  assert.match(await page.locator('.navigation-trip-facts').innerText(), /\d{1,2}:\d{2}[\s\S]*10 min[\s\S]*4\.2 km/)
   assert.equal(await map.getAttribute('data-route'), 'true')
   assert.equal(await map.getAttribute('data-navigating'), 'false', 'Parked preview fits the full route instead of driving follow mode')
   assert.equal(await page.getByText('Ready when ignition turns on').count(), 0)
@@ -247,28 +242,12 @@ try {
   // Starting the car switches to following and authoritative device guidance.
   await page.evaluate(() => {window.navTest.ignition(true); window.navTest.guidance()})
   await page.getByLabel('Next turn').waitFor()
-  assert.equal(await page.locator('.navigation-trip-duration').innerText(), '4 min')
-  assert.match(await page.locator('.navigation-trip-meta').innerText(), /1\.8 km\s*·\s*\d{2}:\d{2}/)
+  assert.match(await page.locator('.navigation-trip-facts').innerText(), /\d{1,2}:\d{2}[\s\S]*4 min[\s\S]*1\.8 km/)
   assert.equal(await map.getAttribute('data-navigating'), 'true')
   await page.waitForTimeout(1200)
-  const mapView = () => page.evaluate(() => {const map = window.navMapTest.map; return {center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), padding: map.getPadding()}})
-  const mapBefore = await mapView()
-  const previewsBeforeDirections = previewRequests
-  const closedHeight = (await page.locator('.navigation-device-card').boundingBox()).height
-  await page.locator('.navigation-drawer-handle').click()
-  await page.waitForTimeout(300)
-  assert.deepEqual(await mapView(), mapBefore, 'Expanding directions must not move the map')
-  assert.equal(previewRequests, previewsBeforeDirections, 'Opening directions needs no extra route request')
-  await page.getByLabel('Route directions').getByText('Arrive at Airport', {exact: true}).waitFor()
-  assert.equal(await search.count(), 0, 'Expanded navigation shows directions instead of search')
-  assert.equal(await openSearch.count(), 0)
-  assert.equal(await page.getByLabel('Route directions').locator('li').count(), 2, 'Passed maneuvers are removed')
-  await page.screenshot({path: '/tmp/asius-navigation-directions-desktop.png'})
-  await page.setViewportSize({width: 390, height: 844})
-  await page.screenshot({path: '/tmp/asius-navigation-directions-mobile.png'})
-  await page.mouse.click(200, 100)
-  await page.setViewportSize({width: 1100, height: 700})
-  assert.equal((await page.locator('.navigation-device-card').boundingBox()).height, closedHeight)
+  assert.equal(await page.getByRole('button', {name: 'Show directions'}).count(), 0)
+  assert.equal(await page.getByLabel('Route directions').count(), 0)
+  assert.equal(await search.count(), 0, 'Navigation shows the route card instead of search')
   // Two GPS samples must move both the arrow and remaining route throughout the interval.
   await page.evaluate(() => window.navTest.position(.05))
   await page.waitForTimeout(1000)
@@ -295,9 +274,8 @@ try {
   const recents = page.getByLabel('Recent destinations', {exact: true})
   await recents.getByRole('button', {name: /Airport.*Tallinn/}).waitFor()
   await page.screenshot({path: '/tmp/asius-search-recents-final.png'})
-  await page.mouse.click(700, 160)
-  await openSearch.waitFor()
-  assert.equal(await search.count(), 0, 'Tapping the map collapses search')
+  await page.mouse.click(400, 160)
+  await searchClosed()
   await openSearch.click()
   const lookups = retrieveRequests
   await recents.getByRole('button').first().click()
@@ -313,7 +291,7 @@ try {
   console.log('Navigation passed: delayed telemetry, cancel, rejected commands, disconnection, follow, parked previews, restored destinations, delayed GPS, saved position, retry, ignition transitions.')
 } catch (error) {
   console.error(errors)
-  console.error(await page.locator('.navigation-device-card').innerText().catch(() => 'No navigation card'))
+  console.error(await page.locator('.home-sheet').innerText().catch(() => 'No Home sheet'))
   await page.screenshot({path: '/tmp/asius-navigation-failure.png'}).catch(() => {})
   throw error
 } finally {

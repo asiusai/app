@@ -154,19 +154,14 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, ignitionOff, ter
   }, [client, devicePublicKey, disabled, disconnect, ignitionOff, terminalEnabled])
 
   return (
-    <section className={`relative -mx-4 -my-4 overflow-hidden ${colorScheme === 'light' ? 'bg-[#f4f4f5]' : 'bg-[#09090b]'}`}>
+    <section className={`relative -mx-4 -my-4 overflow-hidden bg-[var(--sheet-bg)]`}>
       <div ref={terminalRef} className="h-[calc(100svh-8rem)] min-h-[28rem] p-3" />
       {!connected ? (
-        <div className={`absolute inset-0 grid place-items-center ${colorScheme === 'light' ? 'bg-[#f4f4f5]' : 'bg-[#09090b]'}`}>
-          <Button
-            variant="primary"
-            className="min-h-12 min-w-40 rounded-full bg-blue-600 px-8 text-sm font-semibold text-white active:scale-[0.98] disabled:opacity-50"
-            onClick={() => void connect()}
-            disabled={disabled || (!ignitionOff && !terminalEnabled) || status === 'opening'}
-          >
+        <div className={`absolute inset-0 grid place-items-center bg-[var(--sheet-bg)]`}>
+          <Button variant="primary" className="min-w-40 px-8" onClick={() => void connect()} disabled={disabled || (!ignitionOff && !terminalEnabled) || status === 'opening'}>
             {status === 'opening' ? 'Connecting…' : !ignitionOff && !terminalEnabled ? 'Enable with ignition off' : 'Connect'}
           </Button>
-          <p className="max-w-sm px-4 text-center text-sm text-zinc-500">{status !== 'disconnected' ? status : 'Opening with ignition off enables the terminal until the device manager restarts.'}</p>
+          <p className="max-w-sm px-4 text-center text-sm text-[var(--sheet-muted)]">{status !== 'disconnected' ? status : 'Opening with ignition off enables the terminal until the device manager restarts.'}</p>
         </div>
       ) : null}
     </section>

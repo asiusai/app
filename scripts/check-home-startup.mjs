@@ -33,7 +33,8 @@ window.renderWorkspace = (nextDevice = device, nextConnected = connected) => {
     key:device, enabled:true, client, device, ignitionOff:true, networkConnected:connected,
     home:{connected, software:{}, liveState:{receivedAt:Date.now(), services:{deviceState:{started:false}}}},
     registration:{registered:true},
-    header:React.createElement('div', {style:{height:60}}, 'Asius 1'),
+    header:(homeView) => React.createElement('div', {style:{height:60, display:'flex', justifyContent:'space-between'}}, 'Asius 1', homeView),
+    onShare(){}, personality:{value:1, disabled:false, onChange(){}},
     activeTab:'home', onTab(){}, onRoute(){}, onSettings(){}, routePreview:null, routeSelection:'',
     children:() => null,
   })));
@@ -48,7 +49,7 @@ try {
   await page.waitForFunction(() => window.setupRequests.length === 1)
   await page.evaluate(() => { window.initialMap = document.querySelector('.navigation-map') })
   assert.equal(await page.locator('.home-software-title, .home-actions, .device-setup').count(), 0)
-  await page.getByRole('button', {name:'Search destinations', exact:true}).waitFor()
+  await page.getByRole('textbox', {name:'Search destinations'}).waitFor()
   await page.screenshot({path:'/tmp/asius-home-startup-checking.png'})
 
   // A failed setup read and its retry must keep the same Home map mounted.
@@ -69,7 +70,7 @@ try {
   assert.equal(await page.locator('.home-software-title, .home-actions').count(), 0)
 
   await page.evaluate(() => window.renderWorkspace('new-device', false))
-  await page.getByRole('button', {name:'Search destinations', exact:true}).waitFor()
+  await page.getByRole('textbox', {name:'Search destinations'}).waitFor()
   assert.equal(await page.getByRole('heading', {name:'Terms and services'}).count(), 0)
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({passed:true, pendingSetup:true, setupRetry:true, stableMap:true, deviceSwitch:true, requiredSetup:true, disconnected:true}))

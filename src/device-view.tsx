@@ -1,6 +1,6 @@
 import { useVideoFullscreen } from './use-video-fullscreen.ts'
-import { Camera, SwitchCamera, Maximize, Minimize, X } from 'lucide-react'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { Camera } from 'lucide-react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
 import { InCarVideo } from './in-car-video.ts'
 import { InCarDisplay } from './in-car.tsx'
@@ -9,19 +9,12 @@ import { getIceServers } from './turn.ts'
 import { Button } from './ui.tsx'
 import type { AthenaCamera } from './webrtc.ts'
 import type { DeviceHomeInfo } from './device-home.tsx'
-import { readLiveViewPreferences, saveLiveViewPreferences } from './live-view-preferences.ts'
 import { useOnline } from './use-online.ts'
-import { LiveLightingSettings } from './live-lighting.tsx'
 
-const LiveView = memo(function LiveView({ client, device, connected, ignition, onClose }: { client: AppClient; device: string; connected: boolean; ignition?: boolean | null; onClose: () => void }) {
+const LiveView = memo(function LiveView({ client, device, connected, camera }: { client: AppClient; device: string; connected: boolean; camera: AthenaCamera }) {
   const view = useRef<HTMLDivElement>(null)
   const fullscreen = useVideoFullscreen(view)
-  const cameras = ['road', 'wideRoad', 'driver'] as const
-  const [camera, setCamera] = useState<AthenaCamera>(() => readLiveViewPreferences(device).camera)
-  const nextCamera = cameras[(cameras.indexOf(camera) + 1) % cameras.length]!
-  const label = (value: AthenaCamera) => (value === 'wideRoad' ? 'Wide' : value === 'driver' ? 'Driver' : 'Road')
   const cameraRef = useRef(camera)
-  cameraRef.current = camera
   const [frame, setFrame] = useState<InCarFrame>()
   const [status, setStatus] = useState('Connecting to device')
   const [attempt, setAttempt] = useState(0)
@@ -159,6 +152,12 @@ const LiveView = memo(function LiveView({ client, device, connected, ignition, o
     if (recovery.current.failed) return
     if (connected && (!videoStream.current || !videoStream.current.active)) setAttempt((value) => value + 1)
   }, [connected])
+  useEffect(() => {
+    if (cameraRef.current === camera) return
+    cameraRef.current = camera
+    videoStream.current?.switchCamera(camera)
+    setVideoFrame(undefined)
+  }, [camera])
   return (
     <div ref={view} data-fullscreen={fullscreen.fullscreen} className={`device-live-view video-fullscreen ${camera === 'driver' ? 'driver-camera' : ''}`} aria-label="Live view">
       <div className="video-fullscreen-content">
@@ -185,37 +184,6 @@ const LiveView = memo(function LiveView({ client, device, connected, ignition, o
             videoError={videoError}
           />
         </div>
-        <div className="device-view-actions" aria-label="Live view controls">
-          <Button
-            className="camera-cycle-toggle"
-            aria-label={`Camera: ${label(camera)}. Switch to ${label(nextCamera)}`}
-            title={`${label(camera)} camera. Switch to ${label(nextCamera)}`}
-            onClick={() => {
-              setCamera(nextCamera)
-              saveLiveViewPreferences(device, { camera: nextCamera })
-              cameraRef.current = nextCamera
-              videoStream.current?.switchCamera(nextCamera)
-              setVideoFrame(undefined)
-            }}
-          >
-            <SwitchCamera size={22} />
-          </Button>
-          <LiveLightingSettings client={client} device={device} ignition={ignition} container={view} />
-          <Button className="live-fullscreen-toggle" aria-label={fullscreen.fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} title={fullscreen.fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} onClick={fullscreen.toggle}>
-            {fullscreen.fullscreen ? <Minimize size={20} /> : <Maximize size={20} />}
-          </Button>
-        </div>
-        <Button
-          className="live-close-toggle"
-          aria-label="Close live view"
-          title="Close live view"
-          onClick={() => {
-            fullscreen.exit()
-            onClose()
-          }}
-        >
-          <X size={20} />
-        </Button>
       </div>
     </div>
   )
@@ -226,41 +194,48 @@ type Props = {
   device: string
   networkConnected: boolean
   home: DeviceHomeInfo
-  playing: boolean
-  onPlayingChange: (playing: boolean) => void
+  camera: AthenaCamera
   onControls: (section?: 'software' | 'network') => void
 }
 
-export function DeviceView({ client, device, networkConnected, home, playing, onPlayingChange, onControls }: Props) {
-  const close = useCallback(() => onPlayingChange(false), [onPlayingChange])
-  const online = useOnline()
+// The camera view of Home's top section. It streams while shown.
+export function DeviceView({ client, device, networkConnected, home, camera, onControls }: Props) {
+  const pane = useRef<HTMLElement>(null)
+  const previousCamera = useRef(camera)
   useEffect(() => {
-    if (!playing || (networkConnected && online)) return
+    const previous = previousCamera.current
+    previousCamera.current = camera
+    if (previous === camera || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const order = ['road', 'wideRoad', 'driver']
+    const offset = order.indexOf(camera) > order.indexOf(previous) ? 24 : -24
+    const motion = pane.current?.animate([{ transform: `translateY(${offset}px)`, opacity: 0.6 }, { transform: 'translateY(0)', opacity: 1 }], { duration: 220, easing: 'ease-out' })
+    return () => motion?.cancel()
+  }, [camera])
+  const online = useOnline()
+  const [stopped, setStopped] = useState(() => !networkConnected)
+  useEffect(() => {
+    if (networkConnected && online) {
+      setStopped(false)
+      return
+    }
     // A brief relay reconnect need not interrupt a healthy peer-to-peer stream.
-    const timer = setTimeout(() => onPlayingChange(false), online ? 10000 : 0)
+    const timer = setTimeout(() => setStopped(true), online ? 10000 : 0)
     return () => clearTimeout(timer)
-  }, [playing, networkConnected, online, onPlayingChange])
-  const live = playing && online
+  }, [networkConnected, online])
+  const live = !stopped && online && home.connected
   return (
-    <section className="device-camera-pane" aria-label="Device live view">
+    <section ref={pane} className="device-camera-pane" aria-label="Device live view">
       {live ? (
-        <LiveView client={client} device={device} connected={networkConnected} ignition={home.liveState?.ignition} onClose={close} />
+        <LiveView client={client} device={device} connected={networkConnected} camera={camera} />
       ) : (
         <div className="device-live-idle">
-          <Camera size={40} className="text-zinc-500" aria-hidden="true" />
-          <h1>Live view</h1>
-          <p>
-            {!home.connected
-              ? 'Device not connected'
-              : !online
-                ? 'Connect this phone or browser to the internet to see live video.'
-                : !networkConnected
-                  ? 'Connect the device to the internet to see live video.'
-                  : 'Cameras and driving display'}
-          </p>
-          <Button variant="primary" disabled={!home.connected || !online} onClick={networkConnected ? () => onPlayingChange(true) : () => onControls('network')}>
-            {networkConnected ? 'Connect video' : 'Open network settings'}
-          </Button>
+          <Camera size={34} className="text-[var(--sheet-muted)]" aria-hidden="true" />
+          <p>{!home.connected ? 'Device not connected' : !online ? 'Connect this phone or browser to the internet to see live video.' : !networkConnected ? 'Connect the device to the internet to see live video.' : 'Connecting video'}</p>
+          {home.connected && online && !networkConnected ? (
+            <Button variant="primary" onClick={() => onControls('network')}>
+              Open network settings
+            </Button>
+          ) : null}
         </div>
       )}
     </section>

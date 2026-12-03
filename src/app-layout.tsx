@@ -5,7 +5,7 @@ export const BluetoothErrorMessage = ({ message, detail }: { message: string; de
   <div role="alert" className="mt-2 text-sm text-red-400">
     <p>{message}</p>
     {detail ? (
-      <details className="mt-2 text-xs text-zinc-500">
+      <details className="mt-2 text-xs text-[var(--sheet-muted)]">
         <summary className="cursor-pointer">Technical details</summary>
         <p className="mt-1 break-words">{detail}</p>
       </details>
@@ -18,7 +18,7 @@ export const AppHeader = ({ title, subtitle, icon, rightSide, stats = false }: {
     <div className="grid h-14 w-9 shrink-0 place-items-center">{icon}</div>
     <div className="min-w-0 flex-1">
       <div className="truncate text-2xl font-semibold">{title}</div>
-      {subtitle ? <div className="mt-1 flex min-w-0 text-sm font-medium text-zinc-500">{subtitle}</div> : null}
+      {subtitle ? <div className="mt-1 flex min-w-0 text-sm font-medium text-[var(--sheet-muted)]">{subtitle}</div> : null}
     </div>
     {rightSide ? <div className="ml-auto">{rightSide}</div> : null}
   </div>
@@ -28,7 +28,8 @@ export const DevicePickerMenu = ({
   peers,
   selected,
   nameFor,
-  modelFor,
+  logoFor,
+  detailFor,
   onSelect,
   onPair,
   onClose,
@@ -36,33 +37,31 @@ export const DevicePickerMenu = ({
   peers: string[]
   selected: string
   nameFor: (peer: string) => string
-  modelFor: (peer: string) => string | undefined
+  logoFor: (peer: string) => ReactNode
+  detailFor: (peer: string) => ReactNode
   onSelect: (peer: string) => void
   onPair: () => void
   onClose: () => void
 }) => (
   <>
-    <Button aria-label="Close device picker" className="fixed inset-x-0 bottom-0 top-[var(--device-header-height,5rem)] z-10 bg-black/25 backdrop-blur-md" onClick={onClose} />
-    <div className="device-picker-menu fixed inset-x-0 top-[var(--device-header-height,5rem)] z-20 max-h-[70dvh] overflow-y-auto rounded-b-3xl border-b border-white/10 bg-zinc-900 p-4 shadow-xl" role="dialog" aria-label="Choose device">
-      <div className="mx-auto grid max-w-3xl gap-2">
+    <Button aria-label="Close device picker" className="device-picker-scrim" onClick={onClose} />
+    <div className="device-picker-menu" role="dialog" aria-label="Choose device">
+      <span className="device-picker-grab" aria-hidden="true" />
+      <div className="device-picker-list">
         {peers.map((peer) => (
-          <Button
-            key={peer}
-            aria-pressed={peer === selected}
-            className={`flex min-h-18 w-full items-center gap-4 rounded-2xl px-4 py-3 text-left transition ${peer === selected ? 'bg-blue-500/10' : 'active:bg-white/5'}`}
-            onClick={() => onSelect(peer)}
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-base font-semibold">{nameFor(peer)}</span>
-              {modelFor(peer) ? <span className="mt-1 block text-xs text-zinc-500">{modelFor(peer)}</span> : null}
+          <Button key={peer} aria-pressed={peer === selected} className="device-picker-row" onClick={() => onSelect(peer)}>
+            {logoFor(peer)}
+            <span className="device-picker-copy">
+              <span className="device-picker-name">{nameFor(peer)}</span>
+              <span className="device-picker-detail">{detailFor(peer)}</span>
             </span>
-            {peer === selected ? <Check size={20} className="shrink-0 text-blue-400" /> : null}
+            {peer === selected ? <Check size={18} className="device-picker-check" /> : null}
           </Button>
         ))}
-        <Button className="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium text-blue-400 active:bg-blue-500/10" onClick={onPair}>
-          <Plus size={18} /> Pair new device
-        </Button>
       </div>
+      <Button className="device-picker-add" onClick={onPair}>
+        <Plus size={18} /> Add a device
+      </Button>
     </div>
   </>
 )

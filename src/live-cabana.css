@@ -3,11 +3,6 @@
   overflow: hidden;
   padding-bottom: 16px;
 }
-.device-app .device-page .app-content:has(.live-cabana) > .device-panel-header {
-  flex-shrink: 0;
-  max-width: none;
-  width: 100%;
-}
 .device-app .device-page .app-content > .live-cabana {
   max-width: none;
   flex: 1;

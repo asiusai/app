@@ -65,7 +65,10 @@ jobs:
         run: bun scripts/promote-android-internal.ts
 
   build:
-    if: github.ref == 'refs/heads/release' && (github.event_name == 'push' || inputs.internal_version_code == '')
+    if: >-
+      (github.ref == 'refs/heads/release' ||
+       (github.ref == 'refs/heads/master' && github.event_name == 'workflow_dispatch')) &&
+      (github.event_name == 'push' || inputs.internal_version_code == '')
     runs-on: ubuntu-latest
     timeout-minutes: 20
 

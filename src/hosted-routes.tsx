@@ -423,9 +423,9 @@ const RecordedRoutes = ({ owner, appClient, connected, active, onBack, children 
             onClip={routeLocation.setClip}
             onTime={onTime}
           >
-            {(time, onSeek, duration, useRlog) =>
+            {(playback) =>
               !routeLocation.cabana ? (
-                <RouteDetails logs={logs} useRlog={useRlog} summary={summary} summaryLoading={!summary && (!client || summaryLoading)} clip={routeLocation.clip} time={time} duration={duration} onSeek={onSeek}>
+                <RouteDetails {...playback} logs={logs} summary={summary} summaryLoading={!summary && (!client || summaryLoading)} clip={routeLocation.clip}>
                   <RouteFiles
                     embedded
                     loading={!client || filesLoading}

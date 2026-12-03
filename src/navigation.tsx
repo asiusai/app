@@ -1,11 +1,11 @@
-import { ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, ChevronDown, ChevronUp, CornerUpLeft, CornerUpRight, Flag, History, LoaderCircle, MapPin, RotateCcw, RotateCw, Search, X } from 'lucide-react'
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
+import { ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, CornerUpRight, Flag, History, LoaderCircle, MapPin, RotateCcw, RotateCw, Search, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AppClient } from './app-client.ts'
-import { DeviceHomeAlerts, type DeviceHomeInfo } from './device-home.tsx'
+import { DrivingAlert, drivingNotices, type DeviceHomeInfo } from './device-home.tsx'
 import { getHomeVehicleStatus } from './device-status.ts'
-import { SpeedDisplay } from './speed-display.tsx'
-import { HomeDriverMonitoring } from './driver-monitoring.tsx'
+import { DriverMonitoringIcon } from './driver-monitoring.tsx'
+import { InCarState } from './in-car-stream.ts'
+import type { AthenaCamera } from './webrtc.ts'
 import { readNavigationPosition, saveNavigationPosition } from './navigation-position.ts'
 import { NavigationRouteState, readDeviceRoute, readDevicePreview } from './navigation-route.ts'
 import { roadSpeedLimit } from './navigation-speed-limit.ts'
@@ -16,6 +16,7 @@ import {
   distanceLabel,
   durationLabel,
   NavigationInstruction,
+  networkLocation,
   recentDestinations,
   retrieveDestination,
   searchDestinations,
@@ -67,47 +68,82 @@ function TurnIcon({ instruction }: { instruction: RouteDirection }) {
                   : ArrowUp
   return <Icon size={32} strokeWidth={2.5} aria-hidden="true" />
 }
-export function NavigationGuidance({ home, onOpen }: { home: DeviceHomeInfo; onOpen?: () => void }) {
+export function NavigationGuidance({ home, next }: { home: DeviceHomeInfo; next?: RouteDirection }) {
   const { destination, instruction, metric } = navigationState(home)
+  // The distance at which this step first appeared fills the progress bar.
+  const step = useRef<{ text: string; start: number }>(undefined)
   if (!destination || !instruction) return null
-  const Element = onOpen ? Button : 'div'
+  if (step.current?.text !== instruction.maneuverPrimaryText || instruction.maneuverDistance > step.current.start) step.current = { text: instruction.maneuverPrimaryText, start: Math.max(instruction.maneuverDistance, 1) }
+  const progress = Math.min(1, Math.max(0, 1 - instruction.maneuverDistance / step.current.start))
+  const soon = instruction.maneuverDistance < 120 && instruction.maneuverType !== 'arrive'
   return (
-    <Element className="navigation-guidance" onClick={onOpen} aria-label="Next turn" title={[instruction.maneuverPrimaryText, instruction.maneuverSecondaryText].filter(Boolean).join(' - ')}>
-      <span className="navigation-turn">
-        <TurnIcon instruction={instruction} />
-      </span>
-      <span className="navigation-guidance-copy">
-        <strong>{distanceLabel(instruction.maneuverDistance, metric)}</strong>
-        <span>{instruction.maneuverPrimaryText}</span>
-      </span>
-    </Element>
+    <div className="navigation-guidance-wrap">
+      <div className={`navigation-guidance ${soon ? 'is-soon' : ''}`} aria-label="Next turn" title={[instruction.maneuverPrimaryText, instruction.maneuverSecondaryText].filter(Boolean).join(' - ')}>
+        <span className="navigation-turn">
+          <TurnIcon instruction={instruction} />
+        </span>
+        <span className="navigation-guidance-copy">
+          <strong>{distanceLabel(instruction.maneuverDistance, metric)}</strong>
+          <span>{instruction.maneuverPrimaryText}</span>
+        </span>
+        <i className="navigation-guidance-progress" style={{ transform: `scaleX(${progress})` }} />
+      </div>
+      {next ? (
+        <div className="navigation-guidance-next" title={next.maneuverPrimaryText} aria-label={`Then ${next.maneuverPrimaryText}`}>
+          Then <TurnIcon instruction={next} />
+        </div>
+      ) : null}
+    </div>
   )
 }
 
-function HomeDrivingHud({ home, active, speedLimit }: { home: DeviceHomeInfo; active: boolean; speedLimit?: number }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
+const CAMERA_NAMES: Record<AthenaCamera, string> = { road: 'Road', wideRoad: 'Wide', driver: 'Driver' }
+
+type HudProps = { home: DeviceHomeInfo; now: number; speedLimit?: number; camera: boolean; liveCamera: AthenaCamera; onCycleCamera: () => void; onDriverCamera: () => void }
+
+// Speed, road speed limit, and driver monitoring over the map or the camera.
+function HomeHud({ home, now, speedLimit, camera, liveCamera, onCycleCamera, onDriverCamera }: HudProps) {
+  const driverCamera = liveCamera === 'driver'
   const vehicle = getHomeVehicleStatus({ ...home, now })
-  const started = home.connected && !!home.liveState?.receivedAt && now - home.liveState.receivedAt < 5000 && home.liveState.services?.deviceState?.started === true
+  const fresh = home.connected && !!home.liveState?.receivedAt && now - home.liveState.receivedAt < 5000
+  const started = fresh && home.liveState?.services?.deviceState?.started === true
+  const monitoring = InCarState.shape.services.shape.driverMonitoringState.safeParse(home.liveState?.services?.driverMonitoringState)
+  const vision = started && monitoring.success && monitoring.data?.activePolicy === 'vision' ? monitoring.data : undefined
   return (
-    <>
-      <div className="home-driving-hud" aria-label="Driving status">
-        <HomeDriverMonitoring state={home.liveState?.services?.driverMonitoringState} active={active && started} />
-      </div>
-      {vehicle?.speed !== undefined ? (
-        <div className="home-speed-stack">
+    <div className="home-hud" aria-label="Driving status">
+      {!started ? (
+        <strong className="home-state">{!home.connected ? 'Offline' : !fresh ? 'Connecting' : 'Parked'}</strong>
+      ) : (
+        <div className="home-speed" aria-label={vehicle?.speed === undefined ? 'Speed unavailable' : `Speed: ${vehicle.speed} ${vehicle.unit}`}>
+          <strong>{vehicle?.speed ?? '–'}</strong>
           {speedLimit !== undefined ? (
-            <div className="home-road-speed-limit" aria-label={`Mapbox road speed limit: ${speedLimit} ${vehicle.unit}`} title={`Mapbox road speed limit: ${speedLimit} ${vehicle.unit}`}>
-              <strong>{speedLimit}</strong>
-            </div>
+            <span className="home-road-speed-limit" aria-label={`Road speed limit: ${speedLimit} ${vehicle?.unit ?? ''}`} title={`Road speed limit: ${speedLimit} ${vehicle?.unit ?? ''}`}>
+              {speedLimit}
+            </span>
           ) : null}
-          <SpeedDisplay speed={vehicle.speed} cruise={vehicle.cruise} unit={vehicle.unit} />
         </div>
+      )}
+      {camera ? (
+        <Button className="home-camera-pill" aria-label={`Camera: ${CAMERA_NAMES[liveCamera]}. Show the next camera`} title="Show the next camera" onClick={onCycleCamera}>
+          <span aria-hidden="true">
+            {(['road', 'wideRoad', 'driver'] as const).map((value) => (
+              <i key={value} className={value === liveCamera ? 'is-current' : ''} />
+            ))}
+          </span>
+          {CAMERA_NAMES[liveCamera]}
+        </Button>
       ) : null}
-    </>
+      {vision ? (
+        <Button
+          className={`home-driver-toggle ${camera && driverCamera ? 'is-active' : ''}`}
+          aria-label={camera && driverCamera ? 'Show road camera' : 'Show driver camera'}
+          title={camera && driverCamera ? 'Show road camera' : 'Show driver camera'}
+          onClick={onDriverCamera}
+        >
+          <DriverMonitoringIcon state={vision} showEmpty />
+        </Button>
+      ) : null}
+    </div>
   )
 }
 
@@ -116,24 +152,23 @@ type Props = {
   device: string
   home: DeviceHomeInfo
   active: boolean
+  /** Shows the live camera instead of the map in the top view. */
+  camera: boolean
+  liveCamera: AthenaCamera
+  onSwipeCamera: (step: 1 | -1) => void
+  onCycleCamera: () => void
+  onDriverCamera: () => void
   onNavigate: () => void
-  onControls: (section?: 'software' | 'network') => void
-  children: (navigation: ReactNode) => ReactNode
   liveView?: ReactNode
-  controlsContainer?: HTMLElement | null
+  /** Device content below the search. */
+  children: ReactNode
 }
-export default function NavigationHome({ client, device, home, active, onNavigate, onControls, children, liveView, controlsContainer }: Props) {
-  const controlsActive = active || !!controlsContainer
+export default function NavigationHome({ client, device, home, active, camera, liveCamera, onSwipeCamera, onCycleCamera, onDriverCamera, onNavigate, liveView, children }: Props) {
   const [now, setNow] = useState(Date.now)
   const { position, destination: current, instruction: deviceInstruction, metric, fresh, started } = navigationState(home, now)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Suggestion[]>([])
-  const [drawerExpanded, setDrawerExpanded] = useState(false)
-  const [drawerHeight, setDrawerHeight] = useState<number>()
-  const [drawerStop, setDrawerStop] = useState<'recent' | 'open'>('recent')
-  const focusSearch = useRef(false)
-  const collapsedHeight = useRef(156)
-  const drawerDrag = useRef<{ y: number; height: number; moved: boolean; current: number }>(undefined)
+  const [searchOpen, setSearchOpen] = useState(false)
   const [recent, setRecent] = useState<{ device: string; places?: Destination[]; error?: string }>()
   const [recentAttempt, setRecentAttempt] = useState(0)
   const routeState = NavigationRouteState.safeParse(fresh ? home.liveState?.navigation : undefined)
@@ -141,8 +176,7 @@ export default function NavigationHome({ client, device, home, active, onNavigat
   const [routeAttempt, setRouteAttempt] = useState(0)
   const [previewResult, setPreviewResult] = useState<{ destination: Coordinates; route?: RoutePreview; revision?: string; error?: string; lastKnown: boolean }>()
   const [draft, setDraft] = useState<{ destination: Destination; routes?: RoutePreview[]; revision?: string; origin?: Coordinates; selected: number }>()
-  const previewing = !!draft
-  const [pending, setPending] = useState<{ destination?: Coordinates; until: number }>()
+  const [pending, setPending] = useState<{ destination?: Destination; until: number }>()
   const [searching, setSearching] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -150,49 +184,56 @@ export default function NavigationHome({ client, device, home, active, onNavigat
   const session = useRef(crypto.randomUUID())
   const input = useRef<HTMLInputElement>(null)
   const root = useRef<HTMLElement>(null)
-  const panel = useRef<HTMLDivElement>(null)
-  const status = useRef<HTMLDivElement>(null)
-  const searchTrigger = useRef<HTMLButtonElement>(null)
-  const drawerSizes = () => {
-    const element = root.current!
-    const area = element.getBoundingClientRect()
-    const viewport = window.visualViewport
-    const top = viewport?.offsetTop ?? 0
-    const height = viewport?.height ?? window.innerHeight
-    const header = Number.parseFloat(getComputedStyle(element).getPropertyValue('--device-header-height')) || 0
-    const maximum = Math.max(140, top + height - Math.max(top, area.top + header) - 24)
-    const portraitTablet = !!element.closest('.workspace-tablet:not(.workspace-landscape)')
-    const open = controlsContainer ? Math.max(140, Math.min(height * 0.55, top + height - controlsContainer.getBoundingClientRect().top - 250)) : Math.min(height * (portraitTablet ? 0.65 : 0.8), portraitTablet ? 640 : Infinity, maximum)
-    return { closed: collapsedHeight.current, recent: Math.min(collapsedHeight.current + 34 + 3 * 68, open), open }
-  }
-  const [insets, setInsets] = useState({ top: 150, right: 24, bottom: 240, left: 24 })
-  const [cardHeight, setCardHeight] = useState(200)
+  const gesture = useRef<{ id: number; x: number; y: number; moved: boolean }>(undefined)
+  const swallowClick = useRef(false)
+  const searchArea = useRef<HTMLDivElement>(null)
   const retrieval = useRef<AbortController | undefined>(undefined)
   const lastPosition = useRef<{ device: string; position?: Coordinates }>(undefined)
   if (lastPosition.current?.device !== device) lastPosition.current = { device, position: readNavigationPosition(device) }
-  const previewPosition = position ?? navigation?.origin ?? (!started ? lastPosition.current.position : undefined)
+  const reportedPosition = position ?? draft?.origin ?? navigation?.origin
+  const previewPosition = reportedPosition ?? (!started ? lastPosition.current.position : undefined)
   const positionRef = useRef(previewPosition)
   positionRef.current = previewPosition
   // biome-ignore lint/correctness/useExhaustiveDependencies: save changed coordinates, not repeated GPS snapshots or heading changes
   useEffect(() => {
-    if (!position) return
-    lastPosition.current = { device, position }
-    saveNavigationPosition(device, position)
-  }, [device, position?.latitude, position?.longitude])
+    if (!reportedPosition) return
+    lastPosition.current = { device, position: reportedPosition }
+    saveNavigationPosition(device, reportedPosition)
+  }, [device, reportedPosition?.latitude, reportedPosition?.longitude])
   // Keep the accepted preview until the device publishes its route. Tie each
   // geometry to its destination so another app's destination cannot reuse it.
   const activeDestination = fresh ? (pending && now < pending.until ? pending.destination : current) : undefined
   const mapDestination = draft?.destination ?? activeDestination
-  const searchOpen = drawerExpanded && !mapDestination
+  const showDestinations = !mapDestination
   const instruction = !draft && sameDestination(current, activeDestination) && navigation?.status === 'ready' ? deviceInstruction : undefined
   const preview = sameDestination(previewResult?.destination, activeDestination) && previewResult?.revision === navigation?.revision && navigation?.status === 'ready' ? previewResult : undefined
   const mapRoute = draft ? draft.routes?.[draft.selected]?.geometry.coordinates : preview?.route?.geometry.coordinates
+  const [approximate, setApproximate] = useState<Coordinates>()
+  const lastKnownPosition = draft?.origin ?? navigation?.origin ?? lastPosition.current.position
+  const needsNetworkLocation = active && !position && !lastKnownPosition && !mapDestination
   useEffect(() => {
-    if (!controlsActive) return
+    if (!needsNetworkLocation) return
+    let cancelled = false
+    const refresh = () => {
+      void networkLocation().then((value) => {
+        if (!cancelled && value) setApproximate(value)
+      })
+    }
+    refresh()
+    window.addEventListener('online', refresh)
+    const timer = window.setInterval(refresh, 10 * 60_000)
+    return () => {
+      cancelled = true
+      window.removeEventListener('online', refresh)
+      window.clearInterval(timer)
+    }
+  }, [needsNetworkLocation])
+  useEffect(() => {
+    if (!active) return
     setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [controlsActive])
+  }, [active])
   // biome-ignore lint/correctness/useExhaustiveDependencies: destination previews belong to the selected device
   useEffect(() => {
     setDraft(undefined)
@@ -205,63 +246,24 @@ export default function NavigationHome({ client, device, home, active, onNavigat
   useEffect(() => {
     if (pending && (now >= pending.until || (fresh && (sameDestination(current, pending.destination) || (!current && !pending.destination))))) setPending(undefined)
   }, [pending, current, fresh, now])
-  // biome-ignore lint/correctness/useExhaustiveDependencies: capture the closed panel height only when search opens
-  useLayoutEffect(() => {
-    const element = root.current
-    if (!element || !drawerExpanded || !controlsActive) return
-    const viewport = window.visualViewport
-    const measure = () => {
-      const area = element.getBoundingClientRect()
-      const top = viewport?.offsetTop ?? 0
-      const bottom = top + (viewport?.height ?? window.innerHeight)
-      const keyboard = Math.max(0, area.bottom - bottom)
-      const available = Math.min(drawerHeight ?? drawerSizes()[drawerStop], drawerSizes().open)
-      element.style.setProperty('--navigation-keyboard-inset', `${keyboard}px`)
-      element.style.setProperty('--navigation-search-height', `${available}px`)
-      status.current?.style.setProperty('--navigation-search-height', `${available}px`)
-    }
-    measure()
-    let animation: Animation | undefined
-    if (!controlsContainer && drawerHeight === undefined && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const height = element.style.getPropertyValue('--navigation-search-height')
-      animation = status.current?.animate([{ height: `${cardHeight}px` }, { height }], { duration: 180, easing: 'ease-out' })
-    }
-    if (focusSearch.current) {
-      input.current?.focus({ preventScroll: true })
-      focusSearch.current = false
-    }
-    viewport?.addEventListener('resize', measure)
-    viewport?.addEventListener('scroll', measure)
-    window.addEventListener('resize', measure)
-    return () => {
-      animation?.cancel()
-      viewport?.removeEventListener('resize', measure)
-      viewport?.removeEventListener('scroll', measure)
-      window.removeEventListener('resize', measure)
-      element.style.removeProperty('--navigation-keyboard-inset')
-      element.style.removeProperty('--navigation-search-height')
-      status.current?.style.removeProperty('--navigation-search-height')
-    }
-  }, [drawerExpanded, controlsActive, controlsContainer, drawerHeight, drawerStop])
   useEffect(() => {
-    if (!controlsActive) setDrawerExpanded(false)
-  }, [controlsActive])
+    if (!active) setSearchOpen(false)
+  }, [active])
   useEffect(() => {
-    if (!drawerExpanded || busy || draft) return
+    if (!searchOpen || busy || draft) return
     const dismiss = (event: PointerEvent) => {
-      if (event.target instanceof Node && status.current?.contains(event.target)) return
+      if (event.target instanceof Element && (searchArea.current?.contains(event.target) || event.target.closest('.home-top'))) return
       input.current?.blur()
-      setDrawerExpanded(false)
-      setDrawerHeight(undefined)
+      setSearchOpen(false)
       setQuery('')
       setError('')
     }
     document.addEventListener('pointerdown', dismiss, true)
     return () => document.removeEventListener('pointerdown', dismiss, true)
-  }, [drawerExpanded, busy, draft])
+  }, [searchOpen, busy, draft])
   // biome-ignore lint/correctness/useExhaustiveDependencies: recentAttempt explicitly retries a failed device read
   useEffect(() => {
-    if (!controlsActive || !searchOpen || !home.connected) return
+    if (!active || !showDestinations || !home.connected) return
     let cancelled = false
     setRecent({ device })
     void recentDestinations(client, device)
@@ -274,11 +276,11 @@ export default function NavigationHome({ client, device, home, active, onNavigat
     return () => {
       cancelled = true
     }
-  }, [client, device, controlsActive, searchOpen, home.connected, recentAttempt])
+  }, [client, device, active, showDestinations, home.connected, recentAttempt])
   useEffect(() => {
     setResults([])
     setSearched(false)
-    if (!controlsActive || !searchOpen || query.trim().length < 3) {
+    if (!active || !searchOpen || query.trim().length < 3) {
       setSearching(false)
       return
     }
@@ -302,11 +304,11 @@ export default function NavigationHome({ client, device, home, active, onNavigat
       clearTimeout(timer)
       abort.abort()
     }
-  }, [client, query, controlsActive, searchOpen, device])
+  }, [client, query, active, searchOpen, device])
   // A revision binds geometry, directions, speed limits and estimates to one device route.
   // biome-ignore lint/correctness/useExhaustiveDependencies: restart transfers only when revision or destination identity changes
   useEffect(() => {
-    if (!controlsActive || !fresh || !current || !navigation?.revision || !sameDestination(current, navigation.destination)) return
+    if (!active || !fresh || !current || !navigation?.revision || !sameDestination(current, navigation.destination)) return
     const revision = navigation.revision
     const abort = new AbortController()
     let timer: ReturnType<typeof setTimeout>
@@ -325,7 +327,20 @@ export default function NavigationHome({ client, device, home, active, onNavigat
       abort.abort()
       clearTimeout(timer)
     }
-  }, [controlsActive, fresh, client, device, navigation?.revision, current?.latitude, current?.longitude, routeAttempt])
+  }, [active, fresh, client, device, navigation?.revision, current?.latitude, current?.longitude, routeAttempt])
+  const closeSearch = () => {
+    if (busy) return
+    retrieval.current?.abort()
+    input.current?.blur()
+    setQuery('')
+    setError('')
+    setSearchOpen(false)
+  }
+  const openSearch = () => {
+    setSearchOpen(true)
+    // Slide the sheet over the top view so results have room above the keyboard.
+    requestAnimationFrame(() => root.current?.scrollTo({ top: Math.max(0, (root.current?.querySelector('.home-top')?.clientHeight ?? 0) - 72), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }))
+  }
   const choose = async (selection: Suggestion | Destination) => {
     retrieval.current?.abort()
     const abort = new AbortController()
@@ -337,12 +352,12 @@ export default function NavigationHome({ client, device, home, active, onNavigat
       if (abort.signal.aborted) return
       session.current = crypto.randomUUID()
       input.current?.blur()
-      setDrawerExpanded(false)
-      setDrawerHeight(undefined)
+      setSearchOpen(false)
       setDraft({ destination: place, selected: 0 })
       setQuery('')
       setResults([])
       setSearched(false)
+      root.current?.scrollTo({ top: 0, behavior: 'smooth' })
       onNavigate()
       const options = await readDevicePreview(client, device, place, abort.signal)
       if (!abort.signal.aborted) setDraft({ destination: place, selected: 0, ...options })
@@ -372,7 +387,6 @@ export default function NavigationHome({ client, device, home, active, onNavigat
       setPreviewResult({ destination: draft.destination, route, lastKnown: !position })
       setPending({ destination: draft.destination, until: Date.now() + 5000 })
       setDraft(undefined)
-      setDrawerExpanded(false)
     } catch (cause) {
       if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : 'Cannot start navigation.')
     } finally {
@@ -387,65 +401,10 @@ export default function NavigationHome({ client, device, home, active, onNavigat
       retrieval.current?.abort()
       setPending({ until: Date.now() + 5000 })
       setPreviewResult(undefined)
-      setDrawerExpanded(false)
-      setDrawerHeight(undefined)
-      setQuery('')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Cannot stop navigation.')
     } finally {
       setBusy(false)
-    }
-  }
-  useLayoutEffect(() => {
-    if (!controlsActive || !root.current || !panel.current || !status.current) return
-    const measure = () => {
-      if (!status.current!.offsetHeight) return
-      // Alerts overlay the map above the card. Only the stable device content
-      // reserves map space, so appearing warnings never recenter the map.
-      const card = status.current!.getBoundingClientRect()
-      // Read the committed DOM state. A queued resize from the previous render
-      // must never save an expanded or dragged height as the closed height.
-      if (!root.current!.classList.contains('navigation-expanded') && !drawerDrag.current) collapsedHeight.current = card.height
-      const headerHeight = Number.parseFloat(getComputedStyle(root.current!).getPropertyValue('--device-header-height')) || 0
-      const sidebar = !!controlsContainer
-      const previewSide = previewing && getComputedStyle(root.current!).getPropertyValue('--route-preview-side').trim() === '1'
-      // Reserve the closed controls only. Expanding the drawer overlays the map
-      // without fitting, rotating, or moving its camera.
-      const next = sidebar
-        ? { top: 96, right: 24, bottom: 104, left: 24 }
-        : previewSide
-          ? { top: headerHeight + 16, right: 24, bottom: 92, left: 24 }
-          : { top: headerHeight + 96, right: 24, bottom: collapsedHeight.current + 24 + (previewing ? 88 : 0), left: 24 }
-      setCardHeight(card.height)
-      setInsets((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next))
-    }
-    const observer = new ResizeObserver(measure)
-    observer.observe(root.current)
-    observer.observe(panel.current)
-    observer.observe(status.current)
-    measure()
-    return () => observer.disconnect()
-  }, [controlsActive, controlsContainer, previewing])
-  const clearSelection = () => {
-    retrieval.current?.abort()
-    setBusy(false)
-    setQuery('')
-    setError('')
-  }
-  const closeSearch = () => {
-    if (busy) return
-    clearSelection()
-    input.current?.blur()
-    setDrawerExpanded(false)
-    setDrawerHeight(undefined)
-    requestAnimationFrame(() => searchTrigger.current?.focus({ preventScroll: true }))
-  }
-  const advanceDrawer = () => {
-    if (drawerExpanded && drawerStop === 'open') closeSearch()
-    else {
-      setDrawerStop(drawerExpanded ? 'open' : 'recent')
-      setDrawerHeight(undefined)
-      setDrawerExpanded(true)
     }
   }
   const retryRoute = () => {
@@ -455,11 +414,99 @@ export default function NavigationHome({ client, device, home, active, onNavigat
   }
   const selectedPreview = draft?.routes?.[draft.selected]
   const trip = instruction ? { duration: instruction.timeRemaining, distance: instruction.distanceRemaining } : preview?.route
-  const directions = routeDirections(preview?.route, instruction)
-  const navigationPanel = (
-    <div ref={panel} className="navigation-panel">
-      <div className="navigation-details">
-        {error && (!drawerExpanded || mapDestination) ? (
+  const destinationName = pending && now < pending.until ? pending.destination?.name : Destination.safeParse(home.liveState?.params?.NavDestination).data?.name
+  const alert = drivingNotices({ ...home, now })[0]
+  const engaged = started && home.liveState?.services?.selfdriveState?.enabled === true
+  const border = alert && alert.tone !== 'info' ? `home-border-${alert.tone}` : engaged ? 'home-border-engaged' : ''
+  const places = recent?.device === device ? recent.places : undefined
+  const placeRows = (items: Destination[]) =>
+    items.map((place) => (
+      <Button key={`${place.latitude},${place.longitude}`} disabled={busy || !fresh} onClick={() => void choose(place)}>
+        <History size={20} />
+        <span>
+          <strong>{place.name}</strong>
+          <small>{place.address}</small>
+        </span>
+        <ArrowRight size={18} />
+      </Button>
+    ))
+  return (
+    <section ref={root} className={`device-visual navigation-page navigation-home ${camera ? 'navigation-live' : ''} ${instruction ? 'navigation-guided' : ''}`} aria-label="Device overview" hidden={!active}>
+      <div className="home-top"
+        onPointerDownCapture={(event) => {
+          swallowClick.current = false
+          const target = event.target as Element
+          if (!event.isPrimary || event.button !== 0 || target.closest('[data-fullscreen="true"]') || (target.closest('button, a, input') && !target.closest('.home-camera-pill'))) return
+          gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
+        }}
+        onPointerMoveCapture={(event) => {
+          const start = gesture.current
+          if (start?.id !== event.pointerId) return
+          const dx = event.clientX - start.x
+          const dy = event.clientY - start.y
+          if (Math.hypot(dx, dy) > 8) start.moved = true
+          if (camera && Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.5) event.currentTarget.setPointerCapture(event.pointerId)
+        }}
+        onPointerCancelCapture={() => { gesture.current = undefined }}
+        onPointerUpCapture={(event) => {
+          const start = gesture.current
+          if (start?.id !== event.pointerId) return
+          gesture.current = undefined
+          const dx = event.clientX - start.x
+          const dy = event.clientY - start.y
+          if (start.moved || Math.hypot(dx, dy) > 8) {
+            swallowClick.current = true
+            if (camera && Math.abs(dy) >= 48 && Math.abs(dy) > Math.abs(dx) * 1.5) onSwipeCamera(dy < 0 ? 1 : -1)
+          }
+        }}
+        onClickCapture={(event) => {
+          if (swallowClick.current) {
+            swallowClick.current = false
+            event.stopPropagation()
+            return
+          }
+          if ((event.target as Element).closest('button, a, input, [data-fullscreen="true"]')) return
+          if (searchOpen) closeSearch()
+          root.current?.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+        }}
+      >
+        <div className={`home-stage ${border}`}>
+          <div className="navigation-map-pane" aria-hidden={camera}>
+            <Suspense
+              fallback={
+                <div className="navigation-map-loading">
+                  <LoaderCircle className="animate-spin" />
+                </div>
+              }
+            >
+              <NavigationMap
+                client={client}
+                position={position}
+                lastKnownPosition={lastKnownPosition}
+                approximateCenter={approximate}
+                destination={mapDestination}
+                route={mapRoute}
+                alternatives={draft?.routes}
+                selectedRoute={draft?.selected}
+                selectionDisabled={busy}
+                onSelectRoute={(selected) => {
+                  if (!busy) setDraft((value) => (value ? { ...value, selected } : value))
+                }}
+                navigating={!draft && !!mapDestination && started}
+                insets={{ top: instruction ? 132 : 32, right: 24, bottom: 104, left: 24 }}
+              />
+            </Suspense>
+          </div>
+          {camera ? liveView : null}
+          <div className="home-stage-top">
+            {instruction ? <NavigationGuidance home={{ ...home, now }} next={routeDirections(preview?.route, instruction)[1]} /> : null}
+            <DrivingAlert notice={alert} />
+          </div>
+          <HomeHud home={home} now={now} speedLimit={roadSpeedLimit(position, preview?.route, metric)} camera={camera} liveCamera={liveCamera} onCycleCamera={onCycleCamera} onDriverCamera={onDriverCamera} />
+        </div>
+      </div>
+      <div className="home-sheet">
+        {error && !searchOpen ? (
           <p className="navigation-error" role="alert">
             {error}
           </p>
@@ -471,7 +518,7 @@ export default function NavigationHome({ client, device, home, active, onNavigat
                 <strong>{draft.destination.name}</strong>
                 <small>{draft.destination.address}</small>
               </div>
-              <Button aria-label="Cancel route preview" disabled={busy && !!draft.routes} onClick={cancelPreview}>
+              <Button className="icon-frame" aria-label="Cancel route preview" disabled={busy && !!draft.routes} onClick={cancelPreview}>
                 <X size={20} />
               </Button>
             </div>
@@ -481,88 +528,76 @@ export default function NavigationHome({ client, device, home, active, onNavigat
                 Finding routes...
               </p>
             ) : null}
-            {!position && draft.routes ? <small className="navigation-note">From last device location</small> : null}
-            <div className="navigation-preview-actions">
-              {selectedPreview ? (
-                <div className="navigation-preview-summary" aria-live="polite">
-                  <strong>
-                    {distanceLabel(selectedPreview.distance, metric)} · {formatTime(new Date(now + selectedPreview.duration * 1000))}
-                  </strong>
-                  {selectedPreview.legs?.[0]?.summary ? <small>{selectedPreview.legs[0].summary}</small> : null}
+            {selectedPreview ? (
+              <div className="navigation-preview-summary" aria-live="polite">
+                <div>
+                  <strong>{durationLabel(selectedPreview.duration)}</strong>
+                  Drive
                 </div>
-              ) : null}
+                <div>
+                  <strong>{distanceLabel(selectedPreview.distance, metric)}</strong>
+                  {selectedPreview.legs?.[0]?.summary ? `via ${selectedPreview.legs[0].summary}` : 'Distance'}
+                </div>
+                <div>
+                  <strong>{formatTime(new Date(now + selectedPreview.duration * 1000))}</strong>
+                  Arrive
+                </div>
+              </div>
+            ) : null}
+            <div className="navigation-preview-actions">
               {error ? (
                 <Button disabled={busy} onClick={() => void choose(draft.destination)}>
                   Refresh routes
                 </Button>
               ) : null}
               <Button className="navigation-go" disabled={busy || !draft.routes || !home.connected} onClick={() => void start()}>
-                {busy && draft.routes ? 'Starting...' : 'Go'}
-                <ArrowRight size={20} />
+                {busy && draft.routes ? 'Starting...' : started ? 'Go' : 'Send to car'}
+                <ArrowRight size={16} aria-hidden="true" />
               </Button>
             </div>
           </div>
         ) : mapDestination ? (
           <div className="navigation-active">
             <div className="navigation-trip-summary">
-              <div className="navigation-trip-copy">
-                {trip ? (
-                  <div title={!instruction ? (!position ? 'Preview from last device location' : 'Route preview') : undefined}>
-                    <strong className="navigation-trip-duration">{durationLabel(trip.duration)}</strong>
-                    <div className="navigation-trip-meta">
-                      <span>{distanceLabel(trip.distance, metric)}</span>
-                      <span aria-hidden="true">·</span>
-                      <time>{formatTime(new Date(now + trip.duration * 1000))}</time>
-                    </div>
+              {trip ? (
+                <div className="navigation-trip-facts" title={!instruction ? (!position ? 'Preview from last device location' : 'Route preview') : undefined}>
+                  <div>
+                    <strong className="navigation-trip-arrival">{formatTime(new Date(now + trip.duration * 1000))}</strong>
+                    Arrive
                   </div>
-                ) : preview?.error || navigation?.error ? (
-                  <p className="navigation-error" role="alert">
-                    {preview?.error || navigation?.error}
-                    <Button disabled={busy} onClick={retryRoute}>
-                      Retry
-                    </Button>
-                  </p>
-                ) : (
-                  <span>{navigation?.status === 'waitingForGps' ? 'Waiting for device GPS' : 'Loading device route...'}</span>
-                )}
-              </div>
+                  <div>
+                    <strong>{durationLabel(trip.duration)}</strong>
+                    Left
+                  </div>
+                  <div>
+                    <strong>{distanceLabel(trip.distance, metric)}</strong>
+                    {destinationName ?? 'Distance'}
+                  </div>
+                </div>
+              ) : preview?.error || navigation?.error ? (
+                <p className="navigation-error" role="alert">
+                  {preview?.error || navigation?.error}
+                  <Button disabled={busy} onClick={retryRoute}>
+                    Retry
+                  </Button>
+                </p>
+              ) : (
+                <span className="navigation-trip-waiting">
+                  {destinationName ? <strong>{destinationName}</strong> : null}
+                  {navigation?.status === 'waitingForGps' ? 'Waiting for device GPS' : 'Loading device route...'}
+                </span>
+              )}
               <div className="navigation-trip-actions">
-                <Button
-                  className="navigation-directions-toggle"
-                  aria-label={drawerExpanded ? 'Hide directions' : 'Show directions'}
-                  aria-expanded={drawerExpanded}
-                  onClick={() => {
-                    setDrawerStop('open')
-                    setDrawerHeight(undefined)
-                    setDrawerExpanded(!drawerExpanded)
-                  }}
-                >
-                  {drawerExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-                </Button>
-                <Button className="navigation-end" aria-label="End route" title="End route" disabled={busy || !fresh} onClick={() => void stop()}>
+                <Button className="navigation-end icon-frame" aria-label="End route" title="End route" disabled={busy || !fresh} onClick={() => void stop()}>
                   <X size={20} />
                 </Button>
               </div>
             </div>
           </div>
-        ) : null}
-      </div>
-      {!draft && mapDestination && drawerExpanded && directions.length ? (
-        <ol className="navigation-directions" aria-label="Route directions">
-          {directions.map((direction, index) => (
-            <li key={`${index}-${direction.maneuverPrimaryText}`} aria-current={instruction && index === 0 ? 'step' : undefined}>
-              <TurnIcon instruction={direction} />
-              <span>{direction.maneuverPrimaryText}</span>
-              {direction.maneuverDistance > 0 ? <strong>{distanceLabel(direction.maneuverDistance, metric)}</strong> : null}
-            </li>
-          ))}
-        </ol>
-      ) : null}
-      {!mapDestination ? (
-        <>
-          {drawerExpanded ? (
-            <div className="navigation-search navigation-search-inline">
-              <Search size={20} />
+        ) : (
+          <div ref={searchArea} className={`navigation-search-area ${searchOpen ? 'is-open' : ''}`}>
+            <div className="navigation-search">
+              <Search size={22} />
               <input
                 ref={input}
                 aria-label="Search destinations"
@@ -571,6 +606,7 @@ export default function NavigationHome({ client, device, home, active, onNavigat
                 disabled={busy}
                 autoComplete="off"
                 enterKeyHint="search"
+                onFocus={openSearch}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape') closeSearch()
@@ -578,194 +614,74 @@ export default function NavigationHome({ client, device, home, active, onNavigat
               />
               {searching || busy ? <LoaderCircle size={20} className="animate-spin" /> : null}
             </div>
-          ) : (
-            <button
-              type="button"
-              ref={searchTrigger}
-              className="navigation-search navigation-search-trigger"
-              aria-label="Search destinations"
-              onClick={() => {
-                focusSearch.current = true
-                setDrawerStop('open')
-                setDrawerHeight(undefined)
-                setDrawerExpanded(true)
-              }}
-            >
-              <Search size={21} />
-              <span>Where to?</span>
-            </button>
-          )}
-          {drawerExpanded ? (
-            <div className="navigation-search-content">
-              {error ? (
-                <p className="navigation-error" role="alert">
-                  {error}
-                </p>
-              ) : null}
-              {!query.trim() ? (
-                !home.connected ? (
-                  <p className="navigation-empty" role="status">
-                    Connect to the device to load recent destinations.
-                  </p>
-                ) : recent?.device !== device || (!recent.places && !recent.error) ? (
-                  <p className="navigation-empty" role="status">
-                    Loading recent destinations...
-                  </p>
-                ) : recent.error ? (
-                  <div className="navigation-empty" role="status">
-                    <span>{recent.error}</span>
-                    <Button onClick={() => setRecentAttempt((attempt) => attempt + 1)}>Retry</Button>
-                  </div>
-                ) : recent.places?.length ? (
-                  <>
-                    <h3 className="navigation-recents-title">Recent destinations</h3>
-                    <div className="navigation-results" aria-label="Recent destinations">
-                      {recent.places.map((place) => (
-                        <Button key={`${place.latitude},${place.longitude}`} disabled={busy || !fresh} onClick={() => void choose(place)}>
-                          <History size={21} />
-                          <span>
-                            <strong>{place.name}</strong>
-                            <small>{place.address}</small>
-                          </span>
-                          <ArrowRight size={18} />
-                        </Button>
-                      ))}
-                    </div>
-                  </>
-                ) : null
-              ) : results.length ? (
-                <div className="navigation-results" aria-label="Search results">
-                  {results.map((result) => (
-                    <Button key={result.mapbox_id} disabled={busy || !fresh} onClick={() => void choose(result)}>
-                      <MapPin size={21} />
-                      <span>
-                        <strong>{result.name}</strong>
-                        <small>{result.full_address || result.place_formatted}</small>
-                      </span>
-                      <ArrowRight size={18} />
+            {!searchOpen ? (
+              fresh && places?.length ? (
+                <div className="navigation-recent-chips" aria-label="Recent destinations">
+                  {places.slice(0, 3).map((place) => (
+                    <Button key={`${place.latitude},${place.longitude}`} disabled={busy} onClick={() => void choose(place)}>
+                      <History size={13} aria-hidden="true" />
+                      {place.name}
                     </Button>
                   ))}
                 </div>
-              ) : searching || searched ? (
-                <p className="navigation-empty" role="status">
-                  {searching ? 'Searching...' : 'No places found. Try another name or address.'}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-        </>
-      ) : null}
-    </div>
-  )
-  const controls = (
-    <div ref={status} className={`navigation-device-card ${drawerExpanded ? 'navigation-expanded' : ''} ${previewing ? 'navigation-previewing' : ''}`}>
-      {
-        <button
-          type="button"
-          className="navigation-drawer-handle"
-          aria-label={drawerExpanded ? 'Collapse navigation panel' : 'Expand navigation panel'}
-          aria-expanded={drawerExpanded}
-          disabled={busy || !!draft}
-          onClick={(event) => {
-            if (event.detail !== 0) return
-            advanceDrawer()
-          }}
-          onPointerDown={(event) => {
-            if (busy || draft || event.button !== 0) return
-            event.preventDefault()
-            event.currentTarget.setPointerCapture(event.pointerId)
-            const height = status.current!.getBoundingClientRect().height
-            drawerDrag.current = { y: event.clientY, height, current: height, moved: false }
-            input.current?.blur()
-          }}
-          onPointerMove={(event) => {
-            const drag = drawerDrag.current
-            if (!drag) return
-            const offset = drag.y - event.clientY
-            if (Math.abs(offset) < 6 && !drag.moved) return
-            drag.moved = true
-            const maximum = Math.max(collapsedHeight.current, drawerSizes().open)
-            drag.current = Math.min(maximum, Math.max(collapsedHeight.current, drag.height + offset))
-            setDrawerHeight(drag.current)
-            setDrawerExpanded(true)
-          }}
-          onPointerUp={(event) => {
-            const drag = drawerDrag.current
-            drawerDrag.current = undefined
-            event.currentTarget.releasePointerCapture(event.pointerId)
-            if (!drag) return
-            if (!drag.moved) {
-              advanceDrawer()
-              return
-            }
-            const sizes = drawerSizes()
-            const nearest = (['closed', 'recent', 'open'] as const).reduce((best, next) => (Math.abs(sizes[next] - drag.current) < Math.abs(sizes[best] - drag.current) ? next : best))
-            if (nearest === 'closed') closeSearch()
-            else {
-              setDrawerStop(nearest)
-              setDrawerHeight(undefined)
-              setDrawerExpanded(true)
-            }
-          }}
-          onPointerCancel={() => {
-            drawerDrag.current = undefined
-            setDrawerHeight(undefined)
-          }}
-        >
-          <span />
-        </button>
-      }
-      {children(navigationPanel)}
-    </div>
-  )
-  return (
-    <>
-      <section
-        ref={root}
-        className={`device-visual navigation-page navigation-home ${liveView ? 'navigation-live' : ''} ${instruction ? 'navigation-guided' : ''} ${drawerExpanded ? 'navigation-expanded' : ''} ${previewing ? 'navigation-previewing' : ''}`}
-        aria-label="Device overview"
-        hidden={!active}
-        style={{ '--navigation-card-height': `${cardHeight}px`, '--navigation-closed-height': `${collapsedHeight.current}px` } as CSSProperties}
-      >
-        <div className="navigation-map-pane">
-          <Suspense
-            fallback={
-              <div className="navigation-map-loading">
-                <LoaderCircle className="animate-spin" />
+              ) : null
+            ) : (
+              <div className="navigation-search-content">
+                {error ? (
+                  <p className="navigation-error" role="alert">
+                    {error}
+                  </p>
+                ) : null}
+                {!query.trim() ? (
+                  !home.connected ? (
+                    <p className="navigation-empty" role="status">
+                      Connect to the device to load recent destinations.
+                    </p>
+                  ) : recent?.device !== device || (!recent.places && !recent.error) ? (
+                    <p className="navigation-empty" role="status">
+                      Loading recent destinations...
+                    </p>
+                  ) : recent.error ? (
+                    <div className="navigation-empty" role="status">
+                      <span>{recent.error}</span>
+                      <Button onClick={() => setRecentAttempt((attempt) => attempt + 1)}>Retry</Button>
+                    </div>
+                  ) : recent.places?.length ? (
+                    <>
+                      <h3 className="navigation-recents-title">Recent destinations</h3>
+                      <div className="navigation-results" aria-label="Recent destinations">
+                        {placeRows(recent.places)}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="navigation-empty" role="status">
+                      Search for a place or address.
+                    </p>
+                  )
+                ) : results.length ? (
+                  <div className="navigation-results" aria-label="Search results">
+                    {results.map((result) => (
+                      <Button key={result.mapbox_id} disabled={busy || !fresh} onClick={() => void choose(result)}>
+                        <MapPin size={20} />
+                        <span>
+                          <strong>{result.name}</strong>
+                          <small>{result.full_address || result.place_formatted}</small>
+                        </span>
+                        <ArrowRight size={18} />
+                      </Button>
+                    ))}
+                  </div>
+                ) : searching || searched ? (
+                  <p className="navigation-empty" role="status">
+                    {searching ? 'Searching...' : 'No places found. Try another name or address.'}
+                  </p>
+                ) : null}
               </div>
-            }
-          >
-            <NavigationMap
-              client={client}
-              position={position}
-              lastKnownPosition={draft?.origin ?? lastPosition.current.position ?? navigation?.origin ?? undefined}
-              destination={mapDestination}
-              route={mapRoute}
-              alternatives={draft?.routes}
-              selectedRoute={draft?.selected}
-              selectionDisabled={busy}
-              onSelectRoute={(selected) => {
-                if (!busy) setDraft((value) => (value ? { ...value, selected } : value))
-              }}
-              navigating={!draft && !!mapDestination && started}
-              insets={insets}
-            />
-          </Suspense>
-        </div>
-        {liveView}
-
-        <HomeDrivingHud home={home} active={active} speedLimit={roadSpeedLimit(position, preview?.route, metric)} />
-        <div className="navigation-top-overlay">
-          {instruction ? (
-            <div className="navigation-next-turn">
-              <NavigationGuidance home={{ ...home, now }} />
-            </div>
-          ) : null}
-          <DeviceHomeAlerts info={{ ...home, now }} onControls={onControls} />
-        </div>
-        {controlsContainer ? null : controls}
-      </section>
-      {controlsContainer ? createPortal(controls, controlsContainer) : null}
-    </>
+            )}
+          </div>
+        )}
+        {searchOpen ? null : children}
+      </div>
+    </section>
   )
 }

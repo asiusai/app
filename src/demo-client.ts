@@ -37,34 +37,7 @@ export const createDemoClient = (client: AppClient): AppClient => {
     label: client.label,
     emit: event,
     changed: emit,
-    stream: (params) => createDemoStream(params, cleanups, demoFrame, (camera) => device.cameraBrightness(camera)),
-    sound: async (volume) => {
-      const audio = new AudioContext()
-      const cleanup = () => {
-        void audio.close()
-        cleanups.delete(cleanup)
-      }
-      cleanups.add(cleanup)
-      try {
-        await audio.resume()
-        const oscillator = audio.createOscillator(),
-          gain = audio.createGain()
-        oscillator.frequency.value = 660
-        gain.gain.value = 0
-        oscillator.connect(gain)
-        gain.connect(audio.destination)
-        const now = audio.currentTime
-        gain.gain.linearRampToValueAtTime(volume / 500, now + 0.03)
-        gain.gain.setValueAtTime(volume / 500, now + 0.15)
-        gain.gain.linearRampToValueAtTime(0, now + 0.25)
-        oscillator.onended = cleanup
-        oscillator.start()
-        oscillator.stop(now + 0.3)
-      } catch (error) {
-        cleanup()
-        throw error
-      }
-    },
+    stream: (params) => createDemoStream(params, cleanups, demoFrame),
   })
   const demoFrame = async (id: number, recorded: RouteLogFrame | undefined, camera: AthenaCamera) => {
     const frame = await createDemoDisplay(id, recorded, camera)

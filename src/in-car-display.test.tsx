@@ -29,15 +29,15 @@ const render = (now: number, data: InCarFrame = frame) =>
 
 test('failed video shows the error and a retry button instead of an endless spinner', () => {
   const html = renderToStaticMarkup(<InCarDisplay now={200} status="" canvasRef={createRef()} onRetry={() => {}} videoStatus="Camera connection failed. Tap to retry." videoError />)
-  expect(html).toContain('<p>Camera connection failed. Tap to retry.</p>')
+  expect(html).toContain('<small>Camera connection failed. Tap to retry.</small>')
   expect(html).toContain('aria-label="Reconnect live view"')
-  expect(html).not.toContain('in-car-buffering-icon')
+  expect(html).toContain('in-car-buffering is-error')
 })
 
 test('connection progress appears as text on touch devices', () => {
   const html = renderToStaticMarkup(<InCarDisplay now={200} status="" canvasRef={createRef()} onRetry={() => {}} videoStatus="Connecting camera" />)
-  expect(html).toContain('<p>Connecting camera</p>')
-  expect(html).toContain('in-car-buffering-icon')
+  expect(html).toContain('<strong>Connecting camera</strong>')
+  expect(html).not.toContain('is-error')
 })
 
 test('Home live view does not duplicate the Home driver indicator, speed and alerts', () => {

@@ -100,9 +100,9 @@ export function PublicRoute({ appClient, owner, routeId }: { appClient: AppClien
           selection={selection}
           onTime={onTime}
         >
-          {(time, onSeek, duration, useRlog) =>
+          {(playback) =>
             !routeLocation.cabana ? (
-              <RouteDetails logs={logs} useRlog={useRlog} summary={client?.route.summary} summaryLoading={!client && !error} clip={routeLocation.clip} time={time} duration={duration} onSeek={onSeek}>
+              <RouteDetails {...playback} logs={logs} summary={client?.route.summary} summaryLoading={!client && !error} clip={routeLocation.clip}>
                 <RouteFiles
                   embedded
                   loading={!client && !error}

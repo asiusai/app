@@ -53,7 +53,7 @@ const App = () => {
           <p className="text-red-500">Could not load the app identity: {loadError}</p>
           <p className="text-zinc-500">Resetting creates new app keys. You must pair your devices again.</p>
           <button
-            className="rounded-xl bg-blue-500 px-4 py-3 text-white disabled:opacity-50"
+            className="rounded-[14px] bg-[#f2f4f3] px-4 py-3 font-semibold text-black disabled:opacity-50"
             disabled={resettingIdentity}
             onClick={async () => {
               if (!window.confirm('Reset app identity and remove paired devices?')) return
