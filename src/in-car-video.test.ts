@@ -1,3 +1,4 @@
+import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 import { expect, test } from 'bun:test'
 import type { AppClient } from './app-client.ts'
 import { InCarVideo } from './in-car-video.ts'
@@ -51,7 +52,7 @@ test('closing during startup ignores a late failure instead of starting recovery
   expect(retries).toBe(0)
 })
 
-test('car browsers without a direct frame API never start a media player or peer connection', async () => {
+test('local demo in car browsers without a direct frame API never start a media player or peer connection', async () => {
   const names = ['navigator', 'MediaStreamTrackProcessor', 'ImageCapture'] as const
   const originals = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name))
   const errors: string[] = []
@@ -63,7 +64,7 @@ test('car browsers without a direct frame API never start a media player or peer
       Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent } })
       const video = new InCarVideo(
         {} as AppClient,
-        'device',
+        DEMO_DEVICE_PUBLIC_KEY,
         {} as HTMLCanvasElement,
         () => {},
         (error) => errors.push(error),
@@ -148,7 +149,7 @@ test('live telemetry and camera selection share the video-only peer connection',
   } as unknown as AppClient
   const video = new InCarVideo(
     app,
-    'device',
+    DEMO_DEVICE_PUBLIC_KEY,
     {} as HTMLCanvasElement,
     () => {},
     () => {},

@@ -28,6 +28,7 @@ async function setup({ internet = 'error', network = true } = {}) {
     window.peers = []
     window.videoFrames = 0
     window.internetMode = internet
+    Object.defineProperty(window, 'VideoDecoder', { configurable: true, value: undefined })
     window.RTCPeerConnection = class {
       connectionState = 'new'
       signalingState = 'stable'
@@ -37,7 +38,8 @@ async function setup({ internet = 'error', network = true } = {}) {
         window.peers.push(this)
       }
       createDataChannel() {
-        return { close() {}, send() {}, readyState: 'connecting' }
+        this.channel = { close() {}, send() {}, readyState: 'connecting' }
+        return this.channel
       }
       addTransceiver() {
         return { setCodecPreferences() {} }
@@ -53,32 +55,30 @@ async function setup({ internet = 'error', network = true } = {}) {
         this.connectionState = 'connected'
         this.onconnectionstatechange?.()
         if (answer.sdp !== 'success') return
-        const track = {
-          kind: 'video',
-          readyState: 'live',
-          stop() {
-            this.readyState = 'ended'
-          },
-        }
-        this.ontrack({ track, receiver: {} })
-      }
-      close() {
-        this.connectionState = this.signalingState = 'closed'
-      }
-    }
-    window.MediaStreamTrackProcessor = class {
-      constructor({ track }) {
         const canvas = new OffscreenCanvas(16, 9)
         canvas.getContext('2d').fillRect(0, 0, 16, 9)
-        this.readable = new ReadableStream({
-          async pull(controller) {
-            await new Promise((resolve) => setTimeout(resolve, 50))
-            while (window.pauseFrames && track.readyState !== 'ended') await new Promise((resolve) => setTimeout(resolve, 50))
-            if (track.readyState === 'ended') return
-            window.videoFrames++
-            controller.enqueue(new VideoFrame(canvas, { timestamp: performance.now() * 1000 }))
-          },
-        })
+        const jpeg = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg' })).arrayBuffer())
+        const key = await crypto.subtle.importKey('raw', window.liveKey.slice(0, 32), 'AES-GCM', false, ['encrypt'])
+        let count = 0
+        this.timer = setInterval(async () => {
+          if (window.pauseFrames) return
+          const record = new Uint8Array(14 + jpeg.length)
+          const header = new DataView(record.buffer)
+          record[0] = 1
+          header.setUint32(1, ++count)
+          record[5] = window.cameraIndex
+          header.setUint32(6, jpeg.length)
+          record.set(jpeg, 14)
+          const iv = new Uint8Array(12)
+          new DataView(iv.buffer).setUint32(8, count)
+          const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode('asius-live-v1') }, key, record)
+          window.videoFrames++
+          this.channel.onmessage({ data })
+        }, 50)
+      }
+      close() {
+        clearInterval(this.timer)
+        this.connectionState = this.signalingState = 'closed'
       }
     }
   }, internet)
@@ -90,14 +90,16 @@ async function setup({ internet = 'error', network = true } = {}) {
       client: {
         publicKey: 'test-app',
         transportConnected: (kind) => kind === 'bluetooth' || network,
-        callMethod: async (_device, method) => {
+        callMethod: async (_device, method, params) => {
           window.calls.push(method)
           if (method === 'prepareLive') return { mode: 'internet', iceServers: [{ urls: 'stun:example.test' }], expiresAt: Date.now() + 3600000 }
           if (method === 'startStream') {
             const mode = window.internetMode
             if (mode === 'error') throw new Error('Device connection unavailable')
             if (mode === 'hang') return new Promise(() => {})
-            return { sdp: mode, type: 'answer' }
+            window.cameraIndex = ['road', 'wideRoad', 'driver'].indexOf(params.cameras[0])
+            window.liveKey = crypto.getRandomValues(new Uint8Array(64))
+            return { sdp: mode, type: 'answer', liveKeys: btoa(String.fromCharCode(...window.liveKey)) }
           }
           return { success: 1 }
         },

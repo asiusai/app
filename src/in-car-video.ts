@@ -1,3 +1,5 @@
+import { PrivateLive } from './private-live.ts'
+import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 import type { AppClient } from './app-client.ts'
 import { getIceServers, VideoPreparationError } from './turn.ts'
 import { type AthenaCamera, stripMdnsCandidates, waitForIceGathering } from './webrtc.ts'
@@ -9,12 +11,12 @@ type FrameCapture = { grabFrame: () => Promise<ImageBitmap> }
 type CaptureConstructor = new (track: MediaStreamTrack) => FrameCapture
 const processor = () => (globalThis as typeof globalThis & { MediaStreamTrackProcessor?: ProcessorConstructor }).MediaStreamTrackProcessor
 const capture = () => (globalThis as unknown as { ImageCapture?: CaptureConstructor }).ImageCapture
-// Every live view renders the same video-only WebRTC stream onto canvas.
-// Prefer direct decoded frames. A detached muted decoder covers browsers without
-// either frame API; car browsers never create a video element.
+// Real devices send encrypted images and telemetry on an ordered data channel.
+// The local demo renders its synthetic MediaStreamTrack on the same canvas.
 export class InCarVideo {
   private pc?: RTCPeerConnection
   private channel?: RTCDataChannel
+  private secure?: PrivateLive
   private reader?: ReadableStreamDefaultReader<VideoFrame>
   private track?: MediaStreamTrack
   private video?: HTMLVideoElement
@@ -43,8 +45,10 @@ export class InCarVideo {
 
   async start() {
     try {
-      if (!processor() && !capture() && /Tesla|QtCarBrowser/i.test(globalThis.navigator?.userAgent ?? '')) throw new Error('This browser does not support live camera canvas frames')
+      const demo = this.device === DEMO_DEVICE_PUBLIC_KEY
+      if (demo && !processor() && !capture() && /Tesla|QtCarBrowser/i.test(globalThis.navigator?.userAgent ?? '')) throw new Error('This browser does not support live camera canvas frames')
       const iceServers = await this.loadIceServers()
+      const format = demo ? undefined : await PrivateLive.format()
       if (this.closed) return
       const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' })
       this.pc = pc
@@ -57,7 +61,7 @@ export class InCarVideo {
       this.channel.onclose = () => {
         if (!this.closed) this.onDisconnect?.('Camera connection closed')
       }
-      this.channel.onmessage = ({ data }) => {
+      const receiveEvent = (data: string | ArrayBuffer) => {
         if (this.closed || !this.onState) return
         try {
           const value = JSON.parse(typeof data === 'string' ? data : new TextDecoder().decode(data))
@@ -77,29 +81,35 @@ export class InCarVideo {
           this.telemetryTimer = setTimeout(() => this.requestState(), 100)
         } catch {}
       }
-      const transceiver = pc.addTransceiver('video', { direction: 'recvonly' })
-      const h264 = RTCRtpReceiver.getCapabilities('video')?.codecs.filter((codec) => codec.mimeType.toLowerCase() === 'video/h264')
-      if (h264?.length) transceiver.setCodecPreferences(h264)
-      pc.ontrack = ({ track, receiver }) => {
-        if (this.closed) {
-          track.stop()
-          return
-        }
-        if (track.kind !== 'video') {
-          track.stop()
-          return
-        }
-        this.track = track
-        this.decodedAt = performance.now()
-        const lowLatency = receiver as RTCRtpReceiver & { jitterBufferTarget?: number; playoutDelayHint?: number }
-        if ('jitterBufferTarget' in lowLatency) lowLatency.jitterBufferTarget = 0
-        if ('playoutDelayHint' in lowLatency) lowLatency.playoutDelayHint = 0
-        void this.render(track).catch((error) => {
-          if (!this.closed) {
-            this.onStatus(String(error))
-            this.onDisconnect?.('Could not display camera video', false)
+      this.channel.onmessage = ({ data }) => {
+        if (demo) receiveEvent(data)
+        else this.secure?.receive(data)
+      }
+      if (demo) {
+        const transceiver = pc.addTransceiver('video', { direction: 'recvonly' })
+        const h264 = RTCRtpReceiver.getCapabilities('video')?.codecs.filter((codec) => codec.mimeType.toLowerCase() === 'video/h264')
+        if (h264?.length) transceiver.setCodecPreferences(h264)
+        pc.ontrack = ({ track, receiver }) => {
+          if (this.closed) {
+            track.stop()
+            return
           }
-        })
+          if (track.kind !== 'video') {
+            track.stop()
+            return
+          }
+          this.track = track
+          this.decodedAt = performance.now()
+          const lowLatency = receiver as RTCRtpReceiver & { jitterBufferTarget?: number; playoutDelayHint?: number }
+          if ('jitterBufferTarget' in lowLatency) lowLatency.jitterBufferTarget = 0
+          if ('playoutDelayHint' in lowLatency) lowLatency.playoutDelayHint = 0
+          void this.render(track).catch((error) => {
+            if (!this.closed) {
+              this.onStatus(String(error))
+              this.onDisconnect?.('Could not display camera video', false)
+            }
+          })
+        }
       }
       pc.onconnectionstatechange = () => {
         if (!this.closed && ['failed', 'disconnected'].includes(pc.connectionState)) this.onStatus('Reconnecting camera')
@@ -110,8 +120,39 @@ export class InCarVideo {
       if (this.closed) return
       const sdp = pc.localDescription?.sdp
       if (!sdp) throw new Error('Missing video offer')
-      const answer = (await this.app.callMethod(this.device, 'startStream', { sdp: stripMdnsCandidates(sdp), cameras: [this.camera], bridge_services_out: [], inCar: true }, 40000)) as RTCSessionDescriptionInit
-      if (!this.closed) await pc.setRemoteDescription(answer)
+      const answer = (await this.app.callMethod(
+        this.device,
+        'startStream',
+        { sdp: stripMdnsCandidates(sdp), cameras: [this.camera], bridge_services_out: [], inCar: true, ...(format && { privateLive: format }) },
+        40000,
+      )) as RTCSessionDescriptionInit & { liveKeys?: string }
+      if (this.closed) return
+      if (format) {
+        if (!answer.liveKeys) throw new Error('Update the device to use private Live')
+        const secure = await PrivateLive.create(
+          answer.liveKeys,
+          this.channel,
+          format,
+          (image, width, height, camera) => {
+            if (camera !== this.camera) return
+            this.draw(image, width, height)
+            this.onFrame(width, height, camera)
+          },
+          receiveEvent,
+          (error) => {
+            if (!this.closed) {
+              this.stop()
+              this.onDisconnect?.(String(error))
+            }
+          },
+        )
+        if (this.closed) {
+          secure.close()
+          return
+        }
+        this.secure = secure
+      }
+      await pc.setRemoteDescription({ type: answer.type, sdp: answer.sdp })
     } catch (error) {
       if (this.closed) return
       const message = error instanceof Error ? error.message : String(error)
@@ -128,14 +169,19 @@ export class InCarVideo {
   }
 
   private sendCamera() {
-    if (this.channel?.readyState === 'open') this.channel.send(JSON.stringify({ type: 'livestreamCameraSwitch', data: { camera: this.camera } }))
+    if (this.channel?.readyState === 'open') this.send({ type: 'livestreamCameraSwitch', data: { camera: this.camera } })
+  }
+
+  private send(value: unknown) {
+    if (this.secure) this.secure.send(value)
+    else if (this.device === DEMO_DEVICE_PUBLIC_KEY) this.channel?.send(JSON.stringify(value))
   }
 
   private requestState() {
     if (this.closed || !this.onState || this.channel?.readyState !== 'open') return
     const id = ++this.telemetryId
     this.telemetryRequest = { id, at: performance.now() }
-    this.channel.send(JSON.stringify({ type: 'inCarState', id }))
+    this.send({ type: 'inCarState', id })
     this.telemetryTimer = setTimeout(() => this.requestState(), 2000)
   }
 
@@ -235,6 +281,8 @@ export class InCarVideo {
 
   stop() {
     this.closed = true
+    this.secure?.close()
+    this.secure = undefined
     clearTimeout(this.telemetryTimer)
     clearInterval(this.statsTimer)
     this.telemetryRequest = undefined
