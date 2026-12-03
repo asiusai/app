@@ -78,10 +78,8 @@ export function CalibrationDetails({ data, savedData, connected, fresh, received
               </div>
             ))}
           </dl>
-          <p className="settings-hint">
-            {data == null ? 'Last calibration saved on the device.' : 'Mounting angles and height estimated by openpilot.'}
-            {status === 'invalid' ? ' Check the device mount before resetting calibration.' : ''}
-          </p>
+          {data != null ? <p className="settings-hint">Mounting angles and height estimated by openpilot.</p> : null}
+          {status === 'invalid' ? <p className="settings-hint">Check the device mount before resetting calibration.</p> : null}
         </>
       ) : (
         <p className="text-sm text-(--sheet-muted)">{unavailable}</p>

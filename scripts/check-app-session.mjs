@@ -87,7 +87,6 @@ root.render(React.createElement(BrowserRouter, null, React.createElement(Harness
     const savedCalibration = { calStatus: 'recalibrating', calPerc: 35, rpyCalib: [0, 0.1, 0], height: [1.25] }
     window.client.onevent('liveState', { ignition: false, savedCalibration, services: { deviceState: {}, peripheralState: {} } }, 'first')
   })
-  await page.getByText('Last calibration saved on the device.').waitFor()
   await page.getByText('1.25 m').waitFor()
   await page.getByText('Waiting for current device data.').waitFor({ timeout: 6500 })
   assert.equal(await page.getByText('1.25 m').count(), 0)

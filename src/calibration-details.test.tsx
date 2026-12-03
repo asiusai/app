@@ -15,7 +15,8 @@ test('shows device-saved calibration until live readings arrive, and hides it wh
   const saved = { ...data, calStatus: 'recalibrating', calPerc: 35 }
   const view = (live: unknown, connected: boolean, fresh: boolean) => renderToStaticMarkup(<CalibrationDetails data={live} savedData={saved} connected={connected} fresh={fresh} />)
   const parked = view(undefined, true, true)
-  for (const text of ['Last calibration saved on the device', 'Recalibrating · 35%', '1.23 m', '-2.0°']) expect(parked).toContain(text)
+  for (const text of ['Recalibrating · 35%', '1.23 m', '-2.0°']) expect(parked).toContain(text)
+  expect(parked).not.toContain('settings-hint')
   const live = view({ ...data, height: [1.50] }, true, true)
   expect(live).toContain('1.50 m')
   expect(live).not.toContain('Last calibration saved')
