@@ -219,6 +219,8 @@ export class StorageClient {
     this.request<{ enabled: boolean; fileCount: number }>('PUT', `/v1/${owner}/routes/${encodeURIComponent(routeId)}/public`, RoutePublication.parse(publication))
 
   // Publish only derived file keys. The device folder key never leaves this client.
+  // One batch request signs every file's URL. Files load 8 at a time, and each folder key
+  // unwraps once: one file after another took about 15 s for an 11-minute route.
   routePublicationKeys = async (owner: string, route: RouteRecord): Promise<RouteFileKey[]> => {
     if (route.owner !== owner) throw new Error('route owner mismatch')
     assertRouteEncryption(route, route.files)
@@ -228,22 +230,50 @@ export class StorageClient {
       return [...route.files, summaryFile].filter((file) => file.uploadedAt).map((file) => ({ path: file.path, checksumSha256: file.checksumSha256 }))
     }
     const access = await this.getAccess(owner)
-    const keys: RouteFileKey[] = []
+    const folderKeys = new Map<string, Promise<Uint8Array>>()
+    const unwrapKey: typeof this.options.security.unwrapKey = (document, keyId) => {
+      let key = folderKeys.get(keyId)
+      if (!key) {
+        key = this.options.security.unwrapKey(document, keyId)
+        folderKeys.set(keyId, key)
+      }
+      return key
+    }
     const summaryBytes = fromBase64Url(route.encryptedSummary!)
     const summaryFile = { path: summaryPath(route.routeId), encryptedLength: summaryBytes.length, checksumSha256: await sha256Base64Url(summaryBytes), uploadedAt: 1, name: 'summary.json' }
-    for (const file of [...route.files, summaryFile].filter((file) => file.uploadedAt)) {
-      let key: Uint8Array
-      if (file.name.endsWith('.mp4')) key = (await this.cencKey(await this.mediaIndex(owner, file.path), access)).key
-      else {
-        const bytes = file.path === summaryFile.path ? summaryBytes : (await this.downloadRange({ owner, path: file.path, offset: 0, length: Math.min(4096, file.encryptedLength) })).bytes
-        const { header } = decodeEncryptedObject(bytes)
-        if (header.owner !== owner || header.path !== file.path) throw new Error('route file identity mismatch')
-        const folderKey = await this.options.security.unwrapKey(access, header.keyId)
-        const imported = await crypto.subtle.importKey('raw', folderKey as Uint8Array<ArrayBuffer>, 'HKDF', false, ['deriveBits'])
-        key = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode(`asius-data-object-v1:${owner}:${header.keyId}`), info: new TextEncoder().encode(file.path) }, imported, 256))
-      }
-      keys.push({ path: file.path, checksumSha256: file.checksumSha256, key: toBase64Url(key) })
+    const files = [...route.files, summaryFile].filter((file) => file.uploadedAt)
+    const remote = files.filter((file) => file.path !== summaryFile.path)
+    const signed = new Map<string, PresignedUrl>()
+    for (let index = 0; index < remote.length; index += 100) {
+      const batch = remote.slice(index, index + 100)
+      const urls = await this.presignDownloadBatch(owner, { paths: batch.map((file) => file.path) })
+      if (urls.length !== batch.length) throw new Error('storage returned the wrong number of download links')
+      batch.forEach((file, position) => signed.set(file.path, urls[position]))
     }
+    const keyFor = async (file: (typeof files)[number]) => {
+      if (file.name.endsWith('.mp4')) {
+        const index = await this.downloadRange({ owner, path: file.path, offset: 0, length: MEDIA_INDEX_BYTES, download: signed.get(file.path) })
+        const manifest = await readMediaIndex(index.bytes, owner, file.path)
+        if (!manifest) throw new Error('route file identity mismatch')
+        return (await deriveCencKey({ manifest, access, unwrapKey })).key
+      }
+      const bytes = file.path === summaryFile.path ? summaryBytes : (await this.downloadRange({ owner, path: file.path, offset: 0, length: Math.min(4096, file.encryptedLength), download: signed.get(file.path) })).bytes
+      const { header } = decodeEncryptedObject(bytes)
+      if (header.owner !== owner || header.path !== file.path) throw new Error('route file identity mismatch')
+      const imported = await crypto.subtle.importKey('raw', (await unwrapKey(access, header.keyId)) as Uint8Array<ArrayBuffer>, 'HKDF', false, ['deriveBits'])
+      return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode(`asius-data-object-v1:${owner}:${header.keyId}`), info: new TextEncoder().encode(file.path) }, imported, 256))
+    }
+    const keys: RouteFileKey[] = new Array(files.length)
+    let next = 0
+    await Promise.all(
+      Array.from({ length: Math.min(8, files.length) }, async () => {
+        while (next < files.length) {
+          const position = next++
+          const file = files[position]
+          keys[position] = { path: file.path, checksumSha256: file.checksumSha256, key: toBase64Url(await keyFor(file)) }
+        }
+      }),
+    )
     return keys
   }
 

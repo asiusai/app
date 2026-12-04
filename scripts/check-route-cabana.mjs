@@ -196,7 +196,7 @@ try {
     return v.currentTime >= 15 && v.paused
   })
   const timeline = await page.locator('.route-timeline').boundingBox()
-  assert.equal(timeline.height, 18)
+  assert.equal(timeline.height, 4)
   await page.goto(base + route)
   await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2)
   await page.locator('video').evaluate((v) => v.pause())
@@ -214,7 +214,7 @@ try {
   await page.locator('video').evaluate((v) => v.pause())
   for (const name of ['Cabin', 'Wide', 'Preview']) {
     await page.getByRole('button', { name: 'Playback settings', exact: true }).click()
-    await page.getByRole('button', { name: /^Camera/ }).click()
+    await page.getByRole('button', { name: /^Main/ }).click()
     await page.getByRole('button', { name, exact: true }).click()
     await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2)
     await page.getByRole('button', { name: 'Playback settings', exact: true }).click()

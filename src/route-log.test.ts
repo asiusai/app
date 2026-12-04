@@ -161,3 +161,26 @@ test('rlog alerts and speed remain available when modeld produced no model frame
   expect(frame.enabled).toBe(false)
   expect(frame.model).toBeUndefined()
 })
+
+test('the recorded IsMetric parameter sets the speed unit; a missing value stays unknown', async () => {
+  const params = (entries: unknown[]) => events([{ LogMonoTime: ns(1), InitData: { DeviceType: 8, Params: { Entries: entries } } }])
+  expect((await inspectRouteLog(params([{ Key: 'IsMetric', Value: '0' }]))).metric).toBe(false)
+  expect((await inspectRouteLog(params([{ Key: 'IsMetric', Value: '1' }]))).metric).toBe(true)
+  expect((await inspectRouteLog(params([{ Key: 'IsRhdDetected', Value: '1' }]))).metric).toBeUndefined()
+  expect((await inspectRouteLog(LogReader(Bun.file(new URL('../public/demo-route-rlog.zst', import.meta.url)).stream()))).metric).toBeUndefined()
+})
+
+test('the recorded RecordFront parameter says whether cabin video exists', async () => {
+  const params = (entries: unknown[]) => events([{ LogMonoTime: ns(1), InitData: { DeviceType: 8, Params: { Entries: entries } } }])
+  expect((await inspectRouteLog(params([{ Key: 'RecordFront', Value: '1' }]))).recordFront).toBe(true)
+  expect((await inspectRouteLog(params([{ Key: 'RecordFront', Value: '0' }]))).recordFront).toBe(false)
+  expect((await inspectRouteLog(params([{ Key: 'IsMetric', Value: '1' }]))).recordFront).toBe(false)
+  expect((await inspectRouteLog(events([{ LogMonoTime: ns(1), InitData: { DeviceType: 8 } }]))).recordFront).toBeUndefined()
+})
+
+test('hand line breaks inside an alert line stay on one line', async () => {
+  const log = await inspectRouteLog(events([{ LogMonoTime: ns(1), SelfdriveState: { Enabled: false, AlertSize: 3, AlertText1: 'Reverse\nGear', AlertText2: '', AlertStatus: 1 } }]), undefined, false, false, false)
+  expect(log.frames.at(-1)?.alert).toBe('Reverse Gear')
+  const two = await inspectRouteLog(events([{ LogMonoTime: ns(1), SelfdriveState: { Enabled: true, AlertSize: 2, AlertText1: 'Take Control', AlertText2: 'Steering limit\nexceeded', AlertStatus: 2 } }]), undefined, false, false, false)
+  expect(two.frames.at(-1)?.alert).toBe('Take Control\nSteering limit exceeded')
+})

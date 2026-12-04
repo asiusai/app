@@ -57,7 +57,3 @@
   flex-shrink: 0;
   margin-top: 3px;
 }
-.device-bottom-tabs button:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}

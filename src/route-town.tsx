@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { MapPin } from 'lucide-react'
+import { ArrowRight, MapPin } from 'lucide-react'
 import { z } from 'zod'
 import type { AppClient } from './app-client.ts'
 import { publicMapboxFetch } from './mapbox.ts'
@@ -31,21 +31,48 @@ export function townAt(client: AppClient, latitude: number, longitude: number) {
   return result
 }
 
-export function RouteTown({ client, latitude, longitude }: { client: AppClient; latitude: number; longitude: number }) {
+function useTown(client: AppClient, place?: { latitude: number; longitude: number } | null) {
   const [name, setName] = useState('')
+  const latitude = place?.latitude
+  const longitude = place?.longitude
   useEffect(() => {
     let alive = true
     setName('')
-    void townAt(client, latitude, longitude).then((value) => {
-      if (alive) setName(value)
-    })
+    if (latitude !== undefined && longitude !== undefined)
+      void townAt(client, latitude, longitude).then((value) => {
+        if (alive) setName(value)
+      })
     return () => {
       alive = false
     }
   }, [client, latitude, longitude])
+  return name
+}
+
+export function RouteTown({ client, latitude, longitude }: { client: AppClient; latitude: number; longitude: number }) {
+  const name = useTown(client, { latitude, longitude })
   return name ? (
     <small title="Place names: Mapbox">
       <MapPin size={12} style={{ display: 'inline' }} /> {name}
     </small>
   ) : null
+}
+
+/** Start and end towns of a drive. One name when both are the same town. */
+export function RouteTrip({ client, start, end }: { client: AppClient; start?: { latitude: number; longitude: number } | null; end?: { latitude: number; longitude: number } | null }) {
+  const from = useTown(client, start)
+  const to = useTown(client, end)
+  if (!from && !to) return null
+  return (
+    <small className="route-trip" title="Place names: Mapbox">
+      <MapPin size={12} aria-hidden="true" />
+      {from && to && from !== to ? (
+        <>
+          {from} <ArrowRight size={12} aria-label="to" /> {to}
+        </>
+      ) : (
+        from || to
+      )}
+    </small>
+  )
 }

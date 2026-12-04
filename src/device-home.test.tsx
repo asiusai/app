@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { DeviceHome, DeviceIndicators, DrivingAlert, IssueBadge, deviceIssues, drivingNotices, lastConnected, type DeviceHomeInfo } from './device-home.tsx'
+import { DeviceHome, DeviceIndicators, IssueBadge, deviceIssues, drivingNotices, lastConnected, type DeviceHomeInfo } from './device-home.tsx'
+import { DrivingAlert } from './driving-hud.tsx'
 
 const personality = { value: 1, disabled: false, onChange: () => {} }
 const render = (info: DeviceHomeInfo, selected: number | null = 1) =>

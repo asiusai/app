@@ -1,20 +1,22 @@
 import { useVideoFullscreen } from './use-video-fullscreen.ts'
 import { fetchDemoAsset } from './demo-asset.ts'
 import type { RouteCabanaSource } from './route-cabana.tsx'
-import { cameraFiles, cameraKind } from './route-cameras.ts'
+import { cameraKind, cameraNames, cameraOptions, type CameraOption } from './route-cameras.ts'
 import { RouteAudio } from './route-audio.tsx'
 import { RouteSecondaryVideo } from './route-secondary-video.tsx'
-import { RouteExport } from './route-export.tsx'
+import { RouteExport, type ExportView } from './route-export.tsx'
 import { storageVideoFiles, type RouteMediaClient } from './storage-video.ts'
 import { RouteTimeline, clipBounds } from './route-timeline.tsx'
 import type { RouteClip } from './route-location.ts'
-import { Check, ChevronLeft, ChevronRight, Settings, LoaderCircle, MapPin, Maximize, Minimize, Pause, Play } from 'lucide-react'
-import { type CSSProperties, type ReactNode, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Settings, LoaderCircle, MapPin, Maximize, Minimize, Pause, Play, Scissors } from 'lucide-react'
+import { type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { routeOverlayFrame } from './route-overlay-frame.ts'
-import { RouteVideoOverlay } from './route-video-overlay.tsx'
+import { RouteVideoOverlay, routeDrivingTone } from './route-video-overlay.tsx'
+import { drivingBorder } from './driving-hud.tsx'
 import { useRouteOverlayLog } from './route-overlay-loader.ts'
 import type { RouteFile, RouteSummary } from './storage/schema.ts'
 import { RoutePlayback } from './route-playback.ts'
+import type { PlaybackDecoder } from './route-decoder.ts'
 import { type RouteLog } from './route-log.ts'
 import { routeJourney, summaryJourney } from './route-journey.ts'
 import { distanceLabel } from './navigation-api.ts'
@@ -27,7 +29,9 @@ const RouteMap = lazy(() => import('./route-map.tsx'))
 export const videoTime = (time: number) => `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`
 export type RouteVideoSelection = { name: string; segment: number; revision: number }
 type Props = {
-  children?: (playback: { time: number; onSeek: (time: number) => void; duration: number; useRlog: boolean; routeMap: ReactNode }) => ReactNode
+  /** Names the exported clip file. */
+  routeId: string
+  children?: (playback: { time: number; onSeek: (time: number) => void; duration: number; useRlog: boolean; cabinRecorded?: boolean; routeMap: ReactNode }) => ReactNode
   cabana?: RouteCabanaSource
   onDbc?: (name: string | undefined) => void
   storage?: { client: RouteMediaClient; owner: string; files: RouteFile[] }
@@ -42,35 +46,36 @@ type Props = {
   onClip: (clip: RouteClip) => void
   onTime?: (time: number) => void
 }
-const cameraNames = [
-  ['qcamera.mp4', 'Preview', 'road'],
-  ['fcamera.mp4', 'Road', 'road'],
-  ['ecamera.mp4', 'Wide', 'wideRoad'],
-  ['dcamera.mp4', 'Cabin', 'driver'],
-] as const
 
 const settingsKey = 'asius.route-player.settings'
+/** Overlay data: none, qlog basics, or the full rlog where uploaded (qlog elsewhere). */
+type OverlayLog = 'none' | 'qlog' | 'rlog'
+const overlayOptions = [
+  ['none', 'None'],
+  ['qlog', 'qlog'],
+  ['rlog', 'rlog'],
+] as const
+/** A bottom corner shows nothing (''), the map, or a camera file name. */
+const slotValue = (value: unknown) => (value === 'map' || cameraNames.some(([name]) => name === value) ? (value as string) : '')
 function readPlayerSettings() {
-  const defaults = { cameraName: 'qcamera.mp4', secondaryCameraName: '', rate: 1, loop: false, overlays: true, useRlog: true, softwareHevc: false }
+  const defaults = { mainMap: false, cameraName: 'qcamera.mp4', bottomLeft: '', bottomRight: '', rate: 1, loop: false, overlayLog: 'rlog' as OverlayLog }
   try {
     const saved = JSON.parse(localStorage.getItem(settingsKey) ?? '{}')
     return {
       cameraName: cameraNames.some(([name]) => name === saved?.cameraName) ? (saved.cameraName as string) : defaults.cameraName,
-      secondaryCameraName: cameraNames.some(([name]) => name === saved?.secondaryCameraName) ? (saved.secondaryCameraName as string) : '',
+      mainMap: saved?.mainMap === true,
+      bottomLeft: saved && 'bottomLeft' in saved ? slotValue(saved.bottomLeft) : defaults.bottomLeft,
+      bottomRight: slotValue(saved?.bottomRight),
       rate: typeof saved?.rate === 'number' && saved.rate >= 0.25 && saved.rate <= 3 ? saved.rate : defaults.rate,
       loop: typeof saved?.loop === 'boolean' ? saved.loop : defaults.loop,
-      overlays: typeof saved?.overlays === 'boolean' ? saved.overlays : defaults.overlays,
-      useRlog: typeof saved?.useRlog === 'boolean' ? saved.useRlog : defaults.useRlog,
-      // The old softwareHevc field stored the forced-software testing default.
-      // Keep other preferences, but start automatic decoding for existing users.
-      softwareHevc: saved?.hevcDecoder === 'software',
+      overlayLog: (['none', 'qlog', 'rlog'] as const).find((value) => value === saved?.overlayLog) ?? defaults.overlayLog,
     }
   } catch {
     return defaults
   }
 }
 
-export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, summary, filesLoading = false, summaryLoading = false, selection, initialTime = 0, onTime, clip, onClip }: Props) {
+export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, loadLog, summary, filesLoading = false, summaryLoading = false, selection, initialTime = 0, onTime, clip, onClip }: Props) {
   const [savedSettings] = useState(readPlayerSettings)
   const video = useRef<HTMLVideoElement>(null)
   const container = useRef<HTMLDivElement>(null)
@@ -78,6 +83,13 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
   const settings = useRef<HTMLDivElement>(null)
   const settingsMenu = useRef<HTMLDivElement>(null)
   const position = useRef(initialTime)
+  // While the clock reloads, ignore its time until it reaches the saved position.
+  const restoring = useRef(false)
+  const settled = useCallback((element: HTMLVideoElement) => {
+    if (restoring.current && Math.abs(element.currentTime - position.current) > 0.5) return false
+    restoring.current = false
+    return true
+  }, [])
   const requestedPosition = useRef<number | undefined>(undefined)
   const previousBaseSegment = useRef(0)
   const resume = useRef(true)
@@ -91,9 +103,10 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
     const placeMenu = () => {
       const bounds = frame.getBoundingClientRect()
       const button = trigger.getBoundingClientRect()
-      menu.style.bottom = `${bounds.bottom - button.top + 6}px`
-      menu.style.right = `${bounds.right - button.right}px`
-      menu.style.maxHeight = `${Math.max(0, button.top - bounds.top - 14)}px`
+      // The controls sit below the video, so the menu opens over the video's lower edge.
+      menu.style.bottom = `${Math.max(8, bounds.bottom - button.top + 6)}px`
+      menu.style.right = `${Math.max(8, bounds.right - button.right)}px`
+      menu.style.maxHeight = `${Math.max(0, Math.min(button.top, bounds.bottom) - bounds.top - 16)}px`
     }
     const observer = new ResizeObserver(placeMenu)
     observer.observe(frame)
@@ -102,7 +115,12 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
     return () => observer.disconnect()
   }, [settingsOpen])
   const [cameraName, setCameraName] = useState(savedSettings.cameraName)
-  const [secondaryCameraName, setSecondaryCameraName] = useState(savedSettings.secondaryCameraName)
+  // The clock: this camera's video drives time, audio, and buffering. Main and the bottom
+  // views show it or synchronized copies, so swapping views never reloads a loaded camera.
+  const [clockName, setClockName] = useState(savedSettings.mainMap ? 'qcamera.mp4' : savedSettings.cameraName)
+  const [mainMap, setMainMap] = useState(savedSettings.mainMap)
+  const [bottomLeft, setBottomLeft] = useState(savedSettings.bottomLeft)
+  const [bottomRight, setBottomRight] = useState(savedSettings.bottomRight)
   useEffect(() => {
     if (!settingsOpen) return
     const dismiss = (event: PointerEvent) => {
@@ -119,6 +137,26 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
   const [loop, setLoop] = useState(savedSettings.loop)
   const [playing, setPlaying] = useState(false)
   const [controlsIdle, setControlsIdle] = useState(false)
+  // Software HEVC decoding works everywhere but costs CPU. Say so in the settings menu.
+  const [decoder, setDecoder] = useState<PlaybackDecoder>()
+  const [trimming, setTrimming] = useState(false)
+  // An export needs the memory and video decoders that playback holds. While it runs, the
+  // player releases its videos and shows a still of the current frame.
+  const [exporting, setExporting] = useState<{ still?: string }>()
+  const onExportRunning = useCallback((running: boolean) => {
+    if (!running) return setExporting(undefined)
+    const clock = video.current
+    const source = clock?.parentElement?.querySelector<HTMLVideoElement>('.route-main-copy video') ?? (clock && !clock.className ? clock : undefined)
+    let still: string | undefined
+    if (source && source.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && source.videoWidth) {
+      const canvas = document.createElement('canvas')
+      canvas.width = source.videoWidth
+      canvas.height = source.videoHeight
+      canvas.getContext('2d')?.drawImage(source, 0, 0)
+      still = canvas.toDataURL('image/jpeg', 0.9)
+    }
+    setExporting({ still })
+  }, [])
   const [mapHovered, setMapHovered] = useState(false)
   const [mapDragging, setMapDragging] = useState(false)
   const mapPanelRef = useCallback((element: HTMLDivElement | null) => {
@@ -136,54 +174,77 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
   }, [playing, settingsOpen, lastInteraction])
   const [size, setSize] = useState({ width: 16, height: 9 })
   const [error, setError] = useState('')
-  const [overlays, setOverlays] = useState(savedSettings.overlays)
-  const [useRlog, setUseRlog] = useState(savedSettings.useRlog)
+  const [overlayLog, setOverlayLog] = useState(savedSettings.overlayLog)
+  const overlays = overlayLog !== 'none'
+  // Graphs read the overlay source. Without overlays they still prefer the rlog.
+  const useRlog = overlayLog !== 'qlog'
   const hasRlogs = demo || !!storage?.files.some((file) => file.uploadedAt && /^rlog(?:\.|$)/.test(file.name))
-  const [softwareHevc, setSoftwareHevc] = useState(savedSettings.softwareHevc)
   useEffect(() => {
     try {
-      localStorage.setItem(settingsKey, JSON.stringify({ cameraName, secondaryCameraName, rate, loop, overlays, useRlog, hevcDecoder: softwareHevc ? 'software' : 'auto' }))
+      localStorage.setItem(settingsKey, JSON.stringify({ mainMap, cameraName, bottomLeft, bottomRight, rate, loop, overlayLog }))
     } catch {
       // Playback still works when browser storage is unavailable.
     }
-  }, [cameraName, secondaryCameraName, rate, loop, overlays, useRlog, softwareHevc])
-  const [settingsPage, setSettingsPage] = useState<'main' | 'camera' | 'secondary' | 'speed'>('main')
+  }, [mainMap, cameraName, bottomLeft, bottomRight, rate, loop, overlayLog])
+  const [settingsPage, setSettingsPage] = useState<'menu' | 'main' | 'left' | 'right' | 'overlays' | 'speed'>('menu')
   const selectedLog = useCallback((segment: number, signal: AbortSignal) => (loadLog ? loadLog(segment, signal, useRlog) : Promise.resolve(undefined)), [loadLog, useRlog])
   const changeRate = (value: number) => {
     setRate(value)
     if (video.current) video.current.playbackRate = value
   }
   const [retry, setRetry] = useState(0)
-  const cameras = useMemo(
-    () =>
-      cameraNames.flatMap(([name, label, kind]) => {
-        const files = cameraFiles(storage?.files ?? [], name)
-        return files.length || demo ? [{ name, label, kind, files }] : []
-      }),
-    [storage?.files, demo],
-  )
-  const camera = cameras.find((value) => value.name === cameraName) ?? cameras[0]
-  const secondaryCamera = cameras.find((value) => value.name === secondaryCameraName)
+  const cameras = useMemo(() => cameraOptions(storage?.files ?? [], demo), [storage?.files, demo])
+  const camera = cameras.find((value) => value.name === clockName) ?? cameras[0]
+  // With the map as Main, the clock keeps playing (Preview after a load). Without GPS, Main
+  // shows the clock camera instead, and the saved choice stays Map.
+  const mainCamera = mainMap ? camera : (cameras.find((value) => value.name === cameraName) ?? camera)
+  const cabin = cameras.find((value) => value.kind === 'driver')
+  const returnCamera = useRef<string | undefined>(undefined)
+  // Shows a camera as Main. A bottom view showing it trades places with Main. A camera that
+  // is not loaded anywhere becomes the clock and loads.
+  const showCamera = (name: string) => {
+    const main = mainMap ? 'map' : cameraName
+    if (bottomLeft === name) setBottomLeft(main)
+    else if (bottomRight === name) setBottomRight(main)
+    else if (name !== camera?.name) setClockName(name)
+    setMainMap(false)
+    setCameraName(name)
+  }
+  // The monitoring icon shows the cabin video, then returns to the previous camera.
+  const toggleCabin = () => {
+    if (!cabin) return
+    if (!mainMap && mainCamera?.kind === 'driver') return showCamera(returnCamera.current ?? cameras[0].name)
+    if (mainCamera?.kind !== 'driver') returnCamera.current = mainCamera?.name
+    showCamera(cabin.name)
+  }
   const baseSegment = camera?.files[0]?.segment ?? 0
   const bounds = clipBounds(clip, baseSegment * 60, duration)
   const segment = baseSegment + Math.floor(time / 60)
-  const activeCameraName = camera?.files.find((file) => file.segment === segment)?.name ?? camera?.name
-  const activeCamera = demo ? camera?.kind : cameraKind(activeCameraName)
+  // Overlays follow the camera Main shows, per segment.
+  const activeCameraName = mainCamera?.files.find((file) => file.segment === segment)?.name ?? mainCamera?.name
+  const activeCamera = demo ? mainCamera?.kind : cameraKind(activeCameraName)
   // Full logs can take longer than eight seconds to decode on Android. Keep
   // the next segment warm throughout playback, including pauses at boundaries.
   const nextOverlaySegment = overlays && (segment + 1) * 60 < bounds.end ? segment + 1 : undefined
   const { log, error: logStatus } = useRouteOverlayLog(loadLog ? selectedLog : undefined, segment, nextOverlaySegment, retry)
+  // RecordFront is set when the route starts, so one parsed log answers for the whole route.
+  const [cabinRecorded, setCabinRecorded] = useState<boolean>()
+  useEffect(() => {
+    if (log?.recordFront !== undefined) setCabinRecorded(log.recordFront)
+  }, [log])
   const selectionRevision = useRef<number | undefined>(undefined)
   useEffect(() => {
     if (!selection || selection.revision === selectionRevision.current) return
     selectionRevision.current = selection.revision
     const next = cameras.find((value) => value.name === selection.name)
     if (!next) return
+    setMainMap(false)
     const seek = Math.max(0, (selection.segment - (next.files[0]?.segment ?? 0)) * 60)
+    setCameraName(next.name)
     if (next.name === camera?.name && video.current) video.current.currentTime = seek
     else {
       requestedPosition.current = seek
-      setCameraName(next.name)
+      setClockName(next.name)
     }
     container.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }, [selection, cameras, camera?.name])
@@ -191,12 +252,23 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
   useEffect(() => {
     const element = video.current
     if (!element || !camera) return
+    if (exporting) {
+      // Keep this moment while the video has no source. Stay paused after the export.
+      restoring.current = true
+      resume.current = false
+      return
+    }
     const abort = new AbortController()
     position.current = requestedPosition.current ?? Math.max(0, position.current + (previousBaseSegment.current - baseSegment) * 60)
     requestedPosition.current = undefined
+    // A camera change reloads the clock video, which reports time 0 until it reaches the saved
+    // position. Keep the player's time meanwhile, so overlays and logs stay at this moment.
+    restoring.current = position.current > 0.5
     previousBaseSegment.current = baseSegment
     let playback: RoutePlayback | undefined
     let demoUrl: string | undefined
+    // Autoplay only the first load. A camera change keeps the paused or playing state.
+    element.autoplay = resume.current
     setError('')
     setWaiting(true)
     const fail = (error: unknown) => {
@@ -214,7 +286,8 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
         element.src = demoUrl
         return
       }
-      if (storage) playback = new RoutePlayback(element, storageVideoFiles(storage.client, storage.owner, camera.files), fail, { hevcDecoder: softwareHevc ? 'software' : 'auto' })
+      setDecoder(undefined)
+      if (storage) playback = new RoutePlayback(element, storageVideoFiles(storage.client, storage.owner, camera.files), fail, { onDecoder: setDecoder })
       if (!playback) return
       await playback.start(position.current)
       if (abort.signal.aborted) return
@@ -236,7 +309,7 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
         if (demoUrl) URL.revokeObjectURL(demoUrl)
       }
     }
-  }, [camera, baseSegment, storage?.client, storage?.owner, demo, retry, softwareHevc])
+  }, [camera, baseSegment, storage?.client, storage?.owner, demo, retry, !!exporting])
   const routeDuration = summary?.durationSeconds ?? (demo && duration > 0 ? duration : undefined)
   const timelineDuration = summary?.durationSeconds != null ? Math.max(0, summary.durationSeconds - baseSegment * 60) : duration
   const recordedJourney = useMemo(() => summaryJourney(summary, baseSegment * 60), [summary, baseSegment])
@@ -262,6 +335,56 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
       void video.current.play().catch((error) => setError(error.message))
     } else video.current.pause()
   }
+  // A tap on Main plays or pauses after a short wait. A second tap within it seeks 5 s back on the
+  // left half or forward on the right half, as on YouTube. More quick taps keep seeking.
+  const tap = useRef<{ timer?: number; last: number }>({ last: 0 })
+  const [seekHint, setSeekHint] = useState<{ side: 'back' | 'forward'; seconds: number; at: number }>()
+  const onMainTap = (event: ReactMouseEvent<HTMLElement>) => {
+    const frame = event.currentTarget.closest('.route-video-frame') ?? event.currentTarget
+    const rect = frame.getBoundingClientRect()
+    const side = event.clientX < rect.left + rect.width / 2 ? 'back' : 'forward'
+    const now = performance.now()
+    const state = tap.current
+    if (state.timer === undefined && now - state.last > 400) {
+      state.timer = window.setTimeout(() => {
+        state.timer = undefined
+        togglePlaying()
+      }, 250)
+      return
+    }
+    window.clearTimeout(state.timer)
+    state.timer = undefined
+    state.last = now
+    if (video.current) seek(video.current.currentTime + (side === 'back' ? -5 : 5))
+    setSeekHint((hint) => ({ side, seconds: hint?.side === side && now - hint.at < 800 ? hint.seconds + 5 : 5, at: now }))
+    showControls()
+  }
+  useEffect(() => {
+    if (!seekHint) return
+    const timer = window.setTimeout(() => setSeekHint(undefined), 800)
+    return () => window.clearTimeout(timer)
+  }, [seekHint])
+  useEffect(() => () => window.clearTimeout(tap.current.timer), [])
+  // Space plays or pauses. Arrows move 5 seconds. Focused controls keep their own keys.
+  const keyActions = useRef({ togglePlaying, seek, showControls })
+  keyActions.current = { togglePlaying, seek, showControls }
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+      const target = event.target as Element | null
+      if (target?.closest('input, textarea, select, button, a, video, [role="slider"], [contenteditable="true"], [role="dialog"]')) return
+      const step = event.key === 'ArrowLeft' ? -5 : event.key === 'ArrowRight' ? 5 : undefined
+      if (event.key !== ' ' && step === undefined) return
+      const element = video.current
+      if (!element) return
+      event.preventDefault()
+      keyActions.current.showControls()
+      if (step === undefined) keyActions.current.togglePlaying()
+      else keyActions.current.seek(element.currentTime + step)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
   const repeat = (element: HTMLVideoElement) => {
     element.currentTime = bounds.start - baseSegment * 60
     setTime(element.currentTime)
@@ -271,11 +394,61 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
   useEffect(() => {
     if (!playing) return
     const timer = setInterval(() => {
-      if (video.current) setTime(video.current.currentTime)
+      if (video.current && settled(video.current)) setTime(video.current.currentTime)
     }, 50)
     return () => clearInterval(timer)
-  }, [playing])
+  }, [playing, settled])
   const frame = camera ? routeOverlayFrame(log, activeCamera!, time + baseSegment * 60, summary) : undefined
+  // The map inset handles its own drags and double taps.
+  const showMainMap = mainMap && journey.gps.length > 0
+  const onMap = (event: { target: EventTarget }) => !!(event.target as Element).closest('.route-inset, .route-stage-map')
+  // The saved choice, also when this drive cannot show it.
+  const slotLabel = (value: string) => (value === 'map' ? 'Map' : (cameraNames.find(([name]) => name === value)?.[1] ?? 'None'))
+  const mapOption = { name: 'map', label: 'Map', disabled: !journey.gps.length, reason: 'No GPS recorded' }
+  const mainOptions = [...cameras.map(({ name, label }) => ({ name, label, disabled: false, reason: '' })), mapOption]
+  const cornerOptions = [{ name: '', label: 'None', disabled: false, reason: '' }, ...cameras.map(({ name, label, corner }) => ({ name, label, disabled: !corner, reason: `No ${label} footage is uploaded` })), mapOption]
+  const cornerCamera = (value: string) => cameras.find((item) => item.name === value)?.corner
+  const exportView = (value: string): ExportView | undefined => {
+    if (value === 'map') return journey.gps.length ? { kind: 'map' } : undefined
+    const corner = cornerCamera(value)
+    return corner ? { kind: 'camera', camera: corner } : undefined
+  }
+  // Double-clicking a bottom view swaps it with Main. Both are already loaded.
+  const swapWithMain = (side: 'left' | 'right') => {
+    const corner = side === 'left' ? bottomLeft : bottomRight
+    ;(side === 'left' ? setBottomLeft : setBottomRight)(mainMap ? 'map' : cameraName)
+    if (corner === 'map') setMainMap(true)
+    else {
+      setMainMap(false)
+      setCameraName(corner)
+    }
+  }
+  const mapInset = (side: 'left' | 'right') =>
+    journey.gps.length ? (
+      <div className={`route-inset route-inset-${side} route-map-inset`} title="Double-click to show this as Main" onDoubleClick={() => swapWithMain(side)}>
+        <Suspense fallback={null}>
+          <RouteMap inset fixed journey={journey} time={time} onSeek={seek} onDraggingChange={setMapDragging} />
+        </Suspense>
+      </div>
+    ) : null
+  // Where the clock video shows. Other shown cameras play as synchronized copies, keyed by
+  // camera so a view change moves a loaded video instead of reloading it.
+  const clockSlot = !showMainMap && mainCamera?.name === camera?.name ? 'main' : bottomLeft === camera?.name ? 'left' : bottomRight === camera?.name ? 'right' : 'hidden'
+  // In a bottom corner the clock shows only its own footage, not Preview put in for a missing segment.
+  const clockSubstituted = !demo && !!camera && (camera.files.find((file) => file.segment === segment)?.name ?? camera.name) !== camera.name
+  const copies: { slot: 'main' | 'left' | 'right'; camera: CameraOption }[] = []
+  for (const [slot, value] of [
+    ['main', showMainMap ? '' : (mainCamera?.name ?? '')],
+    ['left', bottomLeft],
+    ['right', bottomRight],
+  ] as const) {
+    const option = slot === 'main' ? cameras.find((item) => item.name === value) : cornerCamera(value)
+    if (option && option.name !== camera?.name && !copies.some((copy) => copy.camera.name === option.name)) copies.push({ slot, camera: option })
+  }
+  // Every copy reports its size, so a copy that moves into Main sizes the frame at once.
+  const [copySizes, setCopySizes] = useState<Record<string, { width: number; height: number }>>({})
+  const mainCopy = copies.find((copy) => copy.slot === 'main')
+  const mainSize = (mainCopy && copySizes[mainCopy.camera.name]) || size
   const player = (
     <div className={`route-recording${cabana ? ' route-cabana' : ''}`}>
       {cabana ? (
@@ -305,200 +478,258 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
         <div ref={container} className="route-player video-fullscreen" data-fullscreen={fullscreen.fullscreen} hidden={!!cabana && canTime !== undefined}>
           <div className="video-fullscreen-content">
             {camera ? (
-              <div
-                className={`route-video-frame${controlsIdle && playing && !settingsOpen && !mapHovered && !mapDragging ? ' route-controls-idle' : ''}`}
-                style={{ aspectRatio: `${size.width}/${size.height}`, '--route-video-aspect': size.width / size.height } as CSSProperties}
-                onPointerMove={(event) => {
-                  fullscreen.onPointerMove(event)
-                  showControls()
-                }}
-                onPointerLeave={(event) => {
-                  if (event.pointerType === 'mouse' && event.buttons === 0) setControlsIdle(true)
-                }}
-                onPointerDown={(event) => {
-                  fullscreen.onPointerDown(event)
-                  showControls()
-                }}
-                onPointerUp={(event) => fullscreen.onPointerUp(event, false)}
-                onPointerCancel={fullscreen.onPointerCancel}
-                onClickCapture={fullscreen.onClickCapture}
-                onKeyDown={showControls}
-              >
-                <video
-                  ref={video}
-                  aria-label="Recorded drive"
-                  tabIndex={0}
-                  onClick={togglePlaying}
-                  onKeyDown={(event) => {
-                    if (event.key !== ' ' && event.key !== 'Enter') return
-                    event.preventDefault()
-                    togglePlaying()
-                  }}
-                  playsInline
-                  autoPlay
-                  muted
-                  preload="metadata"
-                  onLoadedMetadata={(event) => {
-                    const element = event.currentTarget
-                    setSize({ width: element.videoWidth || 16, height: element.videoHeight || 9 })
-                    if (demo && Number.isFinite(element.duration)) setDuration(element.duration)
-                    element.playbackRate = rate
-                    if (demo) {
-                      element.currentTime = Math.min(position.current, element.duration)
-                      if (resume.current) void element.play().catch(() => {})
-                    }
-                  }}
-                  onResize={(event) => setSize({ width: event.currentTarget.videoWidth || 16, height: event.currentTarget.videoHeight || 9 })}
-                  onDurationChange={(event) => {
-                    if (demo && Number.isFinite(event.currentTarget.duration)) setDuration(event.currentTarget.duration)
-                  }}
-                  onTimeUpdate={(event) => {
-                    const element = event.currentTarget
-                    if (clip.end !== undefined && element.currentTime + baseSegment * 60 >= bounds.end && !element.paused) {
-                      if (loop) repeat(element)
-                      else element.pause()
-                    }
-                    setTime(element.currentTime)
-                    onTime?.(element.currentTime + baseSegment * 60)
-                  }}
-                  onEnded={(event) => {
-                    if (loop) repeat(event.currentTarget)
-                  }}
-                  onWaiting={() => setWaiting(true)}
-                  onSeeking={() => setWaiting(true)}
-                  onSeeked={() => setWaiting(false)}
-                  onCanPlay={() => setWaiting(false)}
-                  onPlaying={() => setWaiting(false)}
-                  onPlay={() => {
-                    setPlaying(true)
+              <>
+                <div
+                  className={`route-video-frame ${drivingBorder(overlays ? routeDrivingTone(frame) : undefined)}${controlsIdle && playing && !settingsOpen && !mapHovered && !mapDragging ? ' route-controls-idle' : ''}`}
+                  style={{ aspectRatio: `${mainSize.width}/${mainSize.height}`, '--route-video-aspect': mainSize.width / mainSize.height } as CSSProperties}
+                  onPointerMove={(event) => {
+                    if (!onMap(event)) fullscreen.onPointerMove(event)
                     showControls()
                   }}
-                  onPause={() => setPlaying(false)}
-                  onError={() => setError('Video could not load. Try another camera.')}
-                />
-                {overlays ? <RouteVideoOverlay frame={frame} camera={activeCamera!} width={size.width} height={size.height} telemetryLoaded={!!log} /> : null}
-                {secondaryCamera ? <RouteSecondaryVideo video={video} camera={secondaryCamera} storage={storage} demo={demo} baseSegment={baseSegment} softwareHevc={softwareHevc} /> : null}
-                {error ? (
-                  <div className="route-playback-error" role="alert">
-                    <strong>Unable to play this recording</strong>
-                    <span>Retry the recording or use an updated browser.</span>
-                    <Button onClick={() => setRetry(retry + 1)}>Retry playback</Button>
-                    <details>
-                      <summary>Details</summary>
-                      <p>{error}</p>
-                    </details>
-                  </div>
-                ) : waiting ? (
-                  <span className="route-loading" role="status" aria-label="Buffering recording">
-                    <LoaderCircle size={32} className="animate-spin" />
-                  </span>
-                ) : !playing ? (
-                  <Button className="route-center-play" aria-label="Start recording playback" onClick={togglePlaying}>
-                    <Play size={30} fill="currentColor" />
-                  </Button>
-                ) : null}
-                {settingsOpen ? (
-                  <div
-                    className="route-settings-menu"
-                    ref={settingsMenu}
-                    role="group"
-                    aria-label="Playback settings"
+                  onPointerLeave={(event) => {
+                    if (event.pointerType === 'mouse' && event.buttons === 0) setControlsIdle(true)
+                  }}
+                  onPointerDown={(event) => {
+                    if (!onMap(event)) fullscreen.onPointerDown(event)
+                    showControls()
+                  }}
+                  onPointerUp={(event) => {
+                    if (!onMap(event)) fullscreen.onPointerUp(event, false)
+                  }}
+                  onPointerCancel={fullscreen.onPointerCancel}
+                  onClickCapture={fullscreen.onClickCapture}
+                  onKeyDown={showControls}
+                >
+                  <video
+                    ref={video}
+                    aria-label="Recorded drive"
+                    className={clockSlot === 'main' ? undefined : exporting || clockSlot === 'hidden' || clockSubstituted ? 'route-clock-hidden' : `route-inset route-inset-${clockSlot}`}
+                    title={clockSlot === 'left' || clockSlot === 'right' ? 'Double-click to show this as Main' : undefined}
+                    tabIndex={0}
+                    onClick={clockSlot === 'main' ? onMainTap : undefined}
+                    onDoubleClick={clockSlot === 'left' || clockSlot === 'right' ? () => swapWithMain(clockSlot) : undefined}
                     onKeyDown={(event) => {
-                      if (event.key === 'Escape') setSettingsOpen(false)
+                      if (event.key !== ' ' && event.key !== 'Enter') return
+                      event.preventDefault()
+                      togglePlaying()
                     }}
-                  >
-                    {settingsPage === 'main' ? (
-                      <>
-                        <button type="button" onClick={() => setSettingsPage('camera')}>
-                          <span>Camera</span>
-                          <span className="route-setting-value">
-                            {camera.label}
-                            <ChevronRight size={16} />
-                          </span>
-                        </button>
-                        <button type="button" onClick={() => setSettingsPage('secondary')}>
-                          <span>Second video</span>
-                          <span className="route-setting-value">
-                            {secondaryCamera?.label ?? 'None'}
-                            <ChevronRight size={16} />
-                          </span>
-                        </button>
-                        <button type="button" onClick={() => setSettingsPage('speed')}>
-                          <span>Playback speed</span>
-                          <span className="route-setting-value">
-                            {rate}x<ChevronRight size={16} />
-                          </span>
-                        </button>
-                        <button type="button" role="switch" aria-checked={softwareHevc} disabled={demo} onClick={() => setSoftwareHevc(!softwareHevc)}>
-                          <span>Software HEVC decoding</span>
-                          <span className="route-setting-switch" />
-                        </button>
-                        <button type="button" role="switch" aria-checked={loop} onClick={() => setLoop(!loop)}>
-                          <span>Loop</span>
-                          <span className="route-setting-switch" />
-                        </button>
-                        <button type="button" role="switch" aria-checked={overlays} aria-label="Driving overlays" disabled={!loadLog} onClick={() => setOverlays(!overlays)}>
-                          <span>Overlays</span>
-                          <span className="route-setting-switch" />
-                        </button>
-                        <button type="button" role="switch" aria-checked={useRlog && hasRlogs} disabled={!loadLog || !hasRlogs} title={!hasRlogs ? 'Upload an rlog to enable full log data.' : undefined} onClick={() => setUseRlog(!useRlog)}>
-                          <span>Use rlog</span>
-                          <span className="route-setting-switch" />
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button type="button" className="route-settings-back" onClick={() => setSettingsPage('main')}>
-                          <ChevronLeft size={18} />
-                          {settingsPage === 'camera' ? 'Camera' : settingsPage === 'secondary' ? 'Second video' : 'Playback speed'}
-                        </button>
-                        {settingsPage === 'secondary' ? (
-                          [{ name: '', label: 'None' }, ...cameras].map(({ name, label }) => (
-                            <button
-                              type="button"
-                              key={name}
-                              aria-pressed={secondaryCameraName === name}
-                              onClick={() => {
-                                setSecondaryCameraName(name)
-                                setSettingsPage('main')
-                              }}
-                            >
+                    playsInline
+                    autoPlay
+                    muted
+                    preload="metadata"
+                    onLoadedMetadata={(event) => {
+                      const element = event.currentTarget
+                      setSize({ width: element.videoWidth || 16, height: element.videoHeight || 9 })
+                      if (demo && Number.isFinite(element.duration)) setDuration(element.duration)
+                      element.playbackRate = rate
+                      if (demo) {
+                        element.currentTime = Math.min(position.current, element.duration)
+                        if (resume.current) void element.play().catch(() => {})
+                      }
+                    }}
+                    onResize={(event) => setSize({ width: event.currentTarget.videoWidth || 16, height: event.currentTarget.videoHeight || 9 })}
+                    onDurationChange={(event) => {
+                      if (demo && Number.isFinite(event.currentTarget.duration)) setDuration(event.currentTarget.duration)
+                    }}
+                    onTimeUpdate={(event) => {
+                      const element = event.currentTarget
+                      if (clip.end !== undefined && element.currentTime + baseSegment * 60 >= bounds.end && !element.paused) {
+                        if (loop) repeat(element)
+                        else element.pause()
+                      }
+                      if (!settled(element)) return
+                      setTime(element.currentTime)
+                      onTime?.(element.currentTime + baseSegment * 60)
+                    }}
+                    onEnded={(event) => {
+                      if (loop) repeat(event.currentTarget)
+                    }}
+                    onWaiting={() => setWaiting(true)}
+                    onSeeking={() => setWaiting(true)}
+                    onSeeked={() => setWaiting(false)}
+                    onCanPlay={() => setWaiting(false)}
+                    onPlaying={() => setWaiting(false)}
+                    onPlay={() => {
+                      setPlaying(true)
+                      showControls()
+                    }}
+                    onPause={() => setPlaying(false)}
+                    onError={() => setError('Video could not load. Try another camera.')}
+                  />
+                  {exporting?.still && !showMainMap ? <img className="route-export-still" src={exporting.still} alt="" /> : null}
+                  {showMainMap ? (
+                    <div className="route-stage-map">
+                      <Suspense fallback={<div className="route-map-empty">Loading map…</div>}>
+                        <RouteMap fixed journey={journey} time={time} onSeek={seek} onDraggingChange={setMapDragging} />
+                      </Suspense>
+                    </div>
+                  ) : null}
+                  {overlays ? (
+                    <RouteVideoOverlay
+                      frame={frame}
+                      camera={activeCamera!}
+                      width={mainSize.width}
+                      height={mainSize.height}
+                      telemetryLoaded={!!log}
+                      roadGraphics={!showMainMap}
+                      driverCamera={cabin ? { active: !showMainMap && mainCamera?.kind === 'driver', onToggle: toggleCabin } : undefined}
+                    />
+                  ) : null}
+                  {seekHint ? (
+                    <span key={seekHint.at} className={`route-seek-hint ${seekHint.side}`} aria-hidden="true">
+                      {seekHint.side === 'back' ? <ChevronsLeft size={24} /> : <ChevronsRight size={24} />}
+                      {seekHint.side === 'back' ? '−' : '+'}
+                      {seekHint.seconds} s
+                    </span>
+                  ) : null}
+                  {(exporting ? [] : copies).map((copy) => (
+                    <RouteSecondaryVideo
+                      key={copy.camera.name}
+                      slot={copy.slot}
+                      video={video}
+                      camera={copy.camera}
+                      storage={storage}
+                      demo={demo}
+                      baseSegment={baseSegment}
+                      onSwap={copy.slot === 'main' ? undefined : () => swapWithMain(copy.slot as 'left' | 'right')}
+                      onToggle={copy.slot === 'main' ? onMainTap : undefined}
+                      onSize={(next) => setCopySizes((sizes) => (sizes[copy.camera.name]?.width === next.width && sizes[copy.camera.name]?.height === next.height ? sizes : { ...sizes, [copy.camera.name]: next }))}
+                    />
+                  ))}
+                  {bottomLeft === 'map' ? mapInset('left') : null}
+                  {bottomRight === 'map' ? mapInset('right') : null}
+                  {error ? (
+                    <div className="route-playback-error" role="alert">
+                      <strong>Unable to play this recording</strong>
+                      <span>Retry the recording or use an updated browser.</span>
+                      <Button onClick={() => setRetry(retry + 1)}>Retry playback</Button>
+                      <details>
+                        <summary>Details</summary>
+                        <p>{error}</p>
+                      </details>
+                    </div>
+                  ) : showMainMap || exporting ? null : waiting ? (
+                    <span className="route-loading" role="status" aria-label="Buffering recording">
+                      <LoaderCircle size={32} className="animate-spin" />
+                    </span>
+                  ) : !playing ? (
+                    <Button className="route-center-play" aria-label="Start recording playback" onClick={togglePlaying}>
+                      <Play size={30} fill="currentColor" />
+                    </Button>
+                  ) : null}
+                  {settingsOpen ? (
+                    <div
+                      className="route-settings-menu"
+                      ref={settingsMenu}
+                      role="group"
+                      aria-label="Playback settings"
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') setSettingsOpen(false)
+                      }}
+                    >
+                      {settingsPage === 'menu' ? (
+                        <>
+                          {(
+                            [
+                              ['main', 'Main', mainMap ? 'Map' : mainCamera.label],
+                              ['left', 'Bottom left', slotLabel(bottomLeft)],
+                              ['right', 'Bottom right', slotLabel(bottomRight)],
+                            ] as const
+                          ).map(([page, label, value]) => (
+                            <button type="button" key={page} onClick={() => setSettingsPage(page)}>
                               <span>{label}</span>
-                              {secondaryCameraName === name ? <Check size={18} /> : null}
+                              <span className="route-setting-value">
+                                {value}
+                                <ChevronRight size={16} />
+                              </span>
                             </button>
-                          ))
-                        ) : settingsPage === 'camera' ? (
-                          cameras.map(({ name, label }) => (
-                            <button
-                              type="button"
-                              key={name}
-                              aria-pressed={camera.name === name}
-                              onClick={() => {
-                                setCameraName(name)
-                                setSettingsPage('main')
-                              }}
-                            >
-                              <span>{label}</span>
-                              {camera.name === name ? <Check size={18} /> : null}
-                            </button>
-                          ))
-                        ) : (
-                          <>
-                            <div className="route-speed-value">{rate.toFixed(2)}x</div>
-                            <input aria-label="Playback speed" type="range" min="0.25" max="3" step="0.25" value={rate} onChange={(event) => changeRate(Number(event.target.value))} />
-                            <div className="route-speed-presets">
-                              {[0.5, 1, 1.25, 1.5, 2, 3].map((value) => (
-                                <button type="button" key={value} aria-pressed={rate === value} onClick={() => changeRate(value)}>
-                                  {value}x
+                          ))}
+                          <button type="button" onClick={() => setSettingsPage('speed')}>
+                            <span>Playback speed</span>
+                            <span className="route-setting-value">
+                              {rate}x<ChevronRight size={16} />
+                            </span>
+                          </button>
+                          <button type="button" role="switch" aria-checked={loop} onClick={() => setLoop(!loop)}>
+                            <span>Loop</span>
+                            <span className="route-setting-switch" />
+                          </button>
+                          <button type="button" aria-label="Driving overlays" disabled={!loadLog} onClick={() => setSettingsPage('overlays')}>
+                            <span>Overlays</span>
+                            <span className="route-setting-value">
+                              {overlayOptions.find(([value]) => value === overlayLog)?.[1]}
+                              <ChevronRight size={16} />
+                            </span>
+                          </button>
+                          {decoder?.mode === 'software' ? (
+                            <p className="route-setting-note" role="status">
+                              Software decoding: this browser cannot play HEVC video, so the app converts it. Playback uses more CPU.
+                            </p>
+                          ) : null}
+                        </>
+                      ) : (
+                        <>
+                          <button type="button" className="route-settings-back" onClick={() => setSettingsPage('menu')}>
+                            <ChevronLeft size={18} />
+                            {settingsPage === 'main' ? 'Main' : settingsPage === 'left' ? 'Bottom left' : settingsPage === 'right' ? 'Bottom right' : settingsPage === 'overlays' ? 'Overlays' : 'Playback speed'}
+                          </button>
+                          {settingsPage === 'overlays' ? (
+                            overlayOptions.map(([value, label]) => (
+                              <button
+                                type="button"
+                                key={value}
+                                aria-pressed={overlayLog === value}
+                                title={value === 'rlog' && !hasRlogs ? 'No rlog is uploaded. Uses the qlog.' : value === 'rlog' ? 'Segments without an rlog use the qlog.' : undefined}
+                                onClick={() => {
+                                  setOverlayLog(value)
+                                  setSettingsPage('menu')
+                                }}
+                              >
+                                <span>{label}</span>
+                                {overlayLog === value ? <Check size={18} /> : null}
+                              </button>
+                            ))
+                          ) : settingsPage !== 'speed' ? (
+                            (settingsPage === 'main' ? mainOptions : cornerOptions).map(({ name, label, disabled, reason }) => {
+                              const selected = (settingsPage === 'main' ? (mainMap ? 'map' : cameraName) : settingsPage === 'left' ? bottomLeft : bottomRight) === name
+                              return (
+                                <button
+                                  type="button"
+                                  key={name}
+                                  aria-pressed={selected}
+                                  disabled={disabled}
+                                  title={disabled ? reason : undefined}
+                                  onClick={() => {
+                                    if (settingsPage === 'main') {
+                                      if (name === 'map') setMainMap(true)
+                                      else showCamera(name)
+                                    } else (settingsPage === 'left' ? setBottomLeft : setBottomRight)(name)
+                                    setSettingsPage('menu')
+                                  }}
+                                >
+                                  <span>{label}</span>
+                                  {selected ? <Check size={18} /> : null}
                                 </button>
-                              ))}
-                            </div>
-                          </>
-                        )}
-                      </>
-                    )}
-                  </div>
-                ) : null}
+                              )
+                            })
+                          ) : (
+                            <>
+                              <div className="route-speed-value">{rate.toFixed(2)}x</div>
+                              <input aria-label="Playback speed" type="range" min="0.25" max="3" step="0.25" value={rate} onChange={(event) => changeRate(Number(event.target.value))} />
+                              <div className="route-speed-presets">
+                                {[0.5, 1, 1.25, 1.5, 2, 3].map((value) => (
+                                  <button type="button" key={value} aria-pressed={rate === value} onClick={() => changeRate(value)}>
+                                    {value}x
+                                  </button>
+                                ))}
+                              </div>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
                 <div className="route-video-controls">
                   <div className="route-playback-controls">
                     <Button aria-label={playing ? 'Pause recording' : 'Play recording'} onClick={togglePlaying}>
@@ -510,26 +741,32 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
                     </span>
                     {!cabana ? (
                       <RouteExport
-                        key={`${camera.name}:${bounds.start}:${bounds.end}:${rate}:${overlays}:${useRlog}`}
+                        key={`${mainCamera.name}:${mainMap}:${bottomLeft}:${bottomRight}:${bounds.start}:${bounds.end}:${rate}:${overlayLog}`}
+                        routeId={routeId}
+                        mainMap={showMainMap}
+                        insets={{ left: exportView(bottomLeft), right: exportView(bottomRight) }}
+                        journey={journey}
                         storage={storage}
                         demo={demo}
-                        camera={camera}
+                        camera={mainCamera}
                         start={bounds.start}
                         end={bounds.end}
                         rate={rate}
                         overlays={overlays}
                         summary={summary}
-                        overlayWidth={container.current?.clientWidth}
-                        softwareHevc={softwareHevc}
                         loadLog={selectedLog}
+                        onRunning={onExportRunning}
                       />
                     ) : null}
+                    <Button className="route-trim-toggle" aria-label="Trim clip" title="Trim clip" aria-pressed={trimming} onClick={() => setTrimming(!trimming)}>
+                      <Scissors size={18} />
+                    </Button>
                     <div className="route-settings" ref={settings}>
                       <Button
                         aria-label="Playback settings"
                         aria-expanded={settingsOpen}
                         onClick={() => {
-                          setSettingsPage('main')
+                          setSettingsPage('menu')
                           setSettingsOpen(!settingsOpen)
                         }}
                       >
@@ -546,6 +783,7 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
                     base={baseSegment * 60}
                     intervals={journey.intervals}
                     clip={clip}
+                    trimming={trimming}
                     onClip={(next) => {
                       onClip(next)
                       const target = clipBounds(next, baseSegment * 60, duration).start - baseSegment * 60
@@ -555,7 +793,7 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
                     onSeek={seek}
                   />
                 </div>
-              </div>
+              </>
             ) : (
               <div className="route-video-frame route-video-placeholder" style={{ aspectRatio: '16/9' }} role="status">
                 {filesLoading ? 'Loading video…' : cabana ? 'No video uploaded for this route.' : 'No video available yet. Select a file below to request its upload.'}
@@ -610,6 +848,7 @@ export function RoutePlayer({ children, cabana, onDbc, storage, demo, loadLog, s
         },
         duration: routeDuration ?? baseSegment * 60 + duration,
         useRlog,
+        cabinRecorded,
         routeMap: (
           <div
             ref={mapPanelRef}

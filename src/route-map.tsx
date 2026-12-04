@@ -1,11 +1,29 @@
-import mapboxgl, { Map as GLMap, Marker, LngLat, LngLatBounds, type RasterTileSource } from 'mapbox-gl'
+import { Map as GLMap, Marker, LngLat, LngLatBounds, type RasterTileSource } from 'mapbox-gl'
 import { useEffect, useRef, useState } from 'react'
 import { mapAccessToken, mapApiUrl } from './mapbox.ts'
 import type { Journey } from './route-journey.ts'
 import { journeyPosition } from './route-journey.ts'
 import 'mapbox-gl/dist/mapbox-gl.css'
 
-export default function RouteMap({ journey, time, onSeek, onDraggingChange }: { journey: Journey; time: number; onSeek: (time: number) => void; onDraggingChange?: (dragging: boolean) => void }) {
+/**
+ * `fixed` maps sit on the video: the view never pans or zooms. Clicking the path and dragging
+ * the playhead still seek. `inset` is the small bottom view, with tighter padding.
+ */
+export default function RouteMap({
+  journey,
+  time,
+  onSeek,
+  onDraggingChange,
+  inset = false,
+  fixed = false,
+}: {
+  journey: Journey
+  time: number
+  onSeek: (time: number) => void
+  onDraggingChange?: (dragging: boolean) => void
+  inset?: boolean
+  fixed?: boolean
+}) {
   const host = useRef<HTMLDivElement>(null)
   const marker = useRef<Marker>(undefined)
   const dragging = useRef(false)
@@ -64,8 +82,8 @@ export default function RouteMap({ journey, time, onSeek, onDraggingChange }: { 
       setNotice('Map unavailable. Playback is still available.')
       return
     }
-    instance.addControl(new mapboxgl.AttributionControl({ compact: true }))
     instance.touchZoomRotate.disableRotation()
+    if (fixed) for (const handler of [instance.dragPan, instance.scrollZoom, instance.boxZoom, instance.doubleClickZoom, instance.touchZoomRotate, instance.keyboard]) handler.disable()
     const updateTheme = () => {
       if (!instance.getLayer('background')) return
       instance.setPaintProperty('background', 'background-color', isLight() ? '#f4f4f5' : '#22262b')
@@ -86,7 +104,7 @@ export default function RouteMap({ journey, time, onSeek, onDraggingChange }: { 
     })
     const bounds = new LngLatBounds()
     for (const point of journey.gps) bounds.extend([point.longitude, point.latitude])
-    instance.fitBounds(bounds, { padding: 40, maxZoom: 16, duration: 0 })
+    instance.fitBounds(bounds, { padding: inset ? 14 : 40, maxZoom: 16, duration: 0 })
     const endpoints = (
       [
         [journey.gps[0], '#34d399', 'Start'],
@@ -141,7 +159,7 @@ export default function RouteMap({ journey, time, onSeek, onDraggingChange }: { 
       for (const endpoint of endpoints) endpoint.remove()
       instance.remove()
     }
-  }, [journey, onDraggingChange])
+  }, [journey, onDraggingChange, inset, fixed])
   useEffect(() => {
     if (!marker.current || dragging.current) return
     const point = journeyPosition(journey.gps, time)
@@ -150,7 +168,7 @@ export default function RouteMap({ journey, time, onSeek, onDraggingChange }: { 
   }, [journey, time])
   return (
     <div className="route-map-wrap">
-      <div ref={host} className="route-map" role="region" aria-label="Recorded route map" />
+      <div ref={host} className="route-map" role="region" aria-label={inset ? 'Route map inset' : 'Recorded route map'} />
       {notice ? <span className="route-map-notice">{notice}</span> : null}
     </div>
   )

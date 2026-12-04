@@ -124,6 +124,8 @@ type Props = {
   embedded?: boolean
   loading?: boolean
   files: RouteBrowserFile[]
+  /** False when the recorded logs say cabin video was off. */
+  cabinRecorded?: boolean
   connected: boolean
   uploadBlocked?: string
   busy: string
@@ -135,7 +137,9 @@ type Props = {
   onUpload: (files: RouteBrowserFile[]) => void
   onDownload: (file: RouteBrowserFile, group?: RouteBrowserFile[]) => void
 }
-export function RouteFiles({ files, connected, uploadBlocked, busy, uploading, read, onPreview, onUpload, onDownload, queued = new Set(), uploadProgress = {}, loading = false, embedded = false }: Props) {
+export function RouteFiles({ files: allFiles, cabinRecorded, connected, uploadBlocked, busy, uploading, read, onPreview, onUpload, onDownload, queued = new Set(), uploadProgress = {}, loading = false, embedded = false }: Props) {
+  // A route recorded without cabin video has no cabin file to list or request.
+  const files = cabinRecorded === false ? allFiles.filter((file) => !(file.expected && file.name === 'dcamera.mp4')) : allFiles
   const [selectedSegment, setSelectedSegment] = useState<number | 'all'>('all')
   const [selectedPath, setSelectedPath] = useState('')
   const segments = [...new Set(files.map((file) => file.segment))]
@@ -176,7 +180,7 @@ export function RouteFiles({ files, connected, uploadBlocked, busy, uploading, r
                 setSelectedPath('')
               }}
             >
-              {value === 'all' ? 'ALL' : value}
+              {value === 'all' ? 'All' : value}
               {available.some(pending) ? <UploadRing progress={fraction(available)} /> : <span className="route-segment-dot" />}
             </Button>
           )

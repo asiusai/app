@@ -187,6 +187,7 @@ export function DemoRoutes({ appClient, owner, onBack, children }: RoutesProps) 
           >
             <IconButton
               label="Delete route"
+              className="route-delete-button"
               onClick={() => {
                 if (window.confirm('Delete this demo route? You can restore the sample from the route list.')) {
                   setDeleted(true)
@@ -199,6 +200,7 @@ export function DemoRoutes({ appClient, owner, onBack, children }: RoutesProps) 
           </RouteActions>
         </div>
         <RoutePlayer
+          routeId="demo-drive"
           onDbc={setDbcName}
           cabana={routeLocation.cabana ? { files: files.filter((file) => file.name === 'rlog.zst'), cache: logs.cache, loading: !files.length } : undefined}
           demo
@@ -214,6 +216,7 @@ export function DemoRoutes({ appClient, owner, onBack, children }: RoutesProps) 
               <RouteDetails {...playback} logs={logs} clip={routeLocation.clip}>
                 <RouteFiles
                   embedded
+                  cabinRecorded={playback.cabinRecorded}
                   files={files}
                   connected={true}
                   busy={downloading}

@@ -4,7 +4,7 @@ import { RouteDetails } from './route-details.tsx'
 import { RouteActions } from './route-actions.tsx'
 import { uploadedCanLogs } from './route-can-data.ts'
 import { downloadRouteGroup, routeDownloadName } from './route-download.ts'
-import { RouteTown } from './route-town.tsx'
+import { RouteTrip } from './route-town.tsx'
 import { Link } from 'react-router'
 import './page-layout.css'
 import { downloadStorageVideo } from './storage-video.ts'
@@ -82,11 +82,12 @@ export function PublicRoute({ appClient, owner, routeId }: { appClient: AppClien
           </Link>
           <div>
             <h2>{client?.route.createdAt ? formatRouteDateTime(new Date(client.route.createdAt)) : !client && !error ? <span className="route-title-skeleton" aria-label="Loading recording date" /> : 'Drive recording'}</h2>
-            {routeLocation.cabana ? dbcName ? <p className="route-dbc-name">{dbcName}.dbc</p> : null : client?.route.summary?.startLocation ? <RouteTown client={appClient} {...client.route.summary.startLocation} /> : null}
+            {routeLocation.cabana ? dbcName ? <p className="route-dbc-name">{dbcName}.dbc</p> : null : <RouteTrip client={appClient} start={client?.route.summary?.startLocation} end={client?.route.summary?.endLocation} />}
           </div>
           <RouteActions key={routeId} owner={owner} routeId={routeId} clip={routeLocation.clip} cabana={routeLocation.cabana} canInspect={canFiles.length > 0} onCabana={routeLocation.setCabana} />
         </div>
         <RoutePlayer
+          routeId={routeId}
           onDbc={setDbcName}
           cabana={routeLocation.cabana ? { files: canFiles, cache: logs.cache, loading: !client && !error } : undefined}
           summary={client?.route.summary}
@@ -105,6 +106,7 @@ export function PublicRoute({ appClient, owner, routeId }: { appClient: AppClien
               <RouteDetails {...playback} logs={logs} summary={client?.route.summary} summaryLoading={!client && !error} clip={routeLocation.clip}>
                 <RouteFiles
                   embedded
+                  cabinRecorded={playback.cabinRecorded}
                   loading={!client && !error}
                   files={files}
                   connected={false}

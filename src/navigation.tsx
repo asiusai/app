@@ -1,9 +1,10 @@
 import { ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, CornerUpRight, Flag, History, LoaderCircle, MapPin, RotateCcw, RotateCw, Search, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { AppClient } from './app-client.ts'
-import { DrivingAlert, drivingNotices, type DeviceHomeInfo } from './device-home.tsx'
+import { drivingNotices, type DeviceHomeInfo } from './device-home.tsx'
+import { CameraPill, DriverToggle, DrivingAlert, SpeedReadout, drivingBorder } from './driving-hud.tsx'
 import { getHomeVehicleStatus } from './device-status.ts'
-import { DriverMonitoringIcon } from './driver-monitoring.tsx'
 import { InCarState } from './in-car-stream.ts'
 import type { AthenaCamera } from './webrtc.ts'
 import { readNavigationPosition, saveNavigationPosition } from './navigation-position.ts'
@@ -97,6 +98,7 @@ export function NavigationGuidance({ home, next }: { home: DeviceHomeInfo; next?
   )
 }
 
+const CAMERAS = ['road', 'wideRoad', 'driver'] as const
 const CAMERA_NAMES: Record<AthenaCamera, string> = { road: 'Road', wideRoad: 'Wide', driver: 'Driver' }
 
 type HudProps = { home: DeviceHomeInfo; now: number; speedLimit?: number; camera: boolean; liveCamera: AthenaCamera; onCycleCamera: () => void; onDriverCamera: () => void }
@@ -111,38 +113,9 @@ function HomeHud({ home, now, speedLimit, camera, liveCamera, onCycleCamera, onD
   const vision = started && monitoring.success && monitoring.data?.activePolicy === 'vision' ? monitoring.data : undefined
   return (
     <div className="home-hud" aria-label="Driving status">
-      {!started ? (
-        <strong className="home-state">{!home.connected ? 'Offline' : !fresh ? 'Connecting' : 'Parked'}</strong>
-      ) : (
-        <div className="home-speed" aria-label={vehicle?.speed === undefined ? 'Speed unavailable' : `Speed: ${vehicle.speed} ${vehicle.unit}`}>
-          <strong>{vehicle?.speed ?? '–'}</strong>
-          {speedLimit !== undefined ? (
-            <span className="home-road-speed-limit" aria-label={`Road speed limit: ${speedLimit} ${vehicle?.unit ?? ''}`} title={`Road speed limit: ${speedLimit} ${vehicle?.unit ?? ''}`}>
-              {speedLimit}
-            </span>
-          ) : null}
-        </div>
-      )}
-      {camera ? (
-        <Button className="home-camera-pill" aria-label={`Camera: ${CAMERA_NAMES[liveCamera]}. Show the next camera`} title="Show the next camera" onClick={onCycleCamera}>
-          <span aria-hidden="true">
-            {(['road', 'wideRoad', 'driver'] as const).map((value) => (
-              <i key={value} className={value === liveCamera ? 'is-current' : ''} />
-            ))}
-          </span>
-          {CAMERA_NAMES[liveCamera]}
-        </Button>
-      ) : null}
-      {vision ? (
-        <Button
-          className={`home-driver-toggle ${camera && driverCamera ? 'is-active' : ''}`}
-          aria-label={camera && driverCamera ? 'Show road camera' : 'Show driver camera'}
-          title={camera && driverCamera ? 'Show road camera' : 'Show driver camera'}
-          onClick={onDriverCamera}
-        >
-          <DriverMonitoringIcon state={vision} showEmpty />
-        </Button>
-      ) : null}
+      {!started ? <strong className="home-state">{!home.connected ? 'Offline' : !fresh ? 'Connecting' : 'Parked'}</strong> : <SpeedReadout speed={vehicle?.speed} unit={vehicle?.unit ?? ''} limit={speedLimit} />}
+      {camera ? <CameraPill cameras={CAMERAS.map((value) => CAMERA_NAMES[value])} current={CAMERAS.indexOf(liveCamera)} onCycle={onCycleCamera} /> : null}
+      {vision ? <DriverToggle state={vision} active={camera && driverCamera} label={camera && driverCamera ? 'Show road camera' : 'Show driver camera'} onClick={onDriverCamera} /> : null}
     </div>
   )
 }
@@ -159,11 +132,18 @@ type Props = {
   onCycleCamera: () => void
   onDriverCamera: () => void
   onNavigate: () => void
+  sidebar?: HTMLElement | null
+  viewSwitch?: ReactNode
   liveView?: ReactNode
   /** Device content below the search. */
   children: ReactNode
 }
-export default function NavigationHome({ client, device, home, active, camera, liveCamera, onSwipeCamera, onCycleCamera, onDriverCamera, onNavigate, liveView, children }: Props) {
+function HomeSheet({ sidebar, children }: { sidebar?: HTMLElement | null; children: ReactNode }) {
+  const sheet = <div className="home-sheet">{children}</div>
+  return sidebar ? createPortal(sheet, sidebar) : sheet
+}
+
+export default function NavigationHome({ client, device, home, active, camera, liveCamera, onSwipeCamera, onCycleCamera, onDriverCamera, onNavigate, sidebar, viewSwitch, liveView, children }: Props) {
   const [now, setNow] = useState(Date.now)
   const { position, destination: current, instruction: deviceInstruction, metric, fresh, started } = navigationState(home, now)
   const [query, setQuery] = useState('')
@@ -337,9 +317,13 @@ export default function NavigationHome({ client, device, home, active, camera, l
     setSearchOpen(false)
   }
   const openSearch = () => {
+    onNavigate()
     setSearchOpen(true)
+    if (sidebar) return
     // Slide the sheet over the top view so results have room above the keyboard.
-    requestAnimationFrame(() => root.current?.scrollTo({ top: Math.max(0, (root.current?.querySelector('.home-top')?.clientHeight ?? 0) - 72), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }))
+    requestAnimationFrame(() =>
+      root.current?.scrollTo({ top: Math.max(0, (root.current?.querySelector('.home-top')?.clientHeight ?? 0) - 72), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }),
+    )
   }
   const choose = async (selection: Suggestion | Destination) => {
     retrieval.current?.abort()
@@ -417,7 +401,7 @@ export default function NavigationHome({ client, device, home, active, camera, l
   const destinationName = pending && now < pending.until ? pending.destination?.name : Destination.safeParse(home.liveState?.params?.NavDestination).data?.name
   const alert = drivingNotices({ ...home, now })[0]
   const engaged = started && home.liveState?.services?.selfdriveState?.enabled === true
-  const border = alert && alert.tone !== 'info' ? `home-border-${alert.tone}` : engaged ? 'home-border-engaged' : ''
+  const border = drivingBorder(alert && alert.tone !== 'info' ? (alert.tone === 'error' ? 'error' : 'warning') : engaged ? 'engaged' : undefined)
   const places = recent?.device === device ? recent.places : undefined
   const placeRows = (items: Destination[]) =>
     items.map((place) => (
@@ -432,7 +416,8 @@ export default function NavigationHome({ client, device, home, active, camera, l
     ))
   return (
     <section ref={root} className={`device-visual navigation-page navigation-home ${camera ? 'navigation-live' : ''} ${instruction ? 'navigation-guided' : ''}`} aria-label="Device overview" hidden={!active}>
-      <div className="home-top"
+      <div
+        className="home-top"
         onPointerDownCapture={(event) => {
           swallowClick.current = false
           const target = event.target as Element
@@ -447,7 +432,9 @@ export default function NavigationHome({ client, device, home, active, camera, l
           if (Math.hypot(dx, dy) > 8) start.moved = true
           if (camera && Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.5) event.currentTarget.setPointerCapture(event.pointerId)
         }}
-        onPointerCancelCapture={() => { gesture.current = undefined }}
+        onPointerCancelCapture={() => {
+          gesture.current = undefined
+        }}
         onPointerUpCapture={(event) => {
           const start = gesture.current
           if (start?.id !== event.pointerId) return
@@ -499,13 +486,14 @@ export default function NavigationHome({ client, device, home, active, camera, l
           </div>
           {camera ? liveView : null}
           <div className="home-stage-top">
+            {viewSwitch}
             {instruction ? <NavigationGuidance home={{ ...home, now }} next={routeDirections(preview?.route, instruction)[1]} /> : null}
             <DrivingAlert notice={alert} />
           </div>
           <HomeHud home={home} now={now} speedLimit={roadSpeedLimit(position, preview?.route, metric)} camera={camera} liveCamera={liveCamera} onCycleCamera={onCycleCamera} onDriverCamera={onDriverCamera} />
         </div>
       </div>
-      <div className="home-sheet">
+      <HomeSheet sidebar={sidebar}>
         {error && !searchOpen ? (
           <p className="navigation-error" role="alert">
             {error}
@@ -681,7 +669,7 @@ export default function NavigationHome({ client, device, home, active, camera, l
           </div>
         )}
         {searchOpen ? null : children}
-      </div>
+      </HomeSheet>
     </section>
   )
 }

@@ -88,7 +88,7 @@ export class RoutePlayback {
     private readonly video: HTMLMediaElement,
     private readonly files: PlaybackFile[],
     private readonly onError: (error: Error) => void,
-    private readonly options: { hevcDecoder?: HevcDecoderPreference; onDecoder?: (decoder: PlaybackDecoder) => void } = {},
+    private readonly options: { hevcDecoder?: HevcDecoderPreference; onDecoder?: (decoder: PlaybackDecoder) => void; hevcWorkers?: number } = {},
   ) {}
 
   async start(initialTime = 0) {
@@ -140,7 +140,7 @@ export class RoutePlayback {
     if (useSoftwareHevc(manifest.codec, nativeSupported, this.options.hevcDecoder)) {
       const { HevcPlayback } = await import('./route-hevc.ts')
       signal.throwIfAborted()
-      this.hevc ??= new HevcPlayback()
+      this.hevc ??= new HevcPlayback({ workers: this.options.hevcWorkers })
       const fragments = manifest.fragments.filter((fragment) => fragment.kind === 'media')
       const origin = fragments[0]?.timeMs ?? 0
       const localTime = (time - (file.segment - this.baseSegment) * 60) * 1000 - (manifest.startOffsetMs ?? 0)
@@ -274,13 +274,29 @@ export class RoutePlayback {
     await done
   }
 
+  // Appends with room: a full buffer drops played video and waits for playback to move on.
+  private async append(bytes: Uint8Array, signal: AbortSignal) {
+    for (;;) {
+      try {
+        return await this.update(() => this.sourceBuffer!.appendBuffer(bytes as Uint8Array<ArrayBuffer>), signal)
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) throw error
+        const buffer = this.sourceBuffer!
+        if (buffer.buffered.length && buffer.buffered.start(0) < this.video.currentTime - 2) await this.update(() => buffer.remove(0, this.video.currentTime - 2), signal)
+        else await progress(this.video, signal)
+      }
+    }
+  }
+
   private async loadFrom(time: number, signal: AbortSignal, initial?: Awaited<ReturnType<RoutePlayback['prepare']>>) {
     let buffer = this.sourceBuffer!
-    for (const file of this.files) {
+    for (const [fileIndex, file] of this.files.entries()) {
       const segmentStart = (file.segment - this.baseSegment) * 60
       if (segmentStart + (file.durationSeconds ?? 60) <= time || segmentStart >= this.duration) continue
       signal.throwIfAborted()
       const manifest = await file.manifest(signal)
+      // Verify the next segment's index and key, and fetch its init segment, while this one plays.
+      void this.files[fileIndex + 1]?.manifest(signal).catch(() => {})
       const offset = segmentStart + (manifest.startOffsetMs ?? 0) / 1000
       this.fileStarts.set(file.segment, offset)
       const media = manifest.fragments.filter((fragment) => fragment.kind === 'media')
@@ -312,18 +328,26 @@ export class RoutePlayback {
         buffer.timestampOffset = offset - origin
         buffer.appendBuffer(prepared.init as Uint8Array<ArrayBuffer>)
       }, signal)
-      for (const fragment of fragments) {
-        if (offset + ((fragment.timeMs ?? 0) + (fragment.durationMs ?? 0)) / 1000 - origin <= time) continue
+      const wanted = fragments.filter((fragment) => offset + ((fragment.timeMs ?? 0) + (fragment.durationMs ?? 0)) / 1000 - origin > time)
+      // Fetch, and for software HEVC transcode, several fragments ahead. One request at a time
+      // spends most of each fragment waiting on network latency.
+      const ahead = prepared.hevc ? 5 : 3
+      const jobs: (Promise<Uint8Array> | undefined)[] = []
+      const job = (fragment: PlaybackFragment) => {
+        if (prepared.first?.fragment === fragment) return Promise.resolve(prepared.first.bytes)
+        const read = file.read(fragment, signal)
+        const result = prepared.hevc ? read.then((bytes) => prepared.hevc!.transcode(bytes, signal)) : read
+        result.catch(() => {})
+        return result
+      }
+      for (let index = 0; index < wanted.length; index++) {
         while (!signal.aborted && bufferedAhead(this.video) >= Math.max(45, this.video.playbackRate * 15)) await progress(this.video, signal)
         signal.throwIfAborted()
-        let bytes: Uint8Array
-        if (prepared.first?.fragment === fragment) bytes = prepared.first.bytes
-        else {
-          bytes = await file.read(fragment, signal)
-          if (prepared.hevc) bytes = await prepared.hevc.transcode(bytes, signal)
-        }
+        for (let next = index; next < Math.min(wanted.length, index + ahead); next++) jobs[next] ??= job(wanted[next])
+        const bytes = await jobs[index]!
+        jobs[index] = undefined
         if (this.video.currentTime > 45 && buffer.buffered.length && buffer.buffered.start(0) < this.video.currentTime - 30) await this.update(() => buffer.remove(0, this.video.currentTime - 30), signal)
-        await this.update(() => buffer.appendBuffer(bytes as Uint8Array<ArrayBuffer>), signal)
+        await this.append(bytes, signal)
         if (resume) {
           this.video.playbackRate = resume.rate
           if (resume.playing) void this.video.play().catch(() => {})

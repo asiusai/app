@@ -19,7 +19,10 @@ export function storageVideoFiles(client: RouteMediaClient, owner: string, files
       let download: PresignedUrl | undefined
       const prepare = () => {
         key ??= (async () => {
-          media = await readMediaIndex((await client.downloadRange({ owner, path: file.path, offset: 0, length: MEDIA_INDEX_BYTES })).bytes, owner, file.path)
+          // Reuse this signed URL for the fragments. Each new one costs an API round trip.
+          const index = await client.downloadRange({ owner, path: file.path, offset: 0, length: MEDIA_INDEX_BYTES })
+          download = index.download
+          media = await readMediaIndex(index.bytes, owner, file.path)
           if (!media || media.owner !== owner || media.path !== file.path || !(await verifyMediaManifest(media))) throw new Error('Invalid device signature on this recording.')
           // The device-signed index declares the encryption. Plain recordings need no key.
           if (media.alg === 'none') {

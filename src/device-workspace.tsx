@@ -1,4 +1,4 @@
-import { Camera, House, Map as MapIcon, Route, Settings } from 'lucide-react'
+import { ViewSwitch } from './driving-hud.tsx'
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
 import { DeviceHome, type DeviceHomeInfo } from './device-home.tsx'
@@ -134,6 +134,7 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
   const cycleCamera = () => chooseCamera(CAMERAS[(CAMERAS.indexOf(liveCamera) + 1) % CAMERAS.length])
   const [layout, setLayout] = useState(() => workspaceLayout(window.innerWidth, window.innerHeight))
   const sidebar = layout === 'desktop' || layout === 'tablet-sidebar'
+  const [sidebarElement, setSidebarElement] = useState<HTMLElement | null>(null)
   const [headerHeight, setHeaderHeight] = useState(76)
   const showHome = setupRequired || activeTab === 'home'
   const registrationRequired = home.connected && !!setup && enabled && device !== DEMO_DEVICE_PUBLIC_KEY && usesHostedServices(serverUrls) && registered !== true
@@ -189,6 +190,9 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
     ),
   })
   if (!enabled) return <div className="flex min-h-0 flex-1 flex-col">{content}</div>
+  const viewSwitch = showHome && !setupRequired && !registrationRequired ? (
+    <ViewSwitch view={view} label="Top view" onMap={() => setView('map')} onCamera={() => (view === 'camera' ? cycleCamera() : setView('camera'))} />
+  ) : null
   return (
     <div
       className={`device-workspace ${showHome && landscape && !sidebar ? 'workspace-landscape' : ''} ${sidebar ? 'workspace-sidebar' : ''} workspace-${layout} ${showLive ? 'workspace-playing' : 'workspace-home'}`}
@@ -196,18 +200,7 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
     >
       <div ref={area} className="device-page-area">
         <header ref={headerRef} className="device-original-header px-4 pt-[calc(.75rem+var(--safe-area-inset-top,env(safe-area-inset-top)))] pb-2">
-          {header(
-            showHome && !setupRequired && !registrationRequired ? (
-              <div className="home-view-switch" role="group" aria-label="Top view">
-                <Button className="icon-frame" aria-label="Map" aria-pressed={view === 'map'} title="Map" onClick={() => setView('map')}>
-                  <MapIcon size={18} />
-                </Button>
-                <Button className="icon-frame" aria-label="Camera" aria-pressed={view === 'camera'} title="Camera" onClick={() => (view === 'camera' ? cycleCamera() : setView('camera'))}>
-                  <Camera size={18} />
-                </Button>
-              </div>
-            ) : null,
-          )}
+          {header(sidebar ? null : viewSwitch)}
         </header>
         {!setupRequired && !registrationRequired && homeOpened ? (
           <NavigationHome
@@ -216,6 +209,8 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
             device={device}
             home={home}
             active={showHome}
+            sidebar={sidebar ? sidebarElement : null}
+            viewSwitch={sidebar ? viewSwitch : null}
             camera={showLive}
             liveCamera={liveCamera}
             onSwipeCamera={swipeCamera}
@@ -271,34 +266,7 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
           </div>
         )}
       </div>
-      {sidebar ? (
-        <aside className="device-sidebar" aria-label="Device sidebar">
-          <nav className="device-bottom-tabs" aria-label="Device sections">
-            {(
-              [
-                ['home', 'Home', House],
-                ['routes', 'Routes', Route],
-                ['settings', 'Settings', Settings],
-              ] as const
-            ).map(([tab, label, Icon]) => (
-              <Button
-                key={tab}
-                data-tab={tab}
-                aria-label={label}
-                aria-current={activeTab === tab ? 'page' : undefined}
-                disabled={setupRequired && tab !== 'home'}
-                onClick={() => {
-                  if (tab === 'routes') onRoute()
-                  else onTab(tab)
-                }}
-              >
-                <Icon size={21} />
-                <span>{label}</span>
-              </Button>
-            ))}
-          </nav>
-        </aside>
-      ) : null}
+      {sidebar && !setupRequired && !registrationRequired ? <aside ref={setSidebarElement} className="device-sidebar" aria-label="Device sidebar" /> : null}
     </div>
   )
 }

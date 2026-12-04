@@ -14,6 +14,7 @@ export function RouteTimeline({
   base,
   intervals,
   clip,
+  trimming = false,
   onClip,
   onSeek,
 }: {
@@ -22,6 +23,8 @@ export function RouteTimeline({
   base: number
   intervals: ReturnType<typeof routeJourney>['intervals']
   clip: RouteClip
+  /** Shows the clip start and end handles. Otherwise the timeline only seeks. */
+  trimming?: boolean
   onClip: (clip: RouteClip) => void
   onSeek: (seconds: number) => void
 }) {
@@ -48,6 +51,8 @@ export function RouteTimeline({
       <RouteTimelineEvents duration={duration} intervals={intervals} />
       <div className="route-clip-mask" style={{ width: `${percent(bounds.start)}%` }} />
       <div className="route-clip-mask end" style={{ width: `${100 - percent(bounds.end)}%` }} />
+      {/* Time still to play is dimmed. The round playhead grows while it is dragged. */}
+      <span className="route-timeline-rest" style={{ left: `${duration ? Math.min(time / duration, 1) * 100 : 0}%` }} />
       <span className="route-timeline-cursor" style={{ left: `${duration ? Math.min(time / duration, 1) * 100 : 0}%` }} />
       <input
         className="route-seek"
@@ -73,7 +78,7 @@ export function RouteTimeline({
           if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
         }}
       />
-      {(['start', 'end'] as const).map((side) => (
+      {(trimming ? (['start', 'end'] as const) : []).map((side) => (
         <button
           key={side}
           type="button"

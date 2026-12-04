@@ -19,11 +19,16 @@ export type RouteLogFrame = {
   torque?: number
   confidence?: number
   criticalWheel?: boolean
+  /** The recorded IsMetric setting. Absent means km/h. */
+  metric?: boolean
 }
 export type RouteGpsPoint = { time: number; latitude: number; longitude: number; accuracy: number }
 export type RouteTelemetry = { time: number; speed?: number; enabled?: boolean; overriding?: boolean; alert?: string; alertStatus?: number }
 export type RouteLog = {
   source?: 'qlog' | 'rlog'
+  metric?: boolean
+  /** The recorded RecordFront parameter: whether cabin video was recorded. */
+  recordFront?: boolean
   gps: RouteGpsPoint[]
   telemetry: RouteTelemetry[]
   startTime?: number
@@ -36,6 +41,12 @@ export type RouteLog = {
   messages?: Record<string, { time: number; value: unknown }[]>
 }
 
+// openpilot breaks full-screen alert lines by hand ("Reverse\nGear"). Only text 1 and text 2 make separate lines.
+const alertText = (...texts: unknown[]) =>
+  texts
+    .map((text) => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : ''))
+    .filter(Boolean)
+    .join('\n') || undefined
 const numbers = (value: unknown): number[] => (Array.isArray(value) && value.every((item) => typeof item === 'number' && Number.isFinite(item)) ? value : [])
 const point = (value: any) => ({ x: numbers(value?.X), y: numbers(value?.Y), z: numbers(value?.Z) })
 const seconds = (value: unknown) => {
@@ -117,6 +128,13 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
           else if (accuracy < previous.accuracy) result.gps[result.gps.length - 1] = point
         }
       }
+      const params: any[] = event.InitData?.Params?.Entries ?? []
+      if (Array.isArray(params) && params.length) {
+        const value = (key: string) => params.find((entry) => entry?.Key === key)?.Value
+        if (value('IsMetric') !== undefined) result.metric = String(value('IsMetric')) === '1'
+        // openpilot logs every set parameter. A missing RecordFront is off.
+        result.recordFront = String(value('RecordFront')) === '1'
+      }
       if (event.InitData || event.DeviceState) {
         const type = (event.InitData ?? event.DeviceState).DeviceType
         if (current.calibration) current.calibration = { ...current.calibration, deviceType: type === 8 ? 'v0' : 'tici' }
@@ -181,7 +199,7 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
           ...current,
           enabled: !!event.SelfdriveState.Enabled,
           overriding: event.SelfdriveState.State === 4,
-          alert: event.SelfdriveState.AlertSize > 0 ? [event.SelfdriveState.AlertText1, event.SelfdriveState.AlertText2].filter(Boolean).join('\n') || undefined : undefined,
+          alert: event.SelfdriveState.AlertSize > 0 ? alertText(event.SelfdriveState.AlertText1, event.SelfdriveState.AlertText2) : undefined,
           alertSeverity: event.SelfdriveState.AlertStatus === 2 ? 'critical' : 'warning',
           criticalWheel: event.SelfdriveState.AlertSize > 0 && event.SelfdriveState.AlertHudVisual === 2,
         }

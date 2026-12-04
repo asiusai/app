@@ -1,6 +1,6 @@
 import { DrivingPersonality } from './driving-personality.tsx'
-import { ArrowLeft, ArrowLeftRight, ArrowRight, Bluetooth, BluetoothOff, CircleAlert, Info, Mic, OctagonAlert, Route, Settings, Share2, TriangleAlert, Wifi } from 'lucide-react'
-import { getDeviceNotices, softwareUpdateProgress, type DeviceNotice, type getDeviceStatus } from './device-status.ts'
+import { Bluetooth, BluetoothOff, CircleAlert, Mic, OctagonAlert, Route, Settings, Share2, TriangleAlert, Wifi } from 'lucide-react'
+import { getDeviceNotices, softwareUpdateProgress, type getDeviceStatus } from './device-status.ts'
 import { brandLogo, carBrand, carDisplayName, savedCar, type DeviceCar } from './car-brands.ts'
 import { describeSoftwareError } from './software-errors.ts'
 import { deviceModelName } from './core/device-model.ts'
@@ -118,20 +118,6 @@ export function lastConnected(info: DeviceHomeInfo, now = Date.now()) {
 }
 
 /** Driving alert over the map or camera, like openpilot's onroad alerts. */
-export function DrivingAlert({ notice }: { notice?: DeviceNotice }) {
-  if (!notice) return null
-  const Icon = notice.maneuver === 'left' ? ArrowLeft : notice.maneuver === 'right' ? ArrowRight : notice.maneuver === 'changing' ? ArrowLeftRight : notice.tone === 'error' ? OctagonAlert : notice.tone === 'info' ? Info : TriangleAlert
-  return (
-    <div className={`home-driving-alert alert-${notice.tone}`} role="alert">
-      <Icon size={28} strokeWidth={2.4} aria-hidden="true" />
-      <span>
-        <strong>{notice.detail && notice.id === 'driving-alert' ? notice.detail.split(': ')[0] : notice.label}</strong>
-        {notice.id === 'driving-alert' ? notice.detail.split(': ')[1] ? <small>{notice.detail.split(': ')[1]}</small> : null : notice.detail ? <small>{notice.detail}</small> : null}
-      </span>
-    </div>
-  )
-}
-
 type Personality = { value?: number; disabled: boolean; onChange: (value: number) => void }
 
 type Props = {

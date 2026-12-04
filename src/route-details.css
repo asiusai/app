@@ -1,25 +1,45 @@
 .route-details {
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--sheet-border);
-  border-radius: 12px;
-  background: var(--sheet-raised);
+  border-radius: 16px;
+  background: var(--sheet-panel);
 }
+/* Plain text tabs with a bar under the current one. */
 .route-detail-tabs {
   display: flex;
-  gap: 22px;
-  padding: 0 20px;
+  gap: 4px;
+  padding: 6px 10px 0;
+  border-bottom: 1px solid var(--sheet-border);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .route-detail-tabs button {
-  padding: 17px 0 14px;
+  position: relative;
+  flex: none;
+  min-height: 46px;
+  padding: 0 10px;
   color: var(--sheet-muted);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 650;
 }
+.route-detail-tabs button:hover,
 .route-detail-tabs button[aria-selected="true"] {
-  color: var(--sheet-text, #f4f4f5);
-  text-decoration: underline #60a5fa 2px;
-  text-underline-offset: 2px;
+  color: var(--sheet-text);
+}
+.route-detail-tabs button[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--sheet-text);
+}
+.route-detail-tabs button:focus-visible {
+  outline: 2px solid var(--sheet-blue, #55a2ff);
+  outline-offset: -4px;
+  border-radius: 8px;
 }
 .route-detail-content,
 .route-files-content {
@@ -40,16 +60,18 @@
   gap: 6px;
 }
 .route-graph-options button {
-  padding: 6px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--sheet-border);
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 99px;
+  background: var(--sheet-raised);
   color: var(--sheet-muted);
   font-size: 12px;
+  font-weight: 650;
 }
 .route-graph-options button[aria-pressed="true"] {
-  color: #93c5fd;
-  border-color: #60a5fa66;
-  background: #3b82f61a;
+  color: var(--sheet-blue, #55a2ff);
+  background: var(--sheet-blue-bg, #55a2ff1f);
+  box-shadow: inset 0 0 0 1.5px var(--sheet-blue, #55a2ff);
 }
 .route-graph-options button:disabled {
   opacity: 0.4;
@@ -94,8 +116,8 @@
   fill: var(--sheet-text);
 }
 .route-graph-playhead {
-  stroke: #60a5fa;
-  fill: #60a5fa;
+  stroke: var(--sheet-blue, #55a2ff);
+  fill: var(--sheet-blue, #55a2ff);
   stroke-width: 1.5;
   pointer-events: none;
 }
@@ -108,6 +130,7 @@
 .route-metadata dt {
   color: var(--sheet-muted);
   font-size: 12px;
+  font-weight: 600;
 }
 .route-metadata {
   display: grid;
@@ -128,11 +151,12 @@
   text-underline-offset: 3px;
 }
 .route-metadata a:hover {
-  color: #93c5fd;
+  color: var(--sheet-blue, #55a2ff);
 }
 .route-metadata dd {
-  font-size: 13px;
-  margin-top: 5px;
+  font-size: 14px;
+  font-weight: 650;
+  margin-top: 3px;
   overflow-wrap: anywhere;
 }
 .route-metadata dd span[role="img"] {
@@ -145,7 +169,7 @@
     padding: 14px 12px;
   }
   .route-detail-tabs {
-    padding: 0 14px;
+    padding: 4px 4px 0;
   }
   .route-graph-options {
     gap: 5px;

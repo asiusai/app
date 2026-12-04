@@ -108,7 +108,6 @@ try {
       assert.equal(await page.evaluate(() => window.testPeers.length), peers, 'Rotation preserves the video connection')
       assert.equal(await page.evaluate(() => document.fullscreenElement), null)
       assert(await page.getByRole('textbox', { name: 'Search destinations' }).isVisible())
-      assert.equal(await page.locator('[data-tab="settings"] > span').isVisible(), false)
       await page.setViewportSize({ width: 1100, height: 790 })
     }
     // Demo sender plays a bundled file. Only the decoder path may play a received MediaStream.
@@ -131,7 +130,7 @@ try {
     assert(await page.locator('.navigation-map-canvas').isVisible())
     await page.getByRole('button', { name: 'Camera', exact: true }).click()
     await page.getByRole('button', { name: 'Camera', exact: true }).waitFor()
-    await page.locator('[data-tab="settings"]').click()
+    await page.getByRole('navigation', { name: 'Device shortcuts' }).getByRole('button', { name: 'Settings' }).click()
     await page.waitForFunction(() => window.testPeers.every((peer) => peer.connectionState === 'closed'))
     await page.getByRole('button', { name: /^Developer/ }).click()
     assert.equal(await page.getByText('Browser audio test', { exact: true }).count(), 0)

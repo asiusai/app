@@ -11,7 +11,7 @@ try {
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(`${origin}/pair/demo`)
-  await page.locator('[data-tab="settings"]').click()
+  await page.getByRole('navigation', { name: 'Device shortcuts' }).getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Terminal', exact: true }).waitFor()
   const links = await page.locator('.device-section-links strong').allTextContents()
   assert.equal(links[links.indexOf('Terminal') + 1], 'Cabana')

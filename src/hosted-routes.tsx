@@ -7,7 +7,7 @@ import { downloadRouteGroup, routeDownloadName } from './route-download.ts'
 import { BackButton } from './page-back.tsx'
 import { storageClient } from './storage-client.ts'
 import { downloadStorageVideo } from './storage-video.ts'
-import { ChevronRight, Star } from 'lucide-react'
+import { ChevronRight, Star, Trash2 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RouteTimelineEvents } from './route-timeline.tsx'
 import { useRouteLocation } from './route-location.ts'
@@ -21,9 +21,9 @@ import { useRouteLogLoader } from './route-log-loader.ts'
 import { RoutePlayer, type RouteVideoSelection } from './route-player.tsx'
 import { RoutePublication } from './route-publication.tsx'
 import { sortRoutes, type AvailableRoute } from './route-list.ts'
-import { RouteTown } from './route-town.tsx'
+import { RouteTown, RouteTrip } from './route-town.tsx'
 import { formatTime, formatRouteDateTime, formatRouteDay } from './time-format.ts'
-import { Button, SegmentedControl } from './ui.tsx'
+import { Button, IconButton, SegmentedControl } from './ui.tsx'
 import { useOnline } from './use-online.ts'
 import './routes.css'
 
@@ -376,7 +376,7 @@ const RecordedRoutes = ({ owner, appClient, connected, active, onBack, children 
         <BackButton label="Close route preview" onClick={close} />
         <div>
           <h2>{summary?.startTime ? formatRouteDateTime(new Date(summary.startTime)) : !summary && (!client || summaryLoading) ? <span className="route-title-skeleton" aria-label="Loading recording date" /> : 'Drive recording'}</h2>
-          {routeLocation.cabana ? dbcName ? <p className="route-dbc-name">{dbcName}.dbc</p> : null : summary?.startLocation ? <RouteTown client={appClient} {...summary.startLocation} /> : null}
+          {routeLocation.cabana ? dbcName ? <p className="route-dbc-name">{dbcName}.dbc</p> : null : <RouteTrip client={appClient} start={summary?.startLocation} end={summary?.endLocation} />}
           {hostedRoute && isPlain(hostedRoute) ? <p>Unencrypted</p> : null}
         </div>
         {owner ? (
@@ -394,6 +394,11 @@ const RecordedRoutes = ({ owner, appClient, connected, active, onBack, children 
             preservationError={preservation.error}
           >
             {hostedRoute && client && hostedRoute.summary?.status !== 'deleted' ? <RoutePublication client={client} route={hostedRoute} /> : null}
+            {!routeLocation.cabana && hostedRoute && hostedRoute.summary?.status !== 'deleted' ? (
+              <IconButton label="Delete route" className="route-delete-button" onClick={() => void deleteRoute()}>
+                <Trash2 size={19} />
+              </IconButton>
+            ) : null}
           </RouteActions>
         ) : null}
       </div>
@@ -409,6 +414,7 @@ const RecordedRoutes = ({ owner, appClient, connected, active, onBack, children 
       ) : (
         <>
           <RoutePlayer
+            routeId={selectedId}
             onDbc={setDbcName}
             cabana={routeLocation.cabana ? { files: canFiles, cache: logs.cache, loading: !client || filesLoading } : undefined}
             key={selectedId}
@@ -428,6 +434,7 @@ const RecordedRoutes = ({ owner, appClient, connected, active, onBack, children 
                 <RouteDetails {...playback} logs={logs} summary={summary} summaryLoading={!summary && (!client || summaryLoading)} clip={routeLocation.clip}>
                   <RouteFiles
                     embedded
+                    cabinRecorded={playback.cabinRecorded}
                     loading={!client || filesLoading}
                     files={files}
                     connected={connected}
@@ -459,13 +466,6 @@ const RecordedRoutes = ({ owner, appClient, connected, active, onBack, children 
           {error}
         </p>
       ))}
-      {!routeLocation.cabana && hostedRoute && hostedRoute.summary?.status !== 'deleted' ? (
-        <div>
-          <Button variant="danger" onClick={() => void deleteRoute()}>
-            Delete route
-          </Button>
-        </div>
-      ) : null}
     </div>
   ) : null
   return children({ selector, preview, selection: selectedId ? `${selectedId}:${focusRevision}` : '' })

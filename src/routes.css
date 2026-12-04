@@ -21,11 +21,17 @@
   gap: var(--page-gap);
 }
 .public-route-page {
-  --sheet-bg: #111113;
-  --sheet-raised: #1c1c1f;
-  --sheet-text: #f4f4f5;
-  --sheet-muted: #a1a1aa;
-  --sheet-border: #ffffff18;
+  --sheet-bg: #070808;
+  --sheet-panel: #131515;
+  --sheet-raised: #1b1e1e;
+  --sheet-text: #f2f4f3;
+  --sheet-muted: #8b9391;
+  --sheet-border: #25292a;
+  --sheet-border-strong: #33393a;
+  --sheet-on-text: #000;
+  --sheet-blue: #55a2ff;
+  --sheet-blue-bg: #55a2ff1f;
+  --sheet-danger-text: #ff7a7a;
   min-height: 100dvh;
   padding: max(var(--page-top), env(safe-area-inset-top)) max(var(--page-gutter), env(safe-area-inset-right)) max(var(--page-bottom), env(safe-area-inset-bottom)) max(var(--page-gutter), env(safe-area-inset-left));
   background: var(--sheet-bg);
@@ -48,10 +54,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.route-viewer-heading p {
+.route-viewer-heading p,
+.route-viewer-heading small {
   color: var(--sheet-muted);
-  font-size: 11px;
+  font-size: 12px;
   overflow-wrap: anywhere;
+}
+.route-trip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.route-trip svg {
+  flex: none;
 }
 .route-selector {
   display: grid;
@@ -141,9 +156,7 @@
   min-width: 0;
   scroll-margin-top: 12px;
   container: route-player / inline-size;
-  color: #f4f4f5;
-  background: #09090b;
-  border-radius: 12px;
+  color: var(--sheet-text);
   overflow: visible;
   align-self: start;
 }
@@ -154,13 +167,236 @@
   border-radius: 0;
   padding: 0;
 }
+/* The recorded drive stage, in the Home style. */
 .route-video-frame {
+  /* The overlay is one picture that scales with the video: every size is a share of its
+     width, so the player, fullscreen, phones, and exports all look the same. */
+  --route-hud-pad: 1.7cqw;
   position: relative;
+  container-type: inline-size;
   cursor: pointer;
   background: #000;
-  border-radius: inherit;
-  overflow: visible;
+  border-radius: 2.2cqw;
+  overflow: hidden;
   width: 100%;
+  /* Double taps seek: no page zoom and no text selection. */
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* Narrow stages: compact controls. */
+@container (max-width: 520px) {
+  .route-playback-controls {
+    min-height: 40px;
+    padding: 0 6px;
+  }
+  .route-playback-controls > button,
+  .route-settings > button {
+    height: 36px;
+  }
+}
+/* Shade at the top and bottom, so the HUD stays readable on bright video. */
+.route-video-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg, #00000066, transparent 26%, transparent 70%, #00000059);
+}
+.route-video-placeholder::before {
+  display: none;
+}
+.route-video-frame.drive-border::after {
+  border-width: 0.42cqw;
+}
+/* Speed upper left, driver monitoring upper right, alerts between them. */
+.route-hud {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  align-items: flex-start;
+  gap: 1.4cqw;
+  padding: var(--route-hud-pad);
+  pointer-events: none;
+}
+.route-hud button {
+  pointer-events: auto;
+}
+.route-hud-side {
+  margin-left: auto;
+  display: flex;
+}
+.route-hud .home-speed {
+  flex: none;
+  align-items: center;
+  gap: 1cqw;
+}
+.route-hud .home-speed strong {
+  font-size: 8cqw;
+}
+.route-hud .home-road-speed-limit {
+  width: 4.6cqw;
+  height: 4.6cqw;
+  font-size: 1.8cqw;
+  border-width: 0.5cqw;
+}
+.route-hud .route-driver-monitoring.driver-monitoring-icon {
+  width: 6.2cqw;
+  height: 6.2cqw;
+  box-shadow: 0 6px 18px #0008;
+}
+.route-stage-alert {
+  position: absolute;
+  top: var(--route-hud-pad);
+  left: 50%;
+  transform: translateX(-50%);
+  /* Fit the text, at least 340 px, never into the speed or the monitoring icon. */
+  --route-alert-room: calc(100% - 2 * 22cqw);
+  width: max-content;
+  min-width: min(35cqw, var(--route-alert-room));
+  max-width: var(--route-alert-room);
+  display: flex;
+}
+/* Icon at the start of the bar, text centered in the bar. */
+.route-stage-alert .home-driving-alert {
+  --alert-edge: 1.6cqw;
+  --alert-icon: 2.8cqw;
+  position: relative;
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+  padding: 1.2cqw calc(var(--alert-edge) + var(--alert-icon) + 1cqw);
+  border-radius: 2cqw;
+}
+.route-stage-alert .home-driving-alert > svg {
+  position: absolute;
+  left: var(--alert-edge);
+  top: 50%;
+  width: var(--alert-icon);
+  height: var(--alert-icon);
+  transform: translateY(-50%);
+}
+.route-stage-alert .home-driving-alert > span {
+  justify-items: center;
+}
+.route-stage-alert .home-driving-alert strong {
+  font-size: 1.9cqw;
+}
+.route-stage-alert .home-driving-alert small {
+  font-size: 1.4cqw;
+}
+/* One line per alert line. */
+.route-stage-alert .home-driving-alert :is(strong, small) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Bottom left and Bottom right: a camera or the map, in one box size.
+   They sit on the bottom edge of the main view and never move. */
+.route-inset {
+  position: absolute;
+  z-index: 4;
+  bottom: var(--route-hud-pad);
+  width: 28%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid #ffffff59;
+  border-radius: 1cqw;
+  background: #000;
+  box-shadow: 0 2px 12px #0008;
+}
+.route-inset-left {
+  left: var(--route-hud-pad);
+}
+.route-inset-right {
+  right: var(--route-hud-pad);
+}
+.route-map-inset {
+  background: #22262b;
+}
+.route-secondary-video {
+  cursor: pointer;
+}
+.route-video-frame .route-secondary-video video {
+  object-fit: cover;
+}
+/* Main: the full route map in place of the video. Playback continues. */
+.route-stage-map {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  border-radius: inherit;
+  background: #22262b;
+}
+.route-stage-map .route-map-wrap,
+.route-stage-map .route-map-empty {
+  height: 100%;
+}
+/* The clock video keeps playing while Main shows the map or another camera. */
+.route-video-frame > video.route-clock-hidden {
+  visibility: hidden;
+}
+/* The clock video in a bottom corner. */
+.route-video-frame > video.route-inset {
+  width: 28%;
+  height: auto;
+  object-fit: cover;
+  border-radius: 1cqw;
+  cursor: pointer;
+}
+/* Lane lines and torque draw above a camera copy shown as Main. */
+.route-video-frame > svg,
+.route-video-frame > .route-driving-indicators {
+  z-index: 2;
+}
+/* The current frame while an export runs and playback is released. */
+.route-export-still {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: inherit;
+}
+/* Another camera shown as Main, synchronized to the clock. */
+.route-main-copy {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  overflow: hidden;
+  background: #000;
+}
+.route-video-frame .route-main-copy video {
+  object-fit: contain;
+}
+.route-map-inset .route-map-wrap {
+  height: 100%;
+}
+/* Maps over the video keep only the path when tiles fail. */
+.route-map-inset .route-map-notice,
+.route-stage-map .route-map-notice {
+  display: none;
+}
+.route-map-inset .route-map-playhead {
+  width: 32px;
+  height: 32px;
+}
+.route-map-inset .route-map-playhead span {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+.route-map-inset .route-map-endpoint {
+  width: 10px;
+  height: 10px;
 }
 .route-video-placeholder {
   display: grid;
@@ -170,9 +406,13 @@
   text-align: center;
   font-size: 12px;
 }
+
+.route-player[data-fullscreen="true"] {
+  --route-bar-height: 84px;
+}
 .route-player[data-fullscreen="true"] .route-video-frame {
-  max-height: var(--video-height);
-  width: min(var(--video-width), calc(var(--video-height) * var(--route-video-aspect, 1.7777778)));
+  max-height: calc(var(--video-height) - var(--route-bar-height));
+  width: min(var(--video-width), calc((var(--video-height) - var(--route-bar-height)) * var(--route-video-aspect, 1.7777778)));
   flex: none;
   align-self: center;
 }
@@ -184,29 +424,21 @@
   border-radius: inherit;
 }
 .route-driving-indicators {
-  --hud-edge: 12px;
-  --hud-bottom: 12px;
-  --hud-icon: 36px;
+  --hud-edge: 1.2cqw;
+  --hud-bottom: 1.2cqw;
+  --hud-icon: 3.6cqw;
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
-.route-secondary-video {
-  position: absolute;
-  right: 12px;
-  bottom: 96px;
-  width: 28%;
-  aspect-ratio: 16 / 9;
-  z-index: 3;
-  overflow: hidden;
-  border: 1px solid #ffffff60;
-  border-radius: 8px;
-  background: #000;
-  box-shadow: 0 2px 12px #0008;
-  pointer-events: none;
+/* A loading camera view: a dark box with a spinner, never a stale frame. */
+.route-secondary-video .route-copy-loading {
+  background: #0c1016;
 }
-.route-controls-idle:not(:has(:focus-visible, :active, .route-export-control [role="status"], .route-export-error)) .route-secondary-video {
-  bottom: 12px;
+.route-secondary-video .route-copy-loading svg {
+  width: clamp(16px, 2.4cqw, 28px);
+  height: clamp(16px, 2.4cqw, 28px);
+  opacity: 0.8;
 }
 .route-secondary-video span {
   position: absolute;
@@ -231,69 +463,11 @@
   top: calc((1 - var(--confidence)) * (100% - 20px));
 }
 .route-driving-indicators .in-car-torque {
-  bottom: 12px;
+  bottom: 1.2cqw;
 }
 .route-notice > button {
   min-height: 44px;
   color: #60a5fa;
-}
-.route-video-speed,
-.route-driver-monitoring {
-  --home-circle-size: 58px;
-}
-.route-video-speed {
-  position: absolute;
-  top: 18px;
-  right: 18px;
-  pointer-events: none;
-  font-variant-numeric: tabular-nums;
-}
-.route-video-speed .home-current-speed strong {
-  font-size: 26px;
-}
-.route-video-speed .home-current-speed > span {
-  font-size: 10px;
-}
-.route-video-speed .home-cruise-speed {
-  width: 36px;
-  height: 36px;
-  top: auto;
-  right: auto;
-  bottom: -18px;
-  left: -18px;
-  border-width: 2px;
-}
-.route-video-speed .home-cruise-speed strong {
-  font-size: 17px;
-}
-.driver-monitoring-icon.route-driver-monitoring {
-  position: absolute;
-  width: var(--home-circle-size);
-  height: var(--home-circle-size);
-  background: #1c1e22;
-  top: 18px;
-  left: 18px;
-  pointer-events: none;
-}
-.route-driver-monitoring > img:first-child {
-  display: none;
-}
-.route-video-alert {
-  white-space: normal;
-  position: absolute;
-  top: 18px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: min(65%, calc(100% - 176px));
-  color: #fbbf24;
-  background: #18181bcc;
-  border-radius: 6px;
-  padding: 5px 8px;
-  font-size: 12px;
-}
-.route-video-alert-critical {
-  color: #fca5a5;
-  background: #450a0aee;
 }
 .route-center-play,
 .route-loading {
@@ -322,7 +496,7 @@
   align-items: center;
   gap: 4px;
   min-height: 44px;
-  padding: 4px 10px 0;
+  padding: 2px 0 0;
   flex-wrap: nowrap;
   background: transparent;
 }
@@ -332,12 +506,12 @@
   place-items: center;
   width: 36px;
   height: 40px;
-  border-radius: 6px;
-  color: #d4d4d8;
+  border-radius: 8px;
+  color: inherit;
   flex-shrink: 0;
 }
 .route-playback-controls > button:hover {
-  background: #ffffff15;
+  background: var(--sheet-raised);
 }
 .route-playback-controls > button > small {
   position: absolute;
@@ -351,14 +525,16 @@
   color: #60a5fa;
 }
 .route-video-time {
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   margin-right: auto;
   padding-inline: 6px;
 }
 .route-video-time > span {
-  color: #8c8c94;
+  color: var(--sheet-muted);
+  font-weight: 500;
 }
 .route-camera-select {
   display: flex;
@@ -378,49 +554,67 @@
 .route-playback-rate {
   margin-inline: 4px;
 }
+/* A thin track with a round playhead, like YouTube. The seek input keeps a 24 px touch area. */
 .route-timeline {
   position: relative;
-  height: 18px;
-  margin: 6px 18px 16px;
+  height: 4px;
   isolation: isolate;
 }
 .route-timeline-events {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: 4px;
-  background: #33333b;
+  border-radius: 2px;
+  background: var(--sheet-border-strong, #ffffff2e);
+}
+.route-timeline-rest {
+  position: absolute;
+  inset: 0 0 0 auto;
+  right: 0;
+  border-radius: 0 2px 2px 0;
+  background: #0000008c;
+  pointer-events: none;
 }
 .route-timeline-events > span {
   position: absolute;
   height: 100%;
 }
 .route-timeline-events > .state-engaged {
-  background: #269b6d;
+  background: #17c55b;
 }
 .route-timeline-events > .state-disengaged {
   background: #71717a;
 }
 .route-timeline-events > .state-alert {
-  background: #eab308;
+  background: #ff8a00;
 }
 .route-timeline-cursor {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: #fff;
-  box-shadow: 0 0 3px #0008;
-  transform: translateX(-1px);
-  border-radius: 2px;
+  z-index: 2;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--sheet-text, #fff);
+  box-shadow: 0 0 4px #0009;
+  transform: translate(-50%, -50%);
+  transition:
+    width 0.12s,
+    height 0.12s;
   pointer-events: none;
+}
+.route-timeline:hover .route-timeline-cursor,
+.route-timeline:has(.route-seek:active) .route-timeline-cursor {
+  width: 16px;
+  height: 16px;
 }
 .route-seek {
   touch-action: none;
   position: absolute;
-  inset: 0;
+  top: -10px;
+  left: 0;
   width: 100%;
-  height: 100%;
+  height: calc(100% + 20px);
   cursor: pointer;
   opacity: 0;
   margin: 0;
@@ -457,42 +651,58 @@
   font-size: 10px;
   overflow-wrap: anywhere;
 }
+/* Distance, duration, and engagement below the video, like the Home information card. */
 .route-statistics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 26px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
+  padding: 14px 0;
+  border-radius: 16px;
+  background: var(--sheet-panel);
   font-variant-numeric: tabular-nums;
 }
-.route-statistics > div,
-.route-statistics dd {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
+.route-statistics > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 16px;
+  border-left: 1px solid var(--sheet-border);
+}
+.route-statistics > div:first-child {
+  border-left: 0;
 }
 .route-statistics dt {
   color: var(--sheet-muted);
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 600;
 }
 .route-statistics dd {
+  display: flex;
   align-items: center;
+  gap: 8px;
   margin: 0;
   color: var(--sheet-text);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: clamp(16px, 4.6cqw, 22px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
   white-space: nowrap;
 }
 .route-engagement-ring {
-  width: 13px;
+  flex: none;
+  width: 0.8em;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: conic-gradient(#34d399 var(--engaged), var(--sheet-border) 0);
-  mask: radial-gradient(circle, transparent 44%, black 47%);
+  background: conic-gradient(#17c55b var(--engaged), var(--sheet-border-strong, var(--sheet-border)) 0);
+  mask: radial-gradient(circle, transparent 42%, black 46%);
 }
 .route-map-wrap {
   position: relative;
   height: clamp(240px, 42cqw, 440px);
   isolation: isolate;
+}
+/* Product decision: route maps hide the Mapbox logo and attribution, like Home. See requirements. */
+.route-map .mapboxgl-ctrl-logo {
+  display: none;
 }
 .route-map-wrap > .route-map {
   position: absolute;
@@ -510,11 +720,14 @@
   height: 44px;
   display: grid;
   place-items: center;
-  cursor: grab;
   touch-action: none;
 }
+/* Route maps use the normal pointer, including while dragging the map or the playhead. */
+.route-map .mapboxgl-canvas-container.mapboxgl-interactive,
+.route-map .mapboxgl-canvas-container.mapboxgl-interactive:active,
+.route-map .route-map-playhead,
 .route-map .route-map-playhead:active {
-  cursor: grabbing;
+  cursor: pointer;
 }
 .route-map-playhead span {
   width: 22px;
@@ -559,17 +772,6 @@
 .route-map-empty span {
   max-width: 290px;
 }
-@container route-viewer (max-width: 430px) {
-  .route-statistics {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .route-statistics > div {
-    flex-direction: column;
-    gap: 2px;
-  }
-}
 .route-notice,
 .route-empty {
   color: var(--sheet-muted);
@@ -590,9 +792,8 @@
 }
 .route-files {
   padding: 20px;
-  border: 1px solid var(--sheet-border);
-  border-radius: 12px;
-  background: var(--sheet-raised);
+  border-radius: 16px;
+  background: var(--sheet-panel);
   min-width: 0;
   display: grid;
   gap: 12px;
@@ -619,12 +820,14 @@
   padding: 2px;
 }
 .route-segments > button {
-  min-width: 36px;
+  min-width: 40px;
   height: 34px;
-  padding: 0 8px;
-  border-radius: 5px;
-  border: 1px solid var(--sheet-border);
-  font-size: 11px;
+  padding: 0 10px;
+  border-radius: 99px;
+  background: var(--sheet-raised);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
   color: var(--sheet-muted);
   position: relative;
 }
@@ -665,9 +868,9 @@
   left: calc(50% - 5px);
 }
 .route-segments > button[aria-pressed="true"] {
-  background: #3b82f620;
-  border-color: #3b82f6;
-  color: #93c5fd;
+  background: var(--sheet-blue-bg);
+  box-shadow: inset 0 0 0 1.5px var(--sheet-blue);
+  color: var(--sheet-blue);
 }
 .route-segment-files {
   display: grid;
@@ -716,9 +919,9 @@
 .route-trim-handle {
   position: absolute;
   z-index: 3;
-  top: -2px;
-  height: calc(100% + 4px);
-  width: 6px;
+  top: -7px;
+  height: 18px;
+  width: 7px;
   padding: 0;
   transform: translateX(-50%);
   cursor: ew-resize;
@@ -789,9 +992,8 @@
   justify-content: space-between;
   gap: 16px 24px;
   padding: 20px;
-  border: 1px solid var(--sheet-border);
-  border-radius: 12px;
-  background: var(--sheet-raised);
+  border-radius: 16px;
+  background: var(--sheet-panel);
 }
 @container route-viewer (max-width: 430px) {
   .route-files,
@@ -815,14 +1017,57 @@
   accent-color: #3b82f6;
 }
 
+/* Timeline and buttons under the video, so nothing covers it. */
+/* Controls under the video: one row with the timeline between the time and the actions.
+   Narrow players put the timeline on its own row above the buttons. */
 .route-video-controls {
-  position: absolute;
-  inset: auto 0 0;
-  z-index: 5;
-  background: linear-gradient(transparent, #000d 35%);
-  padding-top: 20px;
-  border-radius: 0 0 12px 12px;
-  color: #fff;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 4px;
+  padding-top: 8px;
+}
+.route-video-controls > .route-playback-controls {
+  display: contents;
+}
+.route-playback-controls > :nth-child(1),
+.route-playback-controls > .route-audio,
+.route-playback-controls > .route-video-time {
+  order: 1;
+}
+.route-video-controls > .route-timeline {
+  order: 2;
+  flex: 1;
+  min-width: 0;
+  margin: 0 10px;
+}
+.route-playback-controls > .route-export-control,
+.route-playback-controls > .route-trim-toggle,
+.route-playback-controls > .route-settings,
+.route-playback-controls > :last-child {
+  order: 3;
+}
+.route-playback-controls > .route-video-time {
+  margin-right: 0;
+}
+/* Narrow players: the track sits right under the video at its full width, buttons below. */
+@container route-player (max-width: 600px) {
+  .route-video-controls {
+    padding-top: 0;
+  }
+  .route-video-controls > .route-timeline {
+    order: 0;
+    flex-basis: 100%;
+    margin: 4px 0 2px;
+  }
+  .route-playback-controls > .route-video-time {
+    margin-right: auto;
+  }
+}
+.route-player[data-fullscreen="true"] .route-video-controls {
+  width: min(var(--video-width), calc((var(--video-height) - var(--route-bar-height)) * var(--route-video-aspect, 1.7777778)));
+  align-self: center;
+  padding: 10px 12px 0;
 }
 .route-heading-actions {
   position: relative;
@@ -846,6 +1091,9 @@
 .route-preserved-mark,
 .route-heading-actions > .route-preserved-button[aria-pressed="true"] {
   color: #fbbf24;
+}
+.route-heading-actions > .route-delete-button:hover {
+  color: var(--sheet-danger-text, #f87171);
 }
 .route-heading-actions > button:focus-visible {
   outline: 2px solid #60a5fa;
@@ -988,15 +1236,8 @@
   font-size: 12px;
 }
 
-.route-player .route-driving-indicators {
-  --hud-bottom: 100px;
-}
-.route-player .route-driving-indicators .in-car-torque,
-.route-player .route-driving-indicators .in-car-confidence {
-  bottom: 100px;
-}
 .route-export-control > button {
-  color: #e4e4e7;
+  color: inherit;
 }
 .route-settings-menu .route-overlay-toggle {
   display: flex;
@@ -1015,7 +1256,7 @@
   align-items: center;
 }
 .route-audio > button {
-  color: #e4e4e7;
+  color: inherit;
   width: 32px;
 }
 .route-audio input {
@@ -1047,22 +1288,8 @@
   }
 }
 
-.route-video-controls {
-  transition: opacity 180ms ease;
-}
-.route-controls-idle:not(:has(:focus-visible, :active, .route-export-control [role="status"], .route-export-error)) {
+.route-controls-idle:not(:has(:focus-visible, :active, .route-map-inset:hover, .route-export-control [role="status"], .route-export-error)) {
   cursor: none;
-}
-.route-controls-idle:not(:has(:focus-visible, :active, .route-export-control [role="status"], .route-export-error)) .route-video-controls {
-  opacity: 0;
-  pointer-events: none;
-}
-.route-player .route-controls-idle:not(:has(:focus-visible, :active, .route-export-control [role="status"], .route-export-error)) .route-driving-indicators {
-  --hud-bottom: 12px;
-}
-.route-player .route-controls-idle:not(:has(:focus-visible, :active, .route-export-control [role="status"], .route-export-error)) .in-car-torque,
-.route-player .route-controls-idle:not(:has(:focus-visible, :active, .route-export-control [role="status"], .route-export-error)) .in-car-confidence {
-  bottom: 12px;
 }
 
 .route-title-skeleton {
@@ -1091,39 +1318,6 @@
     width: 32px;
   }
 }
-@container route-player (max-width: 430px) {
-  .route-video-speed,
-  .route-driver-monitoring {
-    --home-circle-size: 40px;
-  }
-  .route-video-speed {
-    top: 12px;
-    right: 12px;
-  }
-  .driver-monitoring-icon.route-driver-monitoring {
-    top: 12px;
-    left: 12px;
-  }
-  .route-video-speed .home-current-speed strong {
-    font-size: 20px;
-  }
-  .route-video-speed .home-current-speed > span {
-    font-size: 8px;
-  }
-  .route-video-speed .home-cruise-speed {
-    width: 26px;
-    height: 26px;
-    bottom: -12px;
-    left: -12px;
-  }
-  .route-video-speed .home-cruise-speed strong {
-    font-size: 12px;
-  }
-  .route-video-alert {
-    top: 12px;
-    max-width: calc(100% - 120px);
-  }
-}
 
 .route-selector-list > button {
   position: relative;
@@ -1146,4 +1340,52 @@
   height: 4px;
   border-radius: 0;
   background: #71717a;
+}
+
+/* A short status line in the playback settings menu. */
+.route-settings-menu .route-setting-note {
+  margin: 4px 0 0;
+  padding: 8px 10px 6px;
+  border-top: 1px solid #ffffff20;
+  color: #bdbdc4;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* Double-tap seek feedback on the tapped half of Main. */
+.route-seek-hint {
+  position: absolute;
+  z-index: 4;
+  top: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 12px 16px;
+  border-radius: 999px;
+  background: #000000a6;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-50%);
+  pointer-events: none;
+  animation: route-seek-hint 0.8s ease-out forwards;
+}
+.route-seek-hint.back {
+  left: 12%;
+}
+.route-seek-hint.forward {
+  right: 12%;
+}
+@keyframes route-seek-hint {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }

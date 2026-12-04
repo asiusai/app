@@ -14,8 +14,9 @@ self.onmessage = async (event: MessageEvent<{ id: number; kind: 'init' | 'media'
       await demuxer.parseInit(bytes)
       const track = demuxer.videoTrack
       if (!track || track.width <= 0 || track.height <= 0 || track.width * track.height > 4096 * 2160) throw new Error('Unsupported HEVC image size')
-      // This temporary H.264 copy stays in browser memory. Keep its compression loss small.
-      transcoder = new SegmentTranscoder({ wasmBinaryUrl, fps: 20, bitrate: Math.round(track.width * track.height * 20 * 0.8) })
+      // This temporary H.264 copy stays in the video element's buffer, which browsers cap near 150 MB.
+      // 0.3 bits per pixel keeps 75 s of 1928x1208 video under that cap with little visible loss.
+      transcoder = new SegmentTranscoder({ wasmBinaryUrl, fps: 20, bitrate: Math.round(track.width * track.height * 20 * 0.3) })
       await transcoder.init()
       await transcoder.processInitSegment(bytes)
       if (!event.data.media) throw new Error('HEVC recording contains no video fragment')

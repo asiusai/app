@@ -3,20 +3,29 @@ import { useEffect, useRef, useState } from 'react'
 import type { RouteFile, RouteSummary } from './storage/schema.ts'
 import type { RouteMediaClient } from './storage-video.ts'
 import type { RouteLog } from './route-log.ts'
+import type { Journey } from './route-journey.ts'
 import { IconButton } from './ui.tsx'
 
+export type ExportCamera = { name: string; kind: 'road' | 'wideRoad' | 'driver'; files: (RouteFile | { segment: number })[] }
+/** A bottom view in the export: the route map or a camera. */
+export type ExportView = { kind: 'map' } | { kind: 'camera'; camera: ExportCamera }
 export type RouteExportProps = {
+  routeId: string
   storage?: { client: RouteMediaClient; owner: string }
   demo?: boolean
-  camera: { name: string; kind: 'road' | 'wideRoad' | 'driver'; files: (RouteFile | { segment: number })[] }
+  /** The Main camera. With `mainMap`, it still names the camera for overlay data. */
+  camera: ExportCamera
+  mainMap?: boolean
+  insets?: { left?: ExportView; right?: ExportView }
+  journey?: Journey
   start: number
   end: number
   rate: number
   overlays: boolean
   summary?: RouteSummary
-  overlayWidth?: number
-  softwareHevc?: boolean
   loadLog?: (segment: number, signal: AbortSignal) => Promise<RouteLog | undefined>
+  /** Called with true when an export starts and false when it ends. */
+  onRunning?: (running: boolean) => void
 }
 export function RouteExport(props: RouteExportProps) {
   const request = useRef<AbortController | undefined>(undefined)
@@ -31,10 +40,17 @@ export function RouteExport(props: RouteExportProps) {
     },
     [],
   )
+  const running = progress !== undefined
+  const { onRunning } = props
+  useEffect(() => {
+    if (!running) return
+    onRunning?.(true)
+    return () => onRunning?.(false)
+  }, [running, onRunning])
   const download = () => {
     const link = document.createElement('a')
     link.href = result.current!
-    link.download = `drive-${props.camera.kind}-${Math.round(props.start)}-${Math.round(props.end)}.mp4`
+    link.download = `${props.routeId}.mp4`
     link.click()
   }
   const render = async () => {
