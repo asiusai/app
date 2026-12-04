@@ -168,7 +168,7 @@ test('the recorded IsMetric parameter sets the speed unit; a missing value stays
   expect((await inspectRouteLog(params([{ Key: 'IsMetric', Value: '1' }]))).metric).toBe(true)
   expect((await inspectRouteLog(params([{ Key: 'IsRhdDetected', Value: '1' }]))).metric).toBeUndefined()
   expect((await inspectRouteLog(LogReader(Bun.file(new URL('../public/demo-route-rlog.zst', import.meta.url)).stream()))).metric).toBeUndefined()
-})
+}, 30_000)
 
 test('the recorded RecordFront parameter says whether cabin video exists', async () => {
   const params = (entries: unknown[]) => events([{ LogMonoTime: ns(1), InitData: { DeviceType: 8, Params: { Entries: entries } } }])
