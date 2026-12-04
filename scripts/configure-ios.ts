@@ -8,7 +8,7 @@ const info = parse(await readFile(infoPath, 'utf8')) as Record<string, PlistValu
 const carPlay = process.env.ASIUS_CARPLAY === '1'
 info.NSBluetoothAlwaysUsageDescription = 'Use Bluetooth to find, pair with, and control your Asius One'
 info.NSCameraUsageDescription = 'Use the camera to scan an Asius pairing code'
-delete info.NSLocalNetworkUsageDescription
+info.NSLocalNetworkUsageDescription = 'View live cameras over your Asius device Wi-Fi without internet.'
 delete info.NSLocationWhenInUseUsageDescription
 delete info.NSLocationAlwaysAndWhenInUseUsageDescription
 info.UIBackgroundModes = ['bluetooth-central']
@@ -58,11 +58,11 @@ const projectPath = new URL('../ios/App/App.xcodeproj/project.pbxproj', import.m
 let project = await readFile(projectPath, 'utf8')
 // The generated delegate can override our scene manifest and bypass native plugins.
 await copyFile(new URL('../native/ios/AppDelegate.swift', import.meta.url), new URL('../ios/App/App/AppDelegate.swift', import.meta.url))
-for (const name of ['BackgroundConnectionPlugin', 'SceneDelegate', 'LocalVideoWifiPlugin']) {
+for (const name of ['BackgroundConnectionPlugin', 'SceneDelegate']) {
   project = project.replace(new RegExp(`^.*\\/\\* ${name}\\.swift(?: in Sources)? \\*\\/.*\\n`, 'gm'), '')
   await rm(new URL(`../ios/App/App/${name}.swift`, import.meta.url), { force: true })
 }
-const entitlements: Record<string, PlistValue> = {}
+const entitlements: Record<string, PlistValue> = { 'com.apple.developer.networking.HotspotConfiguration': true }
 if (carPlay) Object.assign(entitlements, parse(await readFile(new URL('../native/ios/CarPlay.entitlements', import.meta.url), 'utf8')))
 await writeFile(new URL('../ios/App/App/Asius.entitlements', import.meta.url), build(entitlements))
 project = project.replace(/^\s*CODE_SIGN_ENTITLEMENTS = App\/(?:CarPlay|Asius).entitlements;\n/gm, '')

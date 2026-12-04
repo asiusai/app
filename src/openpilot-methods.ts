@@ -7,7 +7,7 @@ const SuccessResponse = z.object({
 })
 
 const NetworkState = z.object({
-  capabilities: z.object({ hotspot: z.boolean(), cellular: z.boolean() }),
+  capabilities: z.object({ hotspot: z.boolean(), cellular: z.boolean(), localVideo: z.boolean().optional() }),
   currentNetworkMetered: z.number(),
   gsmApn: z.string(),
   gsmMetered: z.boolean(),
@@ -204,6 +204,20 @@ export const OPENPILOT_METHODS = {
       }),
       z.object({ mode: z.literal('unavailable'), error: z.string() }),
     ]),
+  ),
+  startLocalVideo: req(NoParams, z.object({ ssid: z.string(), password: z.string(), lease: z.string(), address: z.string() })),
+  renewLocalVideo: req(z.object({ lease: z.string() }), SuccessResponse),
+  stopLocalVideo: req(z.object({ lease: z.string() }), SuccessResponse),
+  startLocalStream: req(
+    z.object({
+      lease: z.string(),
+      sdp: z.string(),
+      cameras: z.array(z.enum(['road', 'wideRoad', 'driver'])).length(1),
+      bridge_services_out: z.array(z.string()).max(0),
+      inCar: z.boolean(),
+      privateLive: z.enum(['h264', 'jpeg']),
+    }),
+    z.object({ sdp: z.string(), type: z.string(), liveKeys: z.string(), time: z.number().optional() }),
   ),
   startStream: req(
     z.object({

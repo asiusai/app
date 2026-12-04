@@ -10,8 +10,9 @@ import { Button } from './ui.tsx'
 import type { AthenaCamera } from './webrtc.ts'
 import type { DeviceHomeInfo } from './device-home.tsx'
 import { useOnline } from './use-online.ts'
+import { canUseLocalVideo, LocalVideoConnection } from './local-video.ts'
 
-const LiveView = memo(function LiveView({ client, device, connected, camera }: { client: AppClient; device: string; connected: boolean; camera: AthenaCamera }) {
+const LiveView = memo(function LiveView({ client, device, connected, camera, local, onLocalRetry }: { client: AppClient; device: string; connected: boolean; camera: AthenaCamera; local?: LocalVideoConnection; onLocalRetry?: () => void }) {
   const view = useRef<HTMLDivElement>(null)
   const fullscreen = useVideoFullscreen(view)
   const cameraRef = useRef(camera)
@@ -51,7 +52,7 @@ const LiveView = memo(function LiveView({ client, device, connected, camera }: {
     }
     const start = () => {
       stop()
-      if (!connectedRef.current || document.hidden) return
+      if ((!connectedRef.current && !local) || document.hidden) return
       const startedGeneration = generation
       const current = () => generation === startedGeneration
       const buffer = new InCarStateBuffer()
@@ -123,6 +124,7 @@ const LiveView = memo(function LiveView({ client, device, connected, camera }: {
           () => getIceServers(client, device),
           receiveState,
           (message, retryable) => retry(false, message, retryable),
+          local,
         )
         videoStream.current.switchCamera(cameraRef.current)
         void videoStream.current.start()
@@ -147,7 +149,7 @@ const LiveView = memo(function LiveView({ client, device, connected, camera }: {
       document.removeEventListener('visibilitychange', visibility)
       window.removeEventListener('online', online)
     }
-  }, [client, device, attempt])
+  }, [client, device, attempt, local])
   useEffect(() => {
     if (recovery.current.failed) return
     if (connected && (!videoStream.current || !videoStream.current.active)) setAttempt((value) => value + 1)
@@ -173,11 +175,12 @@ const LiveView = memo(function LiveView({ client, device, connected, camera }: {
           <InCarDisplay
             frame={frame}
             lastFrameAt={lastFrameAt}
-            status={!connected ? 'Waiting for the device’s internet connection' : status}
+            status={!connected && !local ? 'Waiting for the device’s internet connection' : status}
             canvasRef={canvas}
             onRetry={() => {
               recovery.current = { retries: 0, failed: false }
-              setAttempt((value) => value + 1)
+              if (local?.released) onLocalRetry?.()
+              else setAttempt((value) => value + 1)
             }}
             videoFrame={videoFrame}
             videoStatus={videoStatus}
@@ -208,7 +211,13 @@ export function DeviceView({ client, device, networkConnected, home, camera, onC
     if (previous === camera || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const order = ['road', 'wideRoad', 'driver']
     const offset = order.indexOf(camera) > order.indexOf(previous) ? 24 : -24
-    const motion = pane.current?.animate([{ transform: `translateY(${offset}px)`, opacity: 0.6 }, { transform: 'translateY(0)', opacity: 1 }], { duration: 220, easing: 'ease-out' })
+    const motion = pane.current?.animate(
+      [
+        { transform: `translateY(${offset}px)`, opacity: 0.6 },
+        { transform: 'translateY(0)', opacity: 1 },
+      ],
+      { duration: 220, easing: 'ease-out' },
+    )
     return () => motion?.cancel()
   }, [camera])
   const online = useOnline()
@@ -222,17 +231,27 @@ export function DeviceView({ client, device, networkConnected, home, camera, onC
     const timer = setTimeout(() => setStopped(true), online ? 10000 : 0)
     return () => clearTimeout(timer)
   }, [networkConnected, online])
-  const live = !stopped && online && home.connected
+  // The device hotspot starts only from the user's tap. Leaving this view releases it.
+  const [local, setLocal] = useState<LocalVideoConnection>()
+  useEffect(() => () => void local?.release(), [local])
+  const startLocal = () => setLocal(new LocalVideoConnection(client, device))
+  const offline = !online || !networkConnected
+  const live = local !== undefined || (!stopped && online && home.connected)
   return (
     <section ref={pane} className="device-camera-pane" aria-label="Device live view">
       {live ? (
-        <LiveView client={client} device={device} connected={networkConnected} camera={camera} />
+        <LiveView client={client} device={device} connected={networkConnected} camera={camera} local={local} onLocalRetry={startLocal} />
       ) : (
         <div className="device-live-idle">
           <Camera size={34} className="text-[var(--sheet-muted)]" aria-hidden="true" />
           <p>{!home.connected ? 'Device not connected' : !online ? 'Connect this phone or browser to the internet to see live video.' : !networkConnected ? 'Connect the device to the internet to see live video.' : 'Connecting video'}</p>
+          {home.connected && offline && canUseLocalVideo(client, device) ? (
+            <Button variant="primary" onClick={startLocal}>
+              Use device Wi-Fi
+            </Button>
+          ) : null}
           {home.connected && online && !networkConnected ? (
-            <Button variant="primary" onClick={() => onControls('network')}>
+            <Button variant={canUseLocalVideo(client, device) ? 'secondary' : 'primary'} onClick={() => onControls('network')}>
               Open network settings
             </Button>
           ) : null}

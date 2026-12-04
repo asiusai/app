@@ -27,5 +27,6 @@ import UIKit
 final class AsiusBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(DeviceSessionPlugin())
+        bridge?.registerPluginInstance(LocalVideoWifiPlugin())
     }
 }

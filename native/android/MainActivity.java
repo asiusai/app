@@ -22,6 +22,7 @@ public class MainActivity extends BridgeActivity {
     @Override public void onCreate(Bundle savedInstanceState) {
         registerPlugin(DeviceSessionPlugin.class);
         registerPlugin(AppearancePlugin.class);
+        registerPlugin(LocalVideoWifiPlugin.class);
         super.onCreate(savedInstanceState);
         stopObserving = DeviceSession.get(this).observe(event -> {
             String type = event.optString("type");

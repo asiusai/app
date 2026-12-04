@@ -4,6 +4,7 @@ import type { AppClient } from './app-client.ts'
 import { getIceServers, VideoPreparationError } from './turn.ts'
 import { type AthenaCamera, stripMdnsCandidates, waitForIceGathering } from './webrtc.ts'
 import { parseInCarFrame, type InCarFrame } from './in-car-stream.ts'
+import type { LocalVideoConnection } from './local-video.ts'
 
 type TrackProcessor = { readable: ReadableStream<VideoFrame> }
 type ProcessorConstructor = new (options: { track: MediaStreamTrack; maxBufferSize: number }) => TrackProcessor
@@ -41,13 +42,21 @@ export class InCarVideo {
     private readonly loadIceServers = () => getIceServers(app, device),
     private readonly onState?: (frame: InCarFrame) => void,
     private readonly onDisconnect?: (message?: string, retryable?: boolean) => void,
+    private readonly local?: LocalVideoConnection,
   ) {}
 
   async start() {
     try {
       const demo = this.device === DEMO_DEVICE_PUBLIC_KEY
       if (demo && !processor() && !capture() && /Tesla|QtCarBrowser/i.test(globalThis.navigator?.userAgent ?? '')) throw new Error('This browser does not support live camera canvas frames')
-      const iceServers = await this.loadIceServers()
+      if (this.local) {
+        this.onStatus('Joining device Wi-Fi')
+        await this.local.connect()
+        if (this.closed) return
+        this.onStatus('Connecting camera')
+      }
+      // The device hotspot is a direct link: no TURN or STUN.
+      const iceServers = this.local ? [] : await this.loadIceServers()
       const format = demo ? undefined : await PrivateLive.format()
       if (this.closed) return
       const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' })
@@ -120,12 +129,11 @@ export class InCarVideo {
       if (this.closed) return
       const sdp = pc.localDescription?.sdp
       if (!sdp) throw new Error('Missing video offer')
-      const answer = (await this.app.callMethod(
-        this.device,
-        'startStream',
-        { sdp: stripMdnsCandidates(sdp), cameras: [this.camera], bridge_services_out: [], inCar: true, ...(format && { privateLive: format }) },
-        40000,
-      )) as RTCSessionDescriptionInit & { liveKeys?: string }
+      const request = { sdp: stripMdnsCandidates(sdp), cameras: [this.camera], bridge_services_out: [], inCar: true }
+      const answer =
+        this.local && format
+          ? await this.local.startStream({ ...request, privateLive: format })
+          : ((await this.app.callMethod(this.device, 'startStream', { ...request, ...(format && { privateLive: format }) }, 40000)) as RTCSessionDescriptionInit & { liveKeys?: string })
       if (this.closed) return
       if (format) {
         if (!answer.liveKeys) throw new Error('Update the device to use private Live')

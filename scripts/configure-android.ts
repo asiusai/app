@@ -56,12 +56,12 @@ let manifest = await readFile(manifestPath, 'utf8')
 
 const javaDirectory = new URL('../android/app/src/main/java/ai/asius/app/', import.meta.url)
 await mkdir(javaDirectory, { recursive: true })
-// Remove generated files that no longer have a native source.
-for (const file of ['BackgroundConnectionPlugin.java', 'PhoneLocation.java', 'core/PhoneGpsFix.kt', 'LocalVideoWifiPlugin.kt']) {
+// Remove generated collectors that no longer have a native source.
+for (const file of ['BackgroundConnectionPlugin.java', 'PhoneLocation.java', 'core/PhoneGpsFix.kt']) {
   await rm(new URL(file, javaDirectory), { force: true })
 }
 await rm(new URL('../android/app/src/test/java/ai/asius/app/core/PhoneGpsFixTest.kt', import.meta.url), { force: true })
-for (const file of ['MainActivity.java', 'BackgroundConnectionService.java', 'AppearancePlugin.java', 'DeviceSessionPlugin.kt']) {
+for (const file of ['MainActivity.java', 'BackgroundConnectionService.java', 'AppearancePlugin.java', 'DeviceSessionPlugin.kt', 'LocalVideoWifiPlugin.kt']) {
   await copyFile(new URL(`../native/android/${file}`, import.meta.url), new URL(file, javaDirectory))
 }
 await cp(new URL('../native/android/core/', import.meta.url), new URL('core/', javaDirectory), { recursive: true })
@@ -151,13 +151,17 @@ const permissions = `${permissionMarker}
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <!-- BLE scans are used only to discover Asius devices, never to derive location. -->
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
     <uses-permission
         android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation"
