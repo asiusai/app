@@ -41,7 +41,8 @@ type DeviceSettingsOptions = {
 
 // Device params arrive as strings; the app saves booleans and numbers.
 const paramKey = (value: unknown) => (value === true || value === 1 || value === '1' ? '1' : value === false || value === 0 || value === '0' ? '0' : JSON.stringify(value))
-const sameParam = (a: unknown, b: unknown) => paramKey(a) === paramKey(b)
+const sameParam = (reported: unknown, requested: unknown) =>
+  (typeof requested === 'number' && reported === String(requested)) || paramKey(reported) === paramKey(requested)
 
 export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, initialDeviceCache, liveState, setLiveState, rerender, callMethod, append }: DeviceSettingsOptions) {
   const selectedPeer = client.peers[to]
@@ -83,21 +84,18 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
 
   const saveParams = async (updates: Record<string, unknown>) => {
     const savedAt = Date.now()
-    setPendingParams((current) => ({ ...current, ...Object.fromEntries(Object.keys(updates).map((key) => [key, { value: updates[key], savedAt }])) }))
-    const drop = () => setPendingParams((current) => Object.fromEntries(Object.entries(current).filter(([key, entry]) => !(key in updates && entry.savedAt === savedAt))))
+    const pending = Object.fromEntries(Object.entries(updates).map(([key, value]) => [key, { value, savedAt }]))
+    setPendingParams((current) => ({ ...current, ...pending }))
     try {
       const result = (await callMethod('saveParams', { params_to_update: updates })) as Record<string, string>
       const failed = Object.values(result).find((value) => value.startsWith('error:'))
-      if (failed) {
-        drop()
-        throw new Error(failed)
-      }
+      if (failed) throw new Error(failed)
       if (!isSelectedPeer(selectedPeerKey.current, to)) return true
-      setLiveState((state) => (state ? { ...state, params: { ...(state.params ?? {}), ...updates } } : state))
+      // A successful RPC acknowledges the write. Only device telemetry confirms the displayed value.
       append(`saveParams: ${JSON.stringify(result)}`)
       return true
     } catch (error) {
-      drop()
+      setPendingParams((current) => Object.fromEntries(Object.entries(current).filter(([key, entry]) => entry !== pending[key])))
       append(`saveParams: ${error instanceof Error ? error.message : String(error)}`)
       return false
     }

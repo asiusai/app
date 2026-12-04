@@ -54,6 +54,7 @@ const client = {
     if (method === 'getTailscaleState') return Promise.resolve({running:false, connected:false});
     if (method === 'getParams') return Promise.resolve({UpdaterTargetBranch:'master'});
     if (method === 'getMessage') return Promise.resolve({[params.service]:{}});
+    if (method === 'saveParams' && 'LongitudinalPersonality' in params.params_to_update) return new Promise(resolve => { window.finishPersonalitySave = resolve });
     if (method === 'saveParams') return Promise.resolve({VoiceAlertsEnabled:'ok'});
     throw Error('Unexpected method: ' + method);
   },
@@ -82,6 +83,25 @@ root.render(React.createElement(BrowserRouter, null, React.createElement(Harness
   await page.evaluate(() => window.client.onevent('liveState', { ignition: false, params: {}, services: { deviceState: {}, peripheralState: {} } }, 'first'))
   await page.waitForFunction(() => window.session.ignitionOff)
   await page.evaluate(() => window.session.setMode('controls'))
+  const reportPersonality = (value) => page.evaluate((value) => {
+    window.client.onevent('liveState', { ignition: false, params: { LongitudinalPersonality: value }, services: { deviceState: {}, peripheralState: {} } }, 'first')
+  }, value)
+  const aggressive = page.getByRole('button', { name: 'Aggressive', exact: true })
+  await reportPersonality(1)
+  await aggressive.click()
+  await reportPersonality(1)
+  await page.evaluate(() => window.finishPersonalitySave({ LongitudinalPersonality: 'ok' }))
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await reportPersonality(1)
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.equal(await aggressive.getAttribute('aria-pressed'), 'true', 'cached telemetry after the save must not undo the tap')
+  await reportPersonality('0')
+  await page.waitForFunction(() => window.session.params.LongitudinalPersonality === '0')
+  await reportPersonality(2)
+  await page.getByRole('button', { name: 'Relaxed', pressed: true }).waitFor()
+  await aggressive.click()
+  await page.evaluate(() => window.finishPersonalitySave({ LongitudinalPersonality: 'error: rejected' }))
+  await page.getByRole('button', { name: 'Relaxed', pressed: true }).waitFor()
   await page.getByText('No calibration data is available from the device yet.').waitFor()
   await page.evaluate(() => {
     const savedCalibration = { calStatus: 'recalibrating', calPerc: 35, rpyCalib: [0, 0.1, 0], height: [1.25] }
