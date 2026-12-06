@@ -1,4 +1,5 @@
 import type { OpenpilotModel, OverlayCalibration } from './openpilot-overlay/index.tsx'
+import { smoothModels } from './openpilot-overlay/smooth.ts'
 import type { InCarState } from './in-car-stream.ts'
 
 export type RouteLogFrame = {
@@ -255,6 +256,7 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
   result.gps.sort((a, b) => a.time - b.time)
   result.telemetry.sort((a, b) => a.time - b.time)
   result.frames.sort((a, b) => a.time - b.time)
+  if (hasFullModel) result.frames = smoothModels(result.frames)
   result.stateFrames!.sort((a, b) => a.time - b.time)
   return result
 }
