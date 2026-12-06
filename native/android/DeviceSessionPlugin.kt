@@ -5,8 +5,14 @@ import ai.asius.app.core.DeviceSession
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.*
+import android.companion.AssociationInfo
+import android.companion.AssociationRequest
+import android.companion.BluetoothLeDeviceFilter
+import android.companion.CompanionDeviceManager
+import android.content.IntentSender
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -14,7 +20,9 @@ import android.os.ParcelUuid
 import android.widget.ArrayAdapter
 import com.getcapacitor.*
 import com.getcapacitor.annotation.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 @CapacitorPlugin(name = "DeviceSession", permissions = [
@@ -24,6 +32,7 @@ import org.json.JSONObject
 class DeviceSessionPlugin : Plugin() {
     private lateinit var session: DeviceSession
     private var picker: AlertDialog? = null
+    private var associating = false
     private var stopScan: (() -> Unit)? = null
     private var eventSink: ((JSONObject) -> Unit)? = null
     override fun load() {
@@ -96,15 +105,39 @@ class DeviceSessionPlugin : Plugin() {
     }
     private fun connectAddress(call: PluginCall, address: String) = run(call) {
         checkIdentity(call)
-        session.connectBluetooth(address, call.getString("peer"), call.getBoolean("startPairing", false) == true)
+        val pairing = call.getBoolean("startPairing", false) == true
+        if (pairing) bondFirst(address)
+        session.connectBluetooth(address, call.getString("peer"), pairing)
+    }
+
+    /**
+     * Pairing starts the bond from the app before the GATT connection. A device that still holds a
+     * key for this phone asks for security on connect; Android shows that request only as an
+     * easy-to-miss notification, and the pairing then times out after 30 seconds.
+     */
+    @SuppressLint("MissingPermission")
+    private suspend fun bondFirst(address: String) {
+        val device = context.getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice(address)
+        if (device.bondState != BluetoothDevice.BOND_NONE) return
+        // The device also has classic Bluetooth. The public createBond() can bond over BR/EDR, and the
+        // GATT link then fails LE security. Bond on LE, which the Asius service uses.
+        val started = runCatching { BluetoothDevice::class.java.getMethod("createBond", Int::class.javaPrimitiveType).invoke(device, BluetoothDevice.TRANSPORT_LE) as Boolean }
+            .getOrElse { device.createBond() }
+        check(started) { "Could not open the system Bluetooth pairing prompt" }
+        withTimeout(65000) {
+            withTimeout(5000) { while (device.bondState == BluetoothDevice.BOND_NONE) delay(100) }
+            while (device.bondState == BluetoothDevice.BOND_BONDING) delay(200)
+        }
+        check(device.bondState == BluetoothDevice.BOND_BONDED) { "Bluetooth pairing did not finish. Match the six digits on your phone, then hold the device button for three seconds." }
     }
     @SuppressLint("MissingPermission")
     private fun pick(call: PluginCall) {
-        check(picker == null) { "The Bluetooth picker is already open" }
+        check(picker == null && !associating) { "The Bluetooth picker is already open" }
         val adapter = context.getSystemService(BluetoothManager::class.java).adapter
         check(adapter?.isEnabled == true) { "Turn on Bluetooth" }
-        val scanner = adapter.bluetoothLeScanner ?: error("Bluetooth scanning is unavailable")
         val pairing = call.getBoolean("startPairing", false) == true
+        if (pairing && Build.VERSION.SDK_INT >= 33) return associate(call)
+        val scanner = adapter.bluetoothLeScanner ?: error("Bluetooth scanning is unavailable")
         val services = if (pairing) listOf(BleLink.PAIRING) else listOf(BleLink.SERVICE, BleLink.PAIRING)
         val addresses = mutableListOf<String>()
         val labels = ArrayAdapter<String>(activity, android.R.layout.simple_list_item_1)
@@ -129,6 +162,50 @@ class DeviceSessionPlugin : Plugin() {
         catch (error: Exception) { resolved = true; dialog.dismiss(); throw error }
         handler.postDelayed({ stopScan?.invoke(); if (addresses.isEmpty()) dialog.setTitle(if (pairing) "No device in pairing mode. Enable pairing and try again." else "No saved device found. Check device power.") }, 20000)
     }
+    /**
+     * Pairing selects the device in the companion device picker. The association lets Android 15+
+     * remove a bond that this app install does not own, so Android asks for a fresh comparison.
+     */
+    @SuppressLint("MissingPermission")
+    @androidx.annotation.RequiresApi(33)
+    private fun associate(call: PluginCall) {
+        val manager = context.getSystemService(CompanionDeviceManager::class.java) ?: error("Bluetooth device selection is unavailable")
+        val filter = BluetoothLeDeviceFilter.Builder().setScanFilter(ScanFilter.Builder().setServiceUuid(ParcelUuid(BleLink.PAIRING)).build()).build()
+        associating = true
+        manager.associate(AssociationRequest.Builder().addDeviceFilter(filter).build(), context.mainExecutor, object : CompanionDeviceManager.Callback() {
+            override fun onAssociationPending(sender: IntentSender) {
+                try { activity.startIntentSenderForResult(sender, 0, null, 0, 0, 0) }
+                catch (error: Exception) { associating = false; call.reject(error.message ?: "Bluetooth selection failed") }
+            }
+            override fun onAssociationCreated(association: AssociationInfo) {
+                associating = false
+                val address = association.deviceMacAddress?.toString()?.uppercase()
+                if (address == null) { call.reject("No Bluetooth device was selected"); return }
+                run(call) {
+                    checkIdentity(call)
+                    resetForeignBond(manager, association.id, address)
+                    bondFirst(address)
+                    session.connectBluetooth(address, call.getString("peer"), true)
+                }
+            }
+            override fun onFailure(error: CharSequence?) {
+                associating = false
+                call.reject("Bluetooth selection cancelled")
+            }
+        })
+    }
+
+    /** A bond this app install did not create cannot prove a fresh pairing. Android 15+ can remove it. */
+    @SuppressLint("MissingPermission")
+    private suspend fun resetForeignBond(manager: CompanionDeviceManager, association: Int, address: String) {
+        val device = context.getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice(address)
+        if (device.bondState != BluetoothDevice.BOND_BONDED || Build.VERSION.SDK_INT < 35) return
+        val saved = session.snapshot().getJSONObject("bluetoothDevices")
+        if (saved.keys().asSequence().any { saved.optString(it).equals(address, ignoreCase = true) }) return
+        check(manager.removeBond(association)) { "Could not reset the old Bluetooth pairing. Forget this device in your phone's Bluetooth settings and try again." }
+        withTimeout(10000) { while (device.bondState != BluetoothDevice.BOND_NONE) delay(100) }
+    }
+
     override fun handleOnDestroy() {
         picker?.dismiss()
         stopScan?.invoke()

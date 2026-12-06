@@ -159,6 +159,8 @@ const permissions = `${permissionMarker}
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Pairing uses the companion device picker, which can reset a stale bond. -->
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
 
     <!-- BLE scans are used only to discover Asius devices, never to derive location. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
