@@ -36,7 +36,14 @@ export class LocalVideoConnection {
   }
 
   private async join() {
-    const details = OPENPILOT_METHODS.startLocalVideo.result.parse(await this.client.callMethod(this.device, 'startLocalVideo', undefined, 45000))
+    // A failed start ends this connection, so a retry starts a new one.
+    const details = await this.client
+      .callMethod(this.device, 'startLocalVideo', undefined, 45000)
+      .then((result) => OPENPILOT_METHODS.startLocalVideo.result.parse(result))
+      .catch(async (error: unknown) => {
+        await this.release()
+        throw error
+      })
     this.lease = details.lease
     if (this.closed) {
       await this.release()

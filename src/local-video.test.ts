@@ -66,3 +66,22 @@ test('a declined Wi-Fi join stops the device hotspot', async () => {
   expect(calls.map(([method]) => method)).toEqual(['startLocalVideo', 'stopLocalVideo'])
   expect(link.released).toBe(false)
 })
+
+test('a failed hotspot start releases the connection so a retry starts a new one', async () => {
+  const joins: unknown[] = []
+  const callMethod = async (_device: string, method: string) => {
+    if (method === 'startLocalVideo') throw new Error('Another app is using local video Wi-Fi')
+    return { success: 1 }
+  }
+  const failing = new LocalVideoConnection({ callMethod } as unknown as AppClient, 'device', {
+    connect: async (options) => {
+      joins.push(options)
+      return { address: '192.168.43.10' }
+    },
+    disconnect: async () => {},
+    routeAnswer: async ({ sdp }) => ({ sdp }),
+  })
+  await expect(failing.connect()).rejects.toThrow('Another app is using local video Wi-Fi')
+  expect(failing.released).toBe(true)
+  expect(joins).toEqual([])
+})

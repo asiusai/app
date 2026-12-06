@@ -129,7 +129,9 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
         videoStream.current.switchCamera(cameraRef.current)
         void videoStream.current.start()
         watchdog = setInterval(() => {
-          if (videoStream.current?.active && performance.now() - lastVideoAt > 5000) retry(true)
+          // The hotspot join has its own native timeout. The stream gets its full startup window after it.
+          if (videoStream.current?.waitingForLocalWifi) lastVideoAt = performance.now() + 15000
+          else if (videoStream.current?.active && performance.now() - lastVideoAt > 5000) retry(true)
         }, 1000)
         return
       }

@@ -30,8 +30,13 @@ export class InCarVideo {
   private lastDecodedFrames = 0
   private decodedAt = 0
   private statsTimer?: ReturnType<typeof setInterval>
+  private joiningWifi = false
   get active() {
     return !this.closed
+  }
+  /** Joining the device hotspot can wait for the user to approve Android's Wi-Fi prompt. */
+  get waitingForLocalWifi() {
+    return this.joiningWifi
   }
   constructor(
     private readonly app: AppClient,
@@ -51,7 +56,12 @@ export class InCarVideo {
       if (demo && !processor() && !capture() && /Tesla|QtCarBrowser/i.test(globalThis.navigator?.userAgent ?? '')) throw new Error('This browser does not support live camera canvas frames')
       if (this.local) {
         this.onStatus('Joining device Wi-Fi')
-        await this.local.connect()
+        this.joiningWifi = true
+        try {
+          await this.local.connect()
+        } finally {
+          this.joiningWifi = false
+        }
         if (this.closed) return
         this.onStatus('Connecting camera')
       }
