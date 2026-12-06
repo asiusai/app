@@ -111,8 +111,11 @@ export default defineConfig(({ mode }) => ({
   server: {
     // Native generation and retired local build output must not reload the web app.
     watch: { ignored: ['android', 'ios', '.cabana-build'].map((directory) => resolve(import.meta.dirname, directory, '**')) },
+    // Loopback only. Tailscale Serve publishes the same port at https://john.tail086968.ts.net:<port>.
+    host: '127.0.0.1',
     port: 4100,
     strictPort: true,
+    allowedHosts: ['john.tail086968.ts.net'],
   },
   resolve: {
     dedupe: ['react', 'react-dom'],

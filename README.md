@@ -44,7 +44,8 @@ bun run dev
 ```
 
 Open `http://localhost:4100`. Web Bluetooth needs a supported browser and a secure context, such as HTTPS or localhost.
-The development server listens only locally. Use `bun run dev --host` to reach it from another device.
+The development server listens only on `127.0.0.1`. To reach it from another device, publish the same port with Tailscale Serve:
+`sudo tailscale serve --bg --https=4100 http://127.0.0.1:4100`. Do not use `--host`; it conflicts with Tailscale Serve on that port.
 
 ## Configuration
 
