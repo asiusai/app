@@ -1,3 +1,5 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const apk = process.argv[2]
@@ -39,4 +41,22 @@ const descriptor = resources.match(/^[ \t]*resource (0x[0-9a-f]+) ai\.asius\.app
 if (!descriptor) throw new Error('Android Auto descriptor resource is missing')
 const automotive = await run('aapt', ['dump', 'xmltree', apk, descriptor[2]])
 if (!automotive.includes('"template"')) throw new Error('Android Auto template support is missing')
-console.log('Verified signed, non-debuggable release APK with connection notification permissions, Android Auto and cluster declarations.')
+// R8 must keep Capacitor's annotation types. Otherwise it folds the plugin permission lookups to
+// "no permissions", and Bluetooth and Wi-Fi permission requests silently do nothing.
+const dex = await Promise.all(
+  entries
+    .split('\n')
+    .filter((entry) => /^classes\d*\.dex$/.test(entry))
+    .map(async (entry) => {
+      const directory = await mkdtemp(join(tmpdir(), 'asius-dex-'))
+      try {
+        const extract = Bun.spawn(['unzip', '-o', '-q', apk, entry, '-d', directory], { stderr: 'pipe' })
+        if ((await extract.exited) !== 0) throw new Error(`Could not extract ${entry}`)
+        return await run('dexdump', ['-d', join(directory, entry)])
+      } finally {
+        await rm(directory, { recursive: true, force: true })
+      }
+    }),
+)
+if (!dex.some((code) => code.includes('Lcom/getcapacitor/annotation/CapacitorPlugin;.permissions:()'))) throw new Error('R8 removed Capacitor plugin permission lookups')
+console.log('Verified signed, non-debuggable release APK with connection notification permissions, Capacitor plugin permissions, Android Auto and cluster declarations.')

@@ -104,6 +104,7 @@ gradle = gradle.replace(/^\s*implementation ["']com\.google\.android\.gms:play-s
 await copyFile(new URL('../native/android/release-signing.gradle', import.meta.url), new URL('../android/app/release-signing.gradle', import.meta.url))
 if (!gradle.includes("apply from: 'release-signing.gradle'")) gradle += "\napply from: 'release-signing.gradle'\n"
 await copyFile(new URL('../native/android/release-build.gradle', import.meta.url), new URL('../android/app/release-build.gradle', import.meta.url))
+await copyFile(new URL('../native/android/proguard-rules.pro', import.meta.url), new URL('../android/app/asius-proguard-rules.pro', import.meta.url))
 if (!gradle.includes("apply from: 'release-build.gradle'")) gradle += "\napply from: 'release-build.gradle'\n"
 const rootGradlePath = new URL('../android/build.gradle', import.meta.url)
 let rootGradle = await readFile(rootGradlePath, 'utf8')

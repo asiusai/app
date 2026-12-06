@@ -3,8 +3,8 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            // Replace Capacitor's default rules, which disable optimization.
-            setProguardFiles([getDefaultProguardFile('proguard-android-optimize.txt'), file('proguard-rules.pro')])
+            // Replace Capacitor's default rules, which disable optimization. Keep its reflected annotations.
+            setProguardFiles([getDefaultProguardFile('proguard-android-optimize.txt'), file('proguard-rules.pro'), file('asius-proguard-rules.pro')])
         }
     }
     splits {
