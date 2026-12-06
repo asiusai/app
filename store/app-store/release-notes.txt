@@ -1,2 +1,3 @@
-The app now takes less space on your phone.
-Demo videos and driving data download when needed. An internet connection is required to load them.
+Double-tap the live video to open it in fullscreen. Speed, alerts, and the next turn stay on the screen.
+Swipe up or down in fullscreen to change the camera.
+Recordings are larger in fullscreen, and the controls hide during playback.
