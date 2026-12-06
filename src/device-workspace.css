@@ -522,6 +522,9 @@
 }
 .device-live-stage {
   touch-action: manipulation;
+  /* Double-click toggles fullscreen; it must not select the status text. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* Header: car logo, connection, device indicators, and the Map and Camera switch. */

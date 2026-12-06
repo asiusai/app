@@ -1,6 +1,6 @@
 import { useVideoFullscreen } from './use-video-fullscreen.ts'
 import { Camera } from 'lucide-react'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useContext, useEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
 import { InCarVideo } from './in-car-video.ts'
 import { InCarDisplay } from './in-car.tsx'
@@ -11,10 +11,11 @@ import type { AthenaCamera } from './webrtc.ts'
 import type { DeviceHomeInfo } from './device-home.tsx'
 import { useOnline } from './use-online.ts'
 import { canUseLocalVideo, LocalVideoConnection } from './local-video.ts'
+import { LiveCameraSwipe, LiveFullscreenOverlay } from './live-overlay.tsx'
 
 const LiveView = memo(function LiveView({ client, device, connected, camera, local, onLocalRetry }: { client: AppClient; device: string; connected: boolean; camera: AthenaCamera; local?: LocalVideoConnection; onLocalRetry?: () => void }) {
   const view = useRef<HTMLDivElement>(null)
-  const fullscreen = useVideoFullscreen(view)
+  const fullscreen = useVideoFullscreen(view, useContext(LiveCameraSwipe))
   const cameraRef = useRef(camera)
   const [frame, setFrame] = useState<InCarFrame>()
   const [status, setStatus] = useState('Connecting to device')
@@ -188,6 +189,7 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
             videoStatus={videoStatus}
             videoError={videoError}
           />
+          {fullscreen.fullscreen ? <LiveFullscreenOverlay /> : null}
         </div>
       </div>
     </div>

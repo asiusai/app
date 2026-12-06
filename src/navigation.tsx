@@ -1,5 +1,5 @@
 import { ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, CornerUpRight, Flag, History, LoaderCircle, MapPin, RotateCcw, RotateCw, Search, X } from 'lucide-react'
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { AppClient } from './app-client.ts'
 import { drivingNotices, type DeviceHomeInfo } from './device-home.tsx'
@@ -30,6 +30,7 @@ import {
 import { Button } from './ui.tsx'
 import './navigation.css'
 import { formatTime } from './time-format.ts'
+import { LiveCameraSwipe, LiveOverlay } from './live-overlay.tsx'
 
 const NavigationMap = lazy(() => import('./navigation-map.tsx'))
 const isEnabled = (value: unknown) => value === true || value === 1 || value === '1'
@@ -145,6 +146,9 @@ function HomeSheet({ sidebar, children }: { sidebar?: HTMLElement | null; childr
 
 export default function NavigationHome({ client, device, home, active, camera, liveCamera, onSwipeCamera, onCycleCamera, onDriverCamera, onNavigate, sidebar, viewSwitch, liveView, children }: Props) {
   const [now, setNow] = useState(Date.now)
+  const swipeTarget = useRef(onSwipeCamera)
+  swipeTarget.current = onSwipeCamera
+  const swipeCamera = useCallback((step: 1 | -1) => swipeTarget.current(step), [])
   const { position, destination: current, instruction: deviceInstruction, metric, fresh, started } = navigationState(home, now)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Suggestion[]>([])
@@ -403,6 +407,20 @@ export default function NavigationHome({ client, device, home, active, camera, l
   const engaged = started && home.liveState?.services?.selfdriveState?.enabled === true
   const border = drivingBorder(alert && alert.tone !== 'info' ? (alert.tone === 'error' ? 'error' : 'warning') : engaged ? 'engaged' : undefined)
   const places = recent?.device === device ? recent.places : undefined
+  const banners = (
+    <>
+      {instruction ? <NavigationGuidance home={{ ...home, now }} next={routeDirections(preview?.route, instruction)[1]} /> : null}
+      <DrivingAlert notice={alert} />
+    </>
+  )
+  const hud = <HomeHud home={home} now={now} speedLimit={roadSpeedLimit(position, preview?.route, metric)} camera={camera} liveCamera={liveCamera} onCycleCamera={onCycleCamera} onDriverCamera={onDriverCamera} />
+  // Live fullscreen repeats everything over the video except the Map and Camera switch.
+  const overlay = (
+    <>
+      <div className="home-stage-top">{banners}</div>
+      {hud}
+    </>
+  )
   const placeRows = (items: Destination[]) =>
     items.map((place) => (
       <Button key={`${place.latitude},${place.longitude}`} disabled={busy || !fresh} onClick={() => void choose(place)}>
@@ -484,13 +502,16 @@ export default function NavigationHome({ client, device, home, active, camera, l
               />
             </Suspense>
           </div>
-          {camera ? liveView : null}
+          {camera ? (
+            <LiveCameraSwipe.Provider value={swipeCamera}>
+              <LiveOverlay.Provider value={{ content: overlay, border }}>{liveView}</LiveOverlay.Provider>
+            </LiveCameraSwipe.Provider>
+          ) : null}
           <div className="home-stage-top">
             {viewSwitch}
-            {instruction ? <NavigationGuidance home={{ ...home, now }} next={routeDirections(preview?.route, instruction)[1]} /> : null}
-            <DrivingAlert notice={alert} />
+            {banners}
           </div>
-          <HomeHud home={home} now={now} speedLimit={roadSpeedLimit(position, preview?.route, metric)} camera={camera} liveCamera={liveCamera} onCycleCamera={onCycleCamera} onDriverCamera={onDriverCamera} />
+          {hud}
         </div>
       </div>
       <HomeSheet sidebar={sidebar}>

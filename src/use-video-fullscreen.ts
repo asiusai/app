@@ -3,8 +3,8 @@ import { videoOrientation } from './video-orientation.ts'
 import './video-fullscreen.css'
 
 // Keep the existing canvas and stream mounted through fullscreen transitions.
-export function useVideoFullscreen(view: RefObject<HTMLDivElement | null>) {
-  const [landscape, setLandscape] = useState(() => matchMedia('(orientation: landscape)').matches)
+// A vertical swipe in fullscreen exits, or with `onVerticalSwipe` steps through views (up = next).
+export function useVideoFullscreen(view: RefObject<HTMLDivElement | null>, onVerticalSwipe?: (step: 1 | -1) => void) {
   const [fullscreen, setFullscreen] = useState(false)
   const active = useRef(false)
   const entering = useRef(false)
@@ -74,7 +74,6 @@ export function useVideoFullscreen(view: RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     const orientation = matchMedia('(orientation: landscape)')
     const rotate = () => {
-      setLandscape(orientation.matches)
       lastTap.current = undefined
       swipe.current = undefined
     }
@@ -150,14 +149,16 @@ export function useVideoFullscreen(view: RefObject<HTMLDivElement | null>) {
         // The portrait fallback rotates the content by 90 degrees.
         const down = start.rotated ? -dx : dy
         const across = start.rotated ? dy : dx
-        if (active.current && down >= 64 && down > Math.abs(across) * 1.25) {
+        if (active.current && Math.abs(down) >= 64 && Math.abs(down) > Math.abs(across) * 1.25) {
           event.preventDefault()
-          exit()
+          if (onVerticalSwipe) onVerticalSwipe(down < 0 ? 1 : -1)
+          else if (down > 0) exit()
         }
         return
       }
     }
-    if (!doubleTap || event.pointerType === 'mouse' || !event.isPrimary || !landscape || interactive(event.target)) return
+    // Double-tap toggles fullscreen in any orientation. Fullscreen always shows the video in landscape.
+    if (!doubleTap || event.pointerType === 'mouse' || !event.isPrimary || interactive(event.target)) return
     const previous = lastTap.current
     const next = { time: performance.now(), x: event.clientX, y: event.clientY }
     if (previous && next.time - previous.time < 300 && Math.hypot(next.x - previous.x, next.y - previous.y) < 32) {
@@ -166,7 +167,7 @@ export function useVideoFullscreen(view: RefObject<HTMLDivElement | null>) {
     } else lastTap.current = next
   }
   const onDoubleClick = (event: MouseEvent) => {
-    if (landscape && lastPointerType.current === 'mouse' && !(event.target as Element).closest('button')) toggle()
+    if (lastPointerType.current === 'mouse' && !(event.target as Element).closest('button')) toggle()
   }
   return { fullscreen, toggle, exit, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onClickCapture, onDoubleClick }
 }
