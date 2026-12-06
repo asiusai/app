@@ -4,6 +4,12 @@ import type { RouteGpsPoint, RouteLog, RouteTelemetry } from './route-log.ts'
 export type Journey = ReturnType<typeof routeJourney>
 export type JourneyInterval = { start: number; end: number; state: 'engaged' | 'override' | 'alert' | 'disengaged'; alert?: string }
 
+/**
+ * The map in a bottom corner of the video, as shares of the corner width. Playback on every
+ * platform and clip export draw it alike. Marker sizes include their border.
+ */
+export const insetMap = { padding: 0.05, line: 0.012, endpoint: 0.035, endpointBorder: 0.007, playhead: 0.05, playheadBorder: 0.007 }
+
 // Logs use monotonic device timestamps; the encoder index anchors each minute
 // to the video. Never use wall-clock time to align recorded telemetry.
 export function routeJourney(logs: Map<number, RouteLog>, start: number, duration: number) {

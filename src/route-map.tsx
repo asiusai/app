@@ -2,12 +2,13 @@ import { Map as GLMap, Marker, LngLat, LngLatBounds, type RasterTileSource } fro
 import { useEffect, useRef, useState } from 'react'
 import { mapAccessToken, mapApiUrl } from './mapbox.ts'
 import type { Journey } from './route-journey.ts'
-import { journeyPosition } from './route-journey.ts'
+import { insetMap, journeyPosition } from './route-journey.ts'
 import 'mapbox-gl/dist/mapbox-gl.css'
 
 /**
  * `fixed` maps sit on the video: the view never pans or zooms. Clicking the path and dragging
- * the playhead still seek. `inset` is the small bottom view, with tighter padding.
+ * the playhead still seek. `inset` is the bottom corner view: it only shows the route, sized
+ * by `insetMap`, so every platform and the clip export look the same.
  */
 export default function RouteMap({
   journey,
@@ -19,7 +20,7 @@ export default function RouteMap({
 }: {
   journey: Journey
   time: number
-  onSeek: (time: number) => void
+  onSeek?: (time: number) => void
   onDraggingChange?: (dragging: boolean) => void
   inset?: boolean
   fixed?: boolean
@@ -77,6 +78,7 @@ export default function RouteMap({
         dragRotate: false,
         renderWorldCopies: false,
         attributionControl: false,
+        interactive: !inset,
       })
     } catch {
       setNotice('Map unavailable. Playback is still available.')
@@ -96,15 +98,26 @@ export default function RouteMap({
     instance.on('sourcedata', (event) => {
       if (event.sourceId === 'basemap' && event.sourceDataType === 'content' && event.tile) setNotice('')
     })
-    instance.on('click', 'route', (event) => {
-      const path = journey.paths[Number(event.features?.[0]?.properties?.path)]
-      if (!path?.length) return
-      const nearest = path.reduce((best, point) => (event.lngLat.distanceTo(new LngLat(point.longitude, point.latitude)) < event.lngLat.distanceTo(new LngLat(best.longitude, best.latitude)) ? point : best))
-      seek.current(Math.max(0, nearest.time))
-    })
+    if (!inset)
+      instance.on('click', 'route', (event) => {
+        const path = journey.paths[Number(event.features?.[0]?.properties?.path)]
+        if (!path?.length) return
+        const nearest = path.reduce((best, point) => (event.lngLat.distanceTo(new LngLat(point.longitude, point.latitude)) < event.lngLat.distanceTo(new LngLat(best.longitude, best.latitude)) ? point : best))
+        seek.current?.(Math.max(0, nearest.time))
+      })
     const bounds = new LngLatBounds()
     for (const point of journey.gps) bounds.extend([point.longitude, point.latitude])
-    instance.fitBounds(bounds, { padding: inset ? 14 : 40, maxZoom: 16, duration: 0 })
+    const container = host.current
+    // The inset scales with its width: line, markers, and padding are shares of it.
+    const layout = () => {
+      instance.resize()
+      if (!inset) return
+      const width = container.clientWidth
+      for (const [name, share] of Object.entries(insetMap)) container.style.setProperty(`--route-map-${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`, `${share * width}px`)
+      if (instance.getLayer('route')) instance.setPaintProperty('route', 'line-width', insetMap.line * width)
+      instance.fitBounds(bounds, { padding: insetMap.padding * width, maxZoom: 16, duration: 0 })
+    }
+    if (!inset) instance.fitBounds(bounds, { padding: 40, maxZoom: 16, duration: 0 })
     const endpoints = (
       [
         [journey.gps[0], '#34d399', 'Start'],
@@ -119,9 +132,9 @@ export default function RouteMap({
     })
     const element = document.createElement('div')
     element.className = 'route-map-playhead'
-    element.title = 'Drag to seek video'
+    if (!inset) element.title = 'Drag to seek video'
     element.append(document.createElement('span'))
-    const playhead = new Marker({ element, draggable: true }).setLngLat([journey.gps[0].longitude, journey.gps[0].latitude]).addTo(instance)
+    const playhead = new Marker({ element, draggable: !inset }).setLngLat([journey.gps[0].longitude, journey.gps[0].latitude]).addTo(instance)
     marker.current = playhead
     const point = journeyPosition(journey.gps, position.current)
     element.style.visibility = point ? '' : 'hidden'
@@ -139,16 +152,18 @@ export default function RouteMap({
       playhead.setLngLat([selected.longitude, selected.latitude])
       if (selected.time !== lastSeekTime) {
         lastSeekTime = selected.time
-        seek.current(Math.max(0, selected.time))
+        seek.current?.(Math.max(0, selected.time))
       }
     })
     playhead.on('dragend', () => {
       dragging.current = false
       onDraggingChange?.(false)
-      seek.current(Math.max(0, selected.time))
+      seek.current?.(Math.max(0, selected.time))
     })
-    const observer = new ResizeObserver(() => instance.resize())
-    observer.observe(host.current)
+    layout()
+    instance.on('style.load', layout)
+    const observer = new ResizeObserver(layout)
+    observer.observe(container)
     return () => {
       observer.disconnect()
       themeObserver.disconnect()

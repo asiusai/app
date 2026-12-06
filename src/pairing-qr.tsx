@@ -3,6 +3,7 @@ import scannerWasm from 'zxing-wasm/reader/zxing_reader.wasm?url'
 import QRCode from 'qrcode'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from './ui.tsx'
+import { blankPoster } from './blank-poster.ts'
 
 export const QRScanner = ({ onUrl, caption = 'Scan the QR code' }: { onUrl: (url: string) => boolean; caption?: string }) => {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -79,7 +80,7 @@ export const QRScanner = ({ onUrl, caption = 'Scan the QR code' }: { onUrl: (url
   return (
     <div className="grid gap-3">
       <div className="relative aspect-square max-h-[min(48svh,24rem)] overflow-hidden rounded-2xl bg-black">
-        <video ref={videoRef} muted playsInline className="h-full w-full object-cover" />
+        <video ref={videoRef} muted playsInline poster={blankPoster} className="h-full w-full object-cover" />
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <div className="size-[65%] rounded-xl border-2 border-white/80" />
         </div>

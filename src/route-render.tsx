@@ -10,7 +10,7 @@ import { cameraKind } from './route-cameras.ts'
 import { type RouteLog, type RouteLogFrame } from './route-log.ts'
 import { routeOverlayFrame } from './route-overlay-frame.ts'
 import { RouteVideoOverlay, routeDrivingTone } from './route-video-overlay.tsx'
-import { journeyPosition, type Journey } from './route-journey.ts'
+import { insetMap, journeyPosition, type Journey } from './route-journey.ts'
 import { mapAccessToken, mapApiUrl } from './mapbox.ts'
 import type { ExportCamera, ExportView, RouteExportProps } from './route-export.tsx'
 import { demoAssetUrl } from './demo-asset.ts'
@@ -241,16 +241,22 @@ class CameraFrames {
   }
 }
 
+type MapSizes = typeof insetMap
+
 // The route map for exports: raster tiles, the recorded path, and the playhead, drawn on a canvas.
+// `inset` draws the bottom corner map with the playback sizes.
 class MapFrames {
   private constructor(
     private readonly background: HTMLCanvasElement,
     private readonly point: (time: number) => [number, number] | undefined,
-    private readonly scale: number,
+    private readonly sizes: MapSizes,
   ) {}
 
-  static async create(journey: Journey, width: number, height: number, signal: AbortSignal) {
+  static async create(journey: Journey, width: number, height: number, signal: AbortSignal, inset = false) {
     const scale = Math.max(1, width / 400)
+    const sizes: MapSizes = inset
+      ? (Object.fromEntries(Object.entries(insetMap).map(([name, share]) => [name, share * width])) as MapSizes)
+      : { padding: 14 * scale, line: 3 * scale, endpoint: 12 * scale, endpointBorder: 2 * scale, playhead: 17 * scale, playheadBorder: 3 * scale }
     const canvas = document.createElement('canvas')
     canvas.width = Math.round(width)
     canvas.height = Math.round(height)
@@ -259,11 +265,11 @@ class MapFrames {
     context.fillRect(0, 0, canvas.width, canvas.height)
     const world = (latitude: number, longitude: number): [number, number] => [(longitude + 180) / 360, (1 - Math.log(Math.tan(Math.PI / 4 + (latitude * Math.PI) / 360)) / Math.PI) / 2]
     const points = journey.gps.map((point) => world(point.latitude, point.longitude))
-    if (!points.length) return new MapFrames(canvas, () => undefined, scale)
+    if (!points.length) return new MapFrames(canvas, () => undefined, sizes)
     const xs = points.map(([x]) => x),
       ys = points.map(([, y]) => y)
     const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
-    const padding = 14 * scale
+    const padding = sizes.padding
     const fit = (span: number, size: number) => (span > 0 ? Math.log2((size - 2 * padding) / (span * 512)) : 16)
     const zoom = Math.min(16, fit(maxX - minX, canvas.width), fit(maxY - minY, canvas.height))
     const worldSize = 512 * 2 ** zoom
@@ -297,7 +303,7 @@ class MapFrames {
     context.lineCap = 'round'
     context.lineJoin = 'round'
     context.strokeStyle = '#3889ff'
-    context.lineWidth = 3 * scale
+    context.lineWidth = sizes.line
     for (const path of journey.paths) {
       if (path.length < 2) continue
       context.beginPath()
@@ -314,10 +320,10 @@ class MapFrames {
     ] as const) {
       const [x, y] = pixel(world(point.latitude, point.longitude))
       context.beginPath()
-      context.arc(x, y, 5 * scale, 0, Math.PI * 2)
+      context.arc(x, y, (sizes.endpoint - sizes.endpointBorder) / 2, 0, Math.PI * 2)
       context.fillStyle = color
       context.fill()
-      context.lineWidth = 2 * scale
+      context.lineWidth = sizes.endpointBorder
       context.strokeStyle = '#15171c'
       context.stroke()
     }
@@ -327,7 +333,7 @@ class MapFrames {
         const point = journeyPosition(journey.gps, time)
         return point ? pixel(world(point.latitude, point.longitude)) : undefined
       },
-      scale,
+      sizes,
     )
   }
 
@@ -339,10 +345,10 @@ class MapFrames {
     const point = this.point(time)
     if (!point) return
     context.beginPath()
-    context.arc(x + point[0] * sx, y + point[1] * sy, 7 * this.scale * sx, 0, Math.PI * 2)
+    context.arc(x + point[0] * sx, y + point[1] * sy, ((this.sizes.playhead - this.sizes.playheadBorder) / 2) * sx, 0, Math.PI * 2)
     context.fillStyle = '#3b82f6'
     context.fill()
-    context.lineWidth = 3 * this.scale * sx
+    context.lineWidth = this.sizes.playheadBorder * sx
     context.strokeStyle = '#fff'
     context.stroke()
   }
@@ -406,7 +412,7 @@ export async function renderRoute(props: RouteExportProps, signal: AbortSignal, 
         if (!view) return undefined
         const x = side === 'left' ? pad : width - pad - insetWidth
         const rect = { x, y: height - pad - insetHeight, width: insetWidth, height: insetHeight }
-        if (view.kind === 'map') return journey?.gps.length ? { rect, map: await MapFrames.create(journey, insetWidth * 2, insetHeight * 2, signal) } : undefined
+        if (view.kind === 'map') return journey?.gps.length ? { rect, map: await MapFrames.create(journey, insetWidth * 2, insetHeight * 2, signal, true) } : undefined
         return { rect, camera: await cameraFrames(view.camera) }
       }),
     )

@@ -22,6 +22,7 @@ import { routeJourney, summaryJourney } from './route-journey.ts'
 import { distanceLabel } from './navigation-api.ts'
 import { Button } from './ui.tsx'
 import './in-car.css'
+import { blankPoster } from './blank-poster.ts'
 
 const RouteCabana = lazy(() => import('./route-cabana.tsx'))
 const RouteMap = lazy(() => import('./route-map.tsx'))
@@ -159,6 +160,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
   }, [])
   const [mapHovered, setMapHovered] = useState(false)
   const [mapDragging, setMapDragging] = useState(false)
+  const [controlsHovered, setControlsHovered] = useState(false)
   const mapPanelRef = useCallback((element: HTMLDivElement | null) => {
     if (!element) setMapHovered(false)
   }, [])
@@ -402,6 +404,8 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
   // The map inset handles its own drags and double taps.
   const showMainMap = mainMap && journey.gps.length > 0
   const onMap = (event: { target: EventTarget }) => !!(event.target as Element).closest('.route-inset, .route-stage-map')
+  // Playing without input hides the cursor, and in fullscreen the controls over the video.
+  const controlsHidden = controlsIdle && playing && !settingsOpen && !mapHovered && !mapDragging && !controlsHovered
   // The saved choice, also when this drive cannot show it.
   const slotLabel = (value: string) => (value === 'map' ? 'Map' : (cameraNames.find(([name]) => name === value)?.[1] ?? 'None'))
   const mapOption = { name: 'map', label: 'Map', disabled: !journey.gps.length, reason: 'No GPS recorded' }
@@ -427,7 +431,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
     journey.gps.length ? (
       <div className={`route-inset route-inset-${side} route-map-inset`} title="Double-click to show this as Main" onDoubleClick={() => swapWithMain(side)}>
         <Suspense fallback={null}>
-          <RouteMap inset fixed journey={journey} time={time} onSeek={seek} onDraggingChange={setMapDragging} />
+          <RouteMap inset journey={journey} time={time} />
         </Suspense>
       </div>
     ) : null
@@ -475,19 +479,20 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
             No video at {videoTime(canTime)}. <Button onClick={() => setCanTime(undefined)}>Return to video</Button>
           </p>
         ) : null}
-        <div ref={container} className="route-player video-fullscreen" data-fullscreen={fullscreen.fullscreen} hidden={!!cabana && canTime !== undefined}>
+        <div ref={container} className="route-player video-fullscreen" data-fullscreen={fullscreen.fullscreen} data-controls={controlsHidden ? 'hidden' : undefined} style={{ '--route-video-aspect': mainSize.width / mainSize.height } as CSSProperties} hidden={!!cabana && canTime !== undefined}>
           <div className="video-fullscreen-content">
             {camera ? (
               <>
                 <div
-                  className={`route-video-frame ${drivingBorder(overlays ? routeDrivingTone(frame) : undefined)}${controlsIdle && playing && !settingsOpen && !mapHovered && !mapDragging ? ' route-controls-idle' : ''}`}
-                  style={{ aspectRatio: `${mainSize.width}/${mainSize.height}`, '--route-video-aspect': mainSize.width / mainSize.height } as CSSProperties}
+                  className={`route-video-frame ${drivingBorder(overlays ? routeDrivingTone(frame) : undefined)}${controlsHidden ? ' route-controls-idle' : ''}`}
+                  style={{ aspectRatio: `${mainSize.width}/${mainSize.height}` }}
                   onPointerMove={(event) => {
                     if (!onMap(event)) fullscreen.onPointerMove(event)
                     showControls()
                   }}
                   onPointerLeave={(event) => {
-                    if (event.pointerType === 'mouse' && event.buttons === 0) setControlsIdle(true)
+                    // Fullscreen controls sit over the video: moving onto them keeps them shown.
+                    if (event.pointerType === 'mouse' && event.buttons === 0 && !(event.relatedTarget instanceof Element && event.relatedTarget.closest('.route-video-controls'))) setControlsIdle(true)
                   }}
                   onPointerDown={(event) => {
                     if (!onMap(event)) fullscreen.onPointerDown(event)
@@ -517,6 +522,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
                     autoPlay
                     muted
                     preload="metadata"
+                    poster={blankPoster}
                     onLoadedMetadata={(event) => {
                       const element = event.currentTarget
                       setSize({ width: element.videoWidth || 16, height: element.videoHeight || 9 })
@@ -730,7 +736,13 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
                     </div>
                   ) : null}
                 </div>
-                <div className="route-video-controls">
+                <div
+                  className="route-video-controls"
+                  onPointerMove={showControls}
+                  onPointerDown={showControls}
+                  onPointerEnter={(event) => setControlsHovered(event.pointerType === 'mouse')}
+                  onPointerLeave={() => setControlsHovered(false)}
+                >
                   <div className="route-playback-controls">
                     <Button aria-label={playing ? 'Pause recording' : 'Play recording'} onClick={togglePlaying}>
                       {playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}

@@ -4,6 +4,7 @@ import type { RouteFile } from './storage/schema.ts'
 import { storageVideoFiles, type RouteMediaClient } from './storage-video.ts'
 import { RoutePlayback } from './route-playback.ts'
 import { fetchDemoAsset } from './demo-asset.ts'
+import { blankPoster } from './blank-poster.ts'
 
 const slotNames = { main: 'Main', left: 'Bottom left', right: 'Bottom right' }
 
@@ -128,6 +129,7 @@ export function RouteSecondaryVideo({ slot, onSwap, onToggle, onSize, video, cam
         ref={secondary}
         playsInline
         muted
+        poster={blankPoster}
         aria-label={`${slotNames[slot]}: ${camera.label}`}
         onLoadedMetadata={(event) => onSize?.({ width: event.currentTarget.videoWidth || 16, height: event.currentTarget.videoHeight || 9 })}
         onResize={(event) => onSize?.({ width: event.currentTarget.videoWidth || 16, height: event.currentTarget.videoHeight || 9 })}

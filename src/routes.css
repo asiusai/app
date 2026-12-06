@@ -318,6 +318,7 @@
 }
 .route-map-inset {
   background: #22262b;
+  cursor: pointer;
 }
 .route-secondary-video {
   cursor: pointer;
@@ -385,18 +386,25 @@
 .route-stage-map .route-map-notice {
   display: none;
 }
-.route-map-inset .route-map-playhead {
-  width: 32px;
-  height: 32px;
+/* The corner map only shows the route. Taps go to the corner, which swaps with Main.
+   RouteMap sets the sizes from `insetMap`, as shares of the corner width. */
+.route-map-inset .route-map {
+  pointer-events: none;
+}
+.route-map-inset .route-map .route-map-playhead {
+  width: auto;
+  height: auto;
 }
 .route-map-inset .route-map-playhead span {
-  width: 14px;
-  height: 14px;
-  border-width: 2px;
+  width: var(--route-map-playhead);
+  height: var(--route-map-playhead);
+  border-width: var(--route-map-playhead-border);
+  box-shadow: none;
 }
 .route-map-inset .route-map-endpoint {
-  width: 10px;
-  height: 10px;
+  width: var(--route-map-endpoint);
+  height: var(--route-map-endpoint);
+  border-width: var(--route-map-endpoint-border);
 }
 .route-video-placeholder {
   display: grid;
@@ -407,14 +415,24 @@
   font-size: 12px;
 }
 
-.route-player[data-fullscreen="true"] {
-  --route-bar-height: 84px;
+/* Fullscreen: the video fills the screen and the controls sit over its lower edge. */
+.route-player[data-fullscreen="true"] > .video-fullscreen-content {
+  --route-frame-width: min(var(--video-width), calc(var(--video-height) * var(--route-video-aspect, 1.7777778)));
+  --route-frame-height: min(var(--video-height), calc(var(--video-width) / var(--route-video-aspect, 1.7777778)));
+  --route-bar-height: 56px;
 }
 .route-player[data-fullscreen="true"] .route-video-frame {
-  max-height: calc(var(--video-height) - var(--route-bar-height));
-  width: min(var(--video-width), calc((var(--video-height) - var(--route-bar-height)) * var(--route-video-aspect, 1.7777778)));
+  max-height: var(--video-height);
+  width: var(--route-frame-width);
   flex: none;
   align-self: center;
+}
+/* The bottom views move up while the controls show. */
+.route-player[data-fullscreen="true"] .route-inset {
+  transition: translate 0.2s;
+}
+.route-player[data-fullscreen="true"]:not([data-controls="hidden"]) .route-inset {
+  translate: 0 calc(-1 * var(--route-bar-height));
 }
 .route-video-frame video {
   width: 100%;
@@ -1065,9 +1083,21 @@
   }
 }
 .route-player[data-fullscreen="true"] .route-video-controls {
-  width: min(var(--video-width), calc((var(--video-height) - var(--route-bar-height)) * var(--route-video-aspect, 1.7777778)));
-  align-self: center;
-  padding: 10px 12px 0;
+  position: absolute;
+  z-index: 30;
+  left: 50%;
+  bottom: calc((var(--video-height) - var(--route-frame-height)) / 2);
+  width: var(--route-frame-width);
+  translate: -50% 0;
+  padding: 24px 12px 6px;
+  border-radius: 0 0 calc(var(--route-frame-width) * 0.022) calc(var(--route-frame-width) * 0.022);
+  background: linear-gradient(transparent, #000000b3);
+  transition: opacity 0.2s;
+}
+/* Playing without input hides them, unless the keyboard is on them or an export reports. */
+.route-player[data-fullscreen="true"][data-controls="hidden"]:not(:has(.route-video-controls :focus-visible, .route-export-control [role="status"], .route-export-error)) .route-video-controls {
+  opacity: 0;
+  pointer-events: none;
 }
 .route-heading-actions {
   position: relative;
@@ -1288,7 +1318,7 @@
   }
 }
 
-.route-controls-idle:not(:has(:focus-visible, :active, .route-map-inset:hover, .route-export-control [role="status"], .route-export-error)) {
+.route-controls-idle:not(:has(:focus-visible, :active, .route-export-control [role="status"], .route-export-error)) {
   cursor: none;
 }
 
