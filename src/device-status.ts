@@ -168,12 +168,6 @@ export const getDeviceNotices = (input: StatusInput): DeviceNotice[] => {
     })
   }
 
-  // Normal driver disengagements are not faults. Refused engagement still appears through the active driving alert.
-  const blocking = events.find(
-    (event: any) => !event.userDisable && !(lockedOut && event.name === 'tooDistracted') && !text(event.name).startsWith('calibration') && (event.immediateDisable || event.softDisable || event.noEntry || event.permanent),
-  )
-  if (!activeAlert && blocking) notices.push({ id: 'onroad-event', label: 'Openpilot unavailable', detail: titleCase(text(blocking.name)), tone: 'warning' })
-
   const calibration = services.extrinsicsCalibration ?? liveState?.savedCalibration
   if (calibration?.calStatus && calibration.calStatus !== 'calibrated') {
     const progress = percent(calibration.calPerc)

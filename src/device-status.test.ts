@@ -179,13 +179,13 @@ describe('device status', () => {
       connected: true,
       now: 100_000,
       software: { UpdateFailedCount: 5, LastUpdateException: 'fatal: Could not resolve host: github.com' },
-      liveState: liveState({ deviceState: { started: true }, onroadEvents: [{ name: 'overheat', noEntry: true }] }),
+      liveState: liveState({ deviceState: { started: true }, selfdriveState: { alertText1: 'System Overheated', alertText2: '', alertSize: 'small', alertStatus: 'normal' } }),
     }
-    expect(getDeviceNotices(input)).toEqual([{ id: 'onroad-event', label: 'Openpilot unavailable', detail: 'Overheat', tone: 'warning' }])
+    expect(getDeviceNotices(input)).toEqual([{ id: 'driving-alert', label: 'Attention needed', detail: 'System Overheated', tone: 'warning' }])
     const offroad = { ...input, liveState: { ...liveState({ deviceState: { started: false } }), offroadAlerts: [{ key: 'Offroad_UpdateFailed', text: 'Update failed', severity: 1 }] } }
     expect(getDeviceNotices(offroad)).toEqual([])
     expect(getDeviceNotices({ ...offroad, software: { ...input.software, LastUpdateException: 'Signature verification failed' } })).toMatchObject([{ id: 'Offroad_UpdateFailed', tone: 'error' }])
-    expect(getDeviceNotices({ ...input, software: { ...input.software, LastUpdateException: 'No space left on device' } })).toEqual([{ id: 'onroad-event', label: 'Openpilot unavailable', detail: 'Overheat', tone: 'warning' }])
+    expect(getDeviceNotices({ ...input, software: { ...input.software, LastUpdateException: 'No space left on device' } })).toEqual([{ id: 'driving-alert', label: 'Attention needed', detail: 'System Overheated', tone: 'warning' }])
   })
 
   test('keeps routine update failures in Software until the device raises an offroad alert', () => {
@@ -320,7 +320,7 @@ describe('device status', () => {
     expect(getDeviceNotices({ ...input, liveState: { ...input.liveState, offroadAlerts: [] } })).toEqual([])
   })
 
-  test('normal brake disengagement does not create a wrong car mode warning', () => {
+  test('shows only the alert openpilot shows, not raw onroad events', () => {
     const events: Record<string, unknown>[] = [
       { name: 'wrongCarMode', noEntry: true, userDisable: true },
       { name: 'preEnableStandstill', preEnable: true },
@@ -338,8 +338,8 @@ describe('device status', () => {
     }
     expect(getDeviceNotices(input)).toEqual([])
 
-    events.push({ name: 'chestnutDisconnected', noEntry: true })
-    expect(getDeviceNotices(input)).toMatchObject([{ id: 'onroad-event', detail: 'Chestnut Disconnected' }])
+    events.push({ name: 'wrongGear', noEntry: true, softDisable: true }, { name: 'overheat', noEntry: true, permanent: true })
+    expect(getDeviceNotices(input)).toEqual([])
 
     input.liveState.services.selfdriveState = { alertText1: 'openpilot Unavailable', alertText2: 'Enable Adaptive Cruise', alertSize: 'mid' }
     expect(getDeviceNotices(input)).toMatchObject([{ id: 'driving-alert', detail: 'openpilot Unavailable: Enable Adaptive Cruise' }])
