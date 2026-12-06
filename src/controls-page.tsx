@@ -1,5 +1,5 @@
 import { DrivingPersonality } from './driving-personality.tsx'
-import { AutosaveField, SettingsField } from './settings-fields.tsx'
+import { SaveField, SettingsField } from './settings-fields.tsx'
 import { Power, RefreshCw, RotateCcw } from 'lucide-react'
 import { Button, Select, ToggleRow } from './ui.tsx'
 import { asBool, generalSettings, initialCruiseSpeedOptions } from './settings-format.tsx'
@@ -19,7 +19,7 @@ export function ControlsSettings({ session }: { session: Pick<AppSession, 'to' |
         />
       </SettingsField>
 
-      <AutosaveField key={session.to} label="Device name" id="device-name" value={deviceName} maxLength={40} disabled={deviceControlsDisabled} onSave={saveDeviceName} />
+      <SaveField key={session.to} label="Device name" id="device-name" value={deviceName} maxLength={40} disabled={deviceControlsDisabled} onSave={saveDeviceName} />
 
       <section className="app-list">
         {generalSettings.map(([key, label]) => {

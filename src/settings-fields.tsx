@@ -1,4 +1,5 @@
 import { type ComponentProps, type ReactNode, useId, useRef, useState } from 'react'
+import { Button } from './ui.tsx'
 
 type FieldProps = { label: string; htmlFor?: string; children: ReactNode; className?: string; hint?: ReactNode }
 
@@ -93,6 +94,59 @@ export function AutosaveField({ label, value, onSave, id, disabled, ...props }: 
         }}
         onCommit={() => void commit()}
       />
+      {error && (
+        <p id={`${inputId}-error`} role="alert" className="settings-error">
+          {error}
+        </p>
+      )}
+    </SettingsField>
+  )
+}
+
+export function SaveField({ label, value, onSave, id, disabled, ...props }: AutosaveProps) {
+  const generatedId = useId()
+  const inputId = id ?? generatedId
+  const [draft, setDraft] = useState<string>()
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const current = draft ?? value
+  const changed = current !== value
+  const locked = disabled || saving
+  return (
+    <SettingsField label={label} htmlFor={inputId}>
+      <form
+        className="flex items-center gap-2"
+        onSubmit={async (event) => {
+          event.preventDefault()
+          if (locked || !changed) return
+          setSaving(true)
+          setError('')
+          try {
+            await onSave(current)
+            setDraft(undefined)
+          } catch (failure) {
+            setError(failure instanceof Error ? failure.message : 'Could not save this setting.')
+          } finally {
+            setSaving(false)
+          }
+        }}
+      >
+        <SettingsInput
+          {...props}
+          id={inputId}
+          value={current}
+          readOnly={locked}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${inputId}-error` : undefined}
+          onChange={(event) => {
+            setDraft(event.target.value)
+            setError('')
+          }}
+        />
+        <Button type="submit" variant="primary" disabled={locked || !changed}>
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+      </form>
       {error && (
         <p id={`${inputId}-error`} role="alert" className="settings-error">
           {error}
