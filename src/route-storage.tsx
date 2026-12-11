@@ -5,11 +5,13 @@ import type { StorageStatus } from './storage/schema.ts'
 
 export const storageLabel = (used: number, limit: number) => `${(used / 1e9).toFixed(1)} / ${limit / 1e9} GB`
 export const storageNotice = (status: StorageStatus) =>
-  !status.uploadAllowed
-    ? 'Connect over Bluetooth and enable Asius services in the app to upload recordings.'
-    : status.usedBytes + status.reservedBytes >= status.limitBytes
-      ? 'Your storage is full. Delete old routes or stop preserving routes to allow automatic deletion after 30 days.'
-      : ''
+  status.blocked
+    ? 'Asius blocked new uploads from this device. Your recordings stay available. Contact support@asius.ai.'
+    : !status.uploadAllowed
+      ? 'Connect over Bluetooth and enable Asius services in the app to upload recordings.'
+      : status.usedBytes + status.reservedBytes >= status.limitBytes
+        ? 'Your storage is full. Delete old routes or stop preserving routes to allow automatic deletion after 30 days.'
+        : ''
 
 export function RouteStorageIndicator({ status }: { status?: StorageStatus }) {
   if (!status) return null

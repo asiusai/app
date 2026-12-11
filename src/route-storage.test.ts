@@ -9,4 +9,5 @@ test('route storage uses fixed decimal GB and includes reservations when checkin
   expect(storageNotice(status)).toBe('')
   expect(storageNotice({ ...status, reservedBytes: 1_600_000_000 })).toContain('storage is full')
   expect(storageNotice({ ...status, uploadAllowed: false })).toContain('enable Asius services')
+  expect(storageNotice({ ...status, uploadAllowed: false, blocked: true })).toContain('blocked new uploads')
 })

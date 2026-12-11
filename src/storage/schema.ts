@@ -251,6 +251,8 @@ export const SummaryPage = z.object({
 export const PreservationWrite = z.object({ preserved: z.boolean() })
 export const StorageStatus = z.object({
   uploadAllowed: z.boolean(),
+  // Asius blocked uploads for this device (operator decision). Stored recordings stay readable.
+  blocked: z.boolean().optional(),
   usedBytes: z.number().int().nonnegative(),
   reservedBytes: z.number().int().nonnegative(),
   limitBytes: z.number().int().positive(),
