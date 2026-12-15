@@ -55,6 +55,8 @@ export const SoftwareInfo = z.object({ url: z.string(), branch: z.string().nulla
 export type SoftwareInfo = z.infer<typeof SoftwareInfo>
 export const SoftwareInstall = z.object({ state: z.enum(['idle', 'installing', 'installed', 'failed']), url: z.string().optional(), branch: z.string().nullable().optional(), error: z.string().nullable().optional() })
 export type SoftwareInstall = z.infer<typeof SoftwareInstall>
+export const SoftwareBranches = z.object({ url: z.string(), default: z.string().nullable().optional(), branches: z.array(z.string()) })
+export type SoftwareBranches = z.infer<typeof SoftwareBranches>
 export const ProgramInfo = z.object({ name: z.string(), version: z.string().nullable().optional(), methods: z.array(z.string()).default([]) })
 export const DeviceCapabilities = z.object({ os: z.object({ version: z.string().nullable().optional() }).passthrough(), program: ProgramInfo.nullable(), software: SoftwareInfo.nullable() })
 export type DeviceCapabilities = z.infer<typeof DeviceCapabilities>
@@ -172,6 +174,7 @@ export const OPENPILOT_METHODS = {
   getSoftware: req(NoParams, SoftwareInfo.nullable()),
   installSoftware: req(z.object({ url: z.string().trim().min(1).max(2048), branch: z.string().trim().min(1).max(255).optional() }), Accepted),
   uninstallSoftware: req(NoParams, Accepted),
+  getSoftwareBranches: req(z.object({ url: z.string().trim().min(1).max(2048) }), SoftwareBranches),
   checkOsUpdate: req(NoParams, z.object({ version: z.string().nullable().optional(), update: z.unknown().optional() }).passthrough()),
   installOsUpdate: req(NoParams, Accepted),
   getParams: req(z.object({ names: z.array(z.string()).max(256) }), z.record(z.string(), z.unknown())),
@@ -263,5 +266,5 @@ export type OpenpilotResponse<T extends OpenpilotMethod> = z.infer<(typeof OPENP
 export const AGENT_METHODS: ReadonlySet<string> = new Set([
   'echo', 'getVersion', 'getCapabilities', 'setDeviceName', 'getAuthorizedPeers', 'removeAuthorizedPeer', 'getPairingUrl', 'setGithubUsername', 'getTailscaleState', 'configureTailscale',
   'getNetworkState', 'refreshNetworks', 'connectNetwork', 'disconnectNetwork', 'forgetNetwork', 'setTethering', 'setTetheringPassword', 'setCurrentNetworkMetered',
-  'getTimeChallenge', 'syncTime', 'setServiceHosts', 'getServiceRegistration', 'checkOsUpdate', 'installOsUpdate', 'getSoftware', 'installSoftware', 'uninstallSoftware', 'factoryReset', 'getParams', 'saveParams',
+  'getTimeChallenge', 'syncTime', 'setServiceHosts', 'getServiceRegistration', 'checkOsUpdate', 'installOsUpdate', 'getSoftware', 'getSoftwareBranches', 'installSoftware', 'uninstallSoftware', 'factoryReset', 'getParams', 'saveParams',
 ] satisfies OpenpilotMethod[])

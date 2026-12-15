@@ -14,6 +14,15 @@ const OS_VERSION = '18.17'
 export const DEMO_SOFTWARE_URL = 'https://github.com/asiusai/openpilot'
 const DEMO_PROGRAM = 'openpilot'
 const demoSoftware = (): SoftwareInfo => ({ url: DEMO_SOFTWARE_URL, branch: 'master', path: '/data/openpilot', installedAt: Math.floor(Date.now() / 1000) })
+/** Like the agent: GitHub `owner/repository` becomes an https URL. */
+const repositoryUrl = (value: string) => {
+  const url = value.trim()
+  if (/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(url)) return `https://github.com/${url}`
+  if (!/^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?\/[A-Za-z0-9._~/-]+$/.test(url) || url.includes('..')) throw new Error('Use an https:// Git repository URL or owner/repository')
+  return url
+}
+/** The demo can read only its own repository. */
+const DEMO_BRANCHES = ['master', 'release']
 const installPath = (url: string) => `/data/${url.replace(/\.git$/, '').replace(/\/+$/, '').split('/').pop() || 'program'}`
 /** The same terms and training pages as the openpilot program's getOnboarding. */
 const DEMO_ONBOARDING = {
@@ -136,6 +145,7 @@ type Options = {
   clock?: () => number
   /** Simulated repository download time. */
   installDelay?: number
+  branchDelay?: number
 }
 
 /** A local virtual device. All mutations belong to this instance, never a real peer or hosted service. */
@@ -454,18 +464,24 @@ export class DemoDevice {
       case 'installSoftware': {
         if (this.installed) throw new Error('Software is already installed. Uninstall it first.')
         if (this.installing) throw new Error('An installation is already running')
-        const url = new URL(p.url)
-        if (url.protocol !== 'https:') throw new Error('Use an https:// repository URL in the demo')
+        const url = repositoryUrl(p.url)
         this.installing = true
         try {
           await new Promise((resolve) => setTimeout(resolve, this.options.installDelay ?? 2000))
         } finally {
           this.installing = false
         }
-        if (/no-launch/i.test(p.url)) throw new Error('The repository has no launch.sh in its root folder')
-        this.installed = { url: p.url, branch: p.branch ?? null, path: installPath(p.url), installedAt: Math.floor(Date.now() / 1000) }
+        if (/no-launch/i.test(url)) throw new Error('The repository has no launch.sh in its root folder')
+        this.installed = { url, branch: p.branch ?? null, path: installPath(url), installedAt: Math.floor(Date.now() / 1000) }
+        this.branch = p.branch ?? 'master'
         this.options.changed()
         return this.installed
+      }
+      case 'getSoftwareBranches': {
+        const url = repositoryUrl(p.url)
+        await new Promise((resolve) => setTimeout(resolve, this.options.branchDelay ?? 900))
+        if (url.replace(/\.git$/, '').replace(/\/+$/, '').toLowerCase() !== DEMO_SOFTWARE_URL) throw new Error('Cannot read the repository: remote: Repository not found. The demo device can read only asiusai/openpilot.')
+        return { url: DEMO_SOFTWARE_URL, default: DEMO_BRANCHES[0], branches: DEMO_BRANCHES }
       }
       case 'uninstallSoftware':
         this.notBusy()

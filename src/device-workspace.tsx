@@ -9,7 +9,7 @@ import type { AthenaCamera } from './webrtc.ts'
 import './device-workspace.css'
 import { ProgramSetup } from './onboarding.tsx'
 import { ServiceRegistration } from './service-registration.tsx'
-import { OnboardingStatus } from './openpilot-methods.ts'
+import { OnboardingStatus, SoftwareBranches } from './openpilot-methods.ts'
 import { ChooseSoftware } from './software-install.tsx'
 import { deviceErrorMessage } from './device-errors.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
@@ -185,16 +185,15 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
         {registrationRequired && showHome ? (
           <ServiceRegistration key={device} client={client} device={device} connected={home.connected} onRegistered={registration.complete} />
         ) : softwareMissing && showHome ? (
-          <div className="device-page" role="region" aria-label="Choose software">
-            <ChooseSoftware
-              key={device}
-              connected={home.connected}
-              busy={busy}
-              progress={home.softwareInstall}
-              install={(url, branch) => client.callMethod(device, 'installSoftware', { url, ...(branch ? { branch } : {}) }, 900_000)}
-              onInstalled={onSoftwareChange}
-            />
-          </div>
+          <ChooseSoftware
+            key={device}
+            connected={home.connected}
+            busy={busy}
+            progress={home.softwareInstall}
+            branches={async (url) => SoftwareBranches.parse(await client.callMethod(device, 'getSoftwareBranches', { url }, 70_000))}
+            install={(url, branch) => client.callMethod(device, 'installSoftware', { url, ...(branch ? { branch } : {}) }, 900_000)}
+            onInstalled={onSoftwareChange}
+          />
         ) : !softwareMissing && !drivingHome && showHome && !setupRequired && !registrationRequired ? (
           <div className="device-page" role="region" aria-label="Home">
             <DeviceHome info={home} onControls={onSettings} onRoutes={onRoute} onShare={onShare} personality={personality} />

@@ -1,25 +1,50 @@
-import { useState, type FormEvent } from 'react'
-import { LoaderCircle, Package } from 'lucide-react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { AlertTriangle, Check, Download, FolderGit2, GitBranch, LoaderCircle, Package, RotateCcw } from 'lucide-react'
 import { SettingsField, SettingsInput } from './settings-fields.tsx'
-import { Button } from './ui.tsx'
+import { Button, Select } from './ui.tsx'
 import { busyMessage, busyReason, methodUnavailable } from './device-errors.ts'
-import type { SoftwareInstall } from './openpilot-methods.ts'
+import type { SoftwareBranches, SoftwareInstall } from './openpilot-methods.ts'
+import { softwareName } from './device-home.tsx'
+import './onboarding.css'
 
-/** Accept only remote Git URLs. The device clones them with git. */
-export const validRepositoryUrl = (value: string) => /^(https:\/\/[^\s/@]+\/\S+|ssh:\/\/\S+@[^\s/]+\/\S+|[\w.-]+@[\w.-]+:\S+)$/.test(value.trim())
+/** The first choice on the page. The device expands `owner/repository` to a GitHub URL. */
+export const DEFAULT_REPOSITORY = 'asiusai/openpilot'
+
+/** The formats the VamOS agent accepts: GitHub `owner/repository` or an https Git URL. */
+export const validRepository = (value: string) => {
+  const text = value.trim()
+  return /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(text) || (/^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?\/[A-Za-z0-9._~/-]+$/.test(text) && !text.includes('..'))
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 export const installErrorMessage = (error: unknown) => {
   const busy = busyReason(error)
   if (busy) return busyMessage(busy)
   if (methodUnavailable(error)) return 'This device cannot install software. Update VamOS first.'
-  const message = error instanceof Error ? error.message : String(error)
-  if (/launch\.sh/i.test(message)) return 'The repository has no launch.sh file in its root folder. The device removed the download.'
-  if (/clone|git|repository|not found|could not read|authentication/i.test(message)) return `The device could not download the repository. ${message}`
-  return message
+  const text = message(error)
+  if (/launch\.sh/i.test(text)) return 'The repository has no launch.sh file in its root folder. The device removed the download.'
+  if (/clone|git|repository|not found|could not read|authentication/i.test(text)) return 'The device could not download the repository.'
+  return text
 }
+
+export const branchErrorMessage = (error: unknown) => {
+  const busy = busyReason(error)
+  if (busy) return busyMessage(busy)
+  if (methodUnavailable(error)) return 'This device cannot read branches. Update VamOS first.'
+  const text = message(error)
+  if (/https:\/\/ Git repository URL|owner\/repository/i.test(text)) return 'Enter owner/repository or an https:// Git URL.'
+  if (/cannot read the repository|timed out/i.test(text)) return 'The device cannot read this repository. Check the name. The repository must be public, and the device must be online.'
+  return text
+}
+
+type Lookup = { repository: string } & ({ state: 'loading' } | { state: 'ready'; result: SoftwareBranches } | { state: 'error'; error: string; detail: string })
+type Target = { url: string; branch?: string }
 
 type Props = {
   install: (url: string, branch?: string) => Promise<unknown>
+  /** The agent's getSoftwareBranches. */
+  branches: (url: string) => Promise<SoftwareBranches>
   connected: boolean
   busy?: string
   /** Install progress from the device live state. */
@@ -27,85 +52,256 @@ type Props = {
   onInstalled: () => void
 }
 
-/** The device has no software. The user enters a Git repository to install. There is no default. */
-export function ChooseSoftware({ install, connected, busy, progress, onInstalled }: Props) {
+/** The device has no software. The user chooses a repository and a branch, then installs it. */
+export function ChooseSoftware({ install, branches, connected, busy, progress, onInstalled }: Props) {
+  const [source, setSource] = useState<'default' | 'other'>('default')
   const [url, setUrl] = useState('')
-  const [branch, setBranch] = useState('')
+  const [lookup, setLookup] = useState<Lookup>()
+  const [reload, setReload] = useState(0)
+  const [choice, setChoice] = useState<{ repository: string; branch: string }>()
   const [state, setState] = useState<'idle' | 'installing' | 'waiting'>('idle')
-  const [error, setError] = useState('')
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!validRepositoryUrl(url)) {
-      setError('Enter the full Git URL of the repository, for example one that starts with https://.')
+  const [target, setTarget] = useState<Target>()
+  const [error, setError] = useState<{ message: string; detail: string }>()
+  const [dismissed, setDismissed] = useState<string | null>()
+  const cache = useRef(new Map<string, SoftwareBranches>())
+  const load = useRef(branches)
+  load.current = branches
+  const repository = source === 'default' ? DEFAULT_REPOSITORY : url.trim()
+  const valid = validRepository(repository)
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Try again restarts a failed branch read.
+  useEffect(() => {
+    if (!valid || !connected) return
+    const cached = cache.current.get(repository)
+    if (cached) {
+      setLookup({ repository, state: 'ready', result: cached })
       return
     }
+    let cancelled = false
+    const timer = setTimeout(
+      () => {
+        setLookup({ repository, state: 'loading' })
+        load
+          .current(repository)
+          .then((result) => {
+            if (cancelled) return
+            if (!result.branches.length) {
+              setLookup({ repository, state: 'error', error: 'The repository has no branches.', detail: '' })
+              return
+            }
+            cache.current.set(repository, result)
+            setLookup({ repository, state: 'ready', result })
+          })
+          .catch((failure: unknown) => {
+            if (!cancelled) setLookup({ repository, state: 'error', error: branchErrorMessage(failure), detail: message(failure) })
+          })
+      },
+      source === 'other' ? 600 : 0,
+    )
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [repository, valid, connected, source, reload])
+
+  const current = lookup?.repository === repository ? lookup : undefined
+  const result = current?.state === 'ready' ? current.result : undefined
+  const branch = result ? (choice?.repository === repository && result.branches.includes(choice.branch) ? choice.branch : (result.default ?? result.branches[0])) : undefined
+
+  const run = async (next: Target) => {
+    setTarget(next)
     setState('installing')
-    setError('')
+    setError(undefined)
+    setDismissed(progress?.error ?? null)
     try {
-      await install(url.trim(), branch.trim() || undefined)
+      await install(next.url, next.branch)
       setState('idle')
       onInstalled()
     } catch (failure) {
-      const message = failure instanceof Error ? failure.message : String(failure)
-      if (/timed out/i.test(message)) {
+      if (/timed out/i.test(message(failure))) {
         setState('waiting')
         onInstalled()
         return
       }
       setState('idle')
-      setError(installErrorMessage(failure))
+      setError({ message: installErrorMessage(failure), detail: message(failure) })
     }
   }
+
   const deviceInstalling = progress?.state === 'installing'
-  const working = state !== 'idle' || deviceInstalling
   // A failure the device reports, for example after the app reconnected during a long download.
-  const reportedError = state === 'idle' && !error && progress?.state === 'failed' && progress.error ? installErrorMessage(new Error(progress.error)) : ''
+  const reported = state === 'idle' && !error && progress?.state === 'failed' && progress.error && progress.error !== dismissed ? { message: installErrorMessage(new Error(progress.error)), detail: progress.error } : undefined
+  const failure = state === 'idle' ? (error ?? reported) : undefined
+  const shown: Target | undefined = deviceInstalling && progress?.url ? { url: progress.url, branch: progress.branch ?? undefined } : (target ?? (progress?.url ? { url: progress.url, branch: progress.branch ?? undefined } : undefined))
+
   return (
-    <section className="settings-page software-choose" aria-labelledby="choose-software-title">
-      <div className="flex items-center gap-3">
-        <span className="app-row-icon grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--sheet-raised)]">
-          <Package size={21} />
+    <section className="device-setup" aria-labelledby="choose-software-title">
+      <div className="setup-content">
+        <header className="setup-header">
+          <h1 id="choose-software-title">Choose software</h1>
+          <p className="setup-lead">This device has no software. Choose a program to install from a Git repository.</p>
+        </header>
+        {state !== 'idle' || deviceInstalling ? (
+          <InstallProgress target={shown} waiting={state === 'waiting'} />
+        ) : failure ? (
+          <InstallFailure
+            target={shown}
+            failure={failure}
+            disabled={!connected || !!busy}
+            onRetry={shown ? () => void run(shown) : undefined}
+            onChange={() => {
+              setError(undefined)
+              setDismissed(progress?.error ?? null)
+            }}
+          />
+        ) : (
+          <>
+            <div className="setup-options" role="radiogroup" aria-label="Software source">
+              <SourceOption selected={source === 'default'} onSelect={() => setSource('default')} icon={<Package size={20} />} title="openpilot" detail={DEFAULT_REPOSITORY} />
+              <SourceOption selected={source === 'other'} onSelect={() => setSource('other')} icon={<FolderGit2 size={20} />} title="Other Git repository" detail="owner/repository or an https:// URL">
+                <SettingsField label="Repository" htmlFor="software-url" hint="The repository must have a launch.sh file in its root folder.">
+                  <SettingsInput id="software-url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="owner/repository" autoComplete="off" autoCapitalize="off" spellCheck={false} inputMode="url" maxLength={2048} />
+                </SettingsField>
+              </SourceOption>
+            </div>
+            <SettingsField label="Branch" htmlFor={result ? 'software-branch' : undefined}>
+              {!connected ? (
+                <BranchPlaceholder>Connect to the device to read branches</BranchPlaceholder>
+              ) : !repository ? (
+                <BranchPlaceholder>Enter a repository first</BranchPlaceholder>
+              ) : !valid ? (
+                <p className="app-notice is-error" role="alert">
+                  Enter owner/repository or an https:// Git URL.
+                </p>
+              ) : result && branch ? (
+                <Select
+                  id="software-branch"
+                  ariaLabel="Branch"
+                  value={branch}
+                  onChange={(value) => setChoice({ repository, branch: value })}
+                  options={result.branches.map((name) => ({ value: name, label: name === result.default ? `${name} (default)` : name }))}
+                />
+              ) : current?.state === 'error' ? (
+                <div className="software-branch-error" role="alert">
+                  <p>{current.error}</p>
+                  {current.detail && current.detail !== current.error ? (
+                    <details>
+                      <summary>Technical details</summary>
+                      <p>{current.detail}</p>
+                    </details>
+                  ) : null}
+                  <Button variant="secondary" className="justify-self-start" onClick={() => setReload((value) => value + 1)}>
+                    <RotateCcw size={16} aria-hidden="true" />
+                    Try again
+                  </Button>
+                </div>
+              ) : (
+                <BranchPlaceholder busy>Reading branches…</BranchPlaceholder>
+              )}
+            </SettingsField>
+            {busy ? (
+              <p className="setup-step-status is-warning" role="status">
+                {busyMessage(busy)}
+              </p>
+            ) : null}
+            <Button variant="primary" className="w-full" disabled={!connected || !!busy || !result || !branch} onClick={() => result && branch && void run({ url: result.url, branch })}>
+              <Download size={18} aria-hidden="true" />
+              {`Install ${source === 'default' ? 'openpilot' : softwareName({ url: repository }) || 'software'}`}
+            </Button>
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function SourceOption({ selected, onSelect, icon, title, detail, children }: { selected: boolean; onSelect: () => void; icon: ReactNode; title: string; detail: string; children?: ReactNode }) {
+  return (
+    <div className={`setup-option ${selected ? 'is-selected' : ''}`}>
+      <label className="setup-option-main">
+        <input className="sr-only" type="radio" name="software-source" checked={selected} onChange={onSelect} />
+        <span className="setup-option-icon" aria-hidden="true">
+          {icon}
         </span>
-        <div>
-          <h2 id="choose-software-title" className="text-lg font-semibold">
-            Choose software
-          </h2>
-          <p className="settings-hint">This device has no software. Enter the Git repository of the program to install.</p>
+        <span className="setup-option-text">
+          <strong>{title}</strong>
+          <small>{detail}</small>
+        </span>
+        <span className="setup-option-mark" aria-hidden="true">
+          {selected ? <Check size={14} strokeWidth={3} /> : null}
+        </span>
+      </label>
+      {selected && children ? <div className="setup-option-fields">{children}</div> : null}
+    </div>
+  )
+}
+
+const BranchPlaceholder = ({ children, busy = false }: { children: ReactNode; busy?: boolean }) => (
+  <div className="settings-input software-branch-placeholder" role="status">
+    {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <GitBranch size={16} aria-hidden="true" />}
+    {children}
+  </div>
+)
+
+const TargetLine = ({ target }: { target?: Target }) =>
+  target ? (
+    <p className="software-progress-target">
+      <span>{softwareName({ url: target.url })}</span>
+      {target.branch ? (
+        <span>
+          <GitBranch size={13} aria-hidden="true" />
+          {target.branch}
+        </span>
+      ) : null}
+    </p>
+  ) : null
+
+function InstallProgress({ target, waiting }: { target?: Target; waiting: boolean }) {
+  return (
+    <div className="software-progress" role="status">
+      <span className="software-progress-icon" aria-hidden="true">
+        <LoaderCircle size={22} className="animate-spin" />
+      </span>
+      <div className="software-progress-body">
+        <strong>Installing…</strong>
+        <TargetLine target={target} />
+        <span className="software-progress-bar" aria-hidden="true" />
+        <p>{waiting ? 'The device is still installing. This page changes when the software is ready.' : 'The device downloads and installs the program. This can take several minutes. Keep the device powered and connected.'}</p>
+      </div>
+    </div>
+  )
+}
+
+function InstallFailure({ target, failure, disabled, onRetry, onChange }: { target?: Target; failure: { message: string; detail: string }; disabled: boolean; onRetry?: () => void; onChange: () => void }) {
+  return (
+    <>
+      <div className="software-progress is-error" role="alert">
+        <span className="software-progress-icon" aria-hidden="true">
+          <AlertTriangle size={20} />
+        </span>
+        <div className="software-progress-body">
+          <strong>Installation failed</strong>
+          <TargetLine target={target} />
+          <p>{failure.message}</p>
+          {failure.detail && failure.detail !== failure.message ? (
+            <details>
+              <summary>Technical details</summary>
+              <p>{failure.detail}</p>
+            </details>
+          ) : null}
         </div>
       </div>
-      <form className="grid gap-[var(--group-gap,12px)]" onSubmit={(event) => void submit(event)}>
-        <SettingsField label="Repository URL" htmlFor="software-url" hint="The repository must have a launch.sh file in its root folder.">
-          <SettingsInput id="software-url" value={url} onChange={(event) => setUrl(event.target.value)} disabled={working} autoComplete="off" autoCapitalize="off" spellCheck={false} inputMode="url" maxLength={2048} required />
-        </SettingsField>
-        <SettingsField label="Branch (optional)" htmlFor="software-branch" hint="Leave empty to use the default branch of the repository.">
-          <SettingsInput id="software-branch" value={branch} onChange={(event) => setBranch(event.target.value)} disabled={working} autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={255} />
-        </SettingsField>
-        <Button type="submit" variant="primary" className="w-full" disabled={!connected || working || !!busy || !url.trim()}>
-          {working ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : null}
-          {working ? 'Installing…' : 'Install'}
+      <div className="setup-actions">
+        <Button variant="secondary" onClick={onChange}>
+          Change software
         </Button>
-      </form>
-      {deviceInstalling && progress?.url ? (
-        <p className="settings-hint break-all" role="status">
-          Installing {progress.url}
-          {progress.branch ? ` (${progress.branch})` : ''}
-        </p>
-      ) : null}
-      {state === 'installing' || (deviceInstalling && state === 'idle') ? (
-        <p className="settings-hint" role="status">
-          The device downloads the repository. This can take several minutes. Keep the device powered and connected.
-        </p>
-      ) : state === 'waiting' ? (
-        <p className="settings-hint" role="status">
-          The device is still installing. This page changes when the software is ready.
-        </p>
-      ) : null}
-      {!connected ? <p className="settings-hint">Connect to the device to install software.</p> : busy ? <p className="settings-hint">{busyMessage(busy)}</p> : null}
-      {error || reportedError ? (
-        <p className="app-notice is-error" role="alert">
-          {error || reportedError}
-        </p>
-      ) : null}
-    </section>
+        {onRetry ? (
+          <Button variant="primary" onClick={onRetry} disabled={disabled}>
+            <RotateCcw size={16} aria-hidden="true" />
+            Try again
+          </Button>
+        ) : null}
+      </div>
+    </>
   )
 }

@@ -25,7 +25,7 @@ import { applyPageTheme } from './app-preferences.ts'
 import { devicePagePath, Mode, modeFromPath } from './app-routing.ts'
 export type AppSession = ReturnType<typeof useAppSession>
 // Installing software clones a repository and can take minutes.
-const LONG_METHODS: Record<string, number> = { factoryReset: 180_000, startStream: 40_000, installSoftware: 900_000, uninstallSoftware: 120_000, checkOsUpdate: 60_000, installOsUpdate: 120_000 }
+const LONG_METHODS: Record<string, number> = { factoryReset: 180_000, startStream: 40_000, installSoftware: 900_000, getSoftwareBranches: 70_000, uninstallSoftware: 120_000, checkOsUpdate: 60_000, installOsUpdate: 120_000 }
 export function useAppSession({ client, onIdentityReset }: { client: AppClient; onIdentityReset: (client: AppClient) => void }) {
   const location = useLocation()
   const navigate = useNavigate()

@@ -88,6 +88,7 @@ export const SegmentedControl = <T extends string | number>({
 export type SelectOption<T extends string | number> = { value: T; label: string; disabled?: boolean }
 
 export const Select = <T extends string | number>({
+  id,
   ariaLabel,
   className,
   disabled,
@@ -95,6 +96,7 @@ export const Select = <T extends string | number>({
   options,
   value,
 }: {
+  id?: string
   ariaLabel: string
   className?: string
   disabled?: boolean
@@ -105,6 +107,7 @@ export const Select = <T extends string | number>({
   return (
     <div className={join('app-select', className)}>
       <select
+        id={id}
         aria-label={ariaLabel}
         className="settings-input"
         value={value}

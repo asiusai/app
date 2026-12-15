@@ -25,7 +25,13 @@ const client = {
   callMethod(device, method, params) {
     window.calls.push({device, method, params});
     if (method === 'getRecentNavDestinations') return Promise.resolve([]);
+    if (method === 'getOnboarding') return Promise.resolve({terms:{version:'1', title:'Terms and services', url:'https://example.com/terms', items:['Read the terms.']}, training:{version:'1', pages:[]}});
     if (method === 'installSoftware') return new Promise((resolve, reject) => { window.install = {resolve, reject}; });
+    if (method === 'getSoftwareBranches') {
+      if (params.url === 'asiusai/openpilot') return Promise.resolve({url:'https://github.com/asiusai/openpilot', default:'master', branches:['master', 'release']});
+      if (params.url === 'https://example.com/owner/program.git') return Promise.resolve({url:params.url, default:'main', branches:['main', 'beta']});
+      return Promise.reject(new Error('Cannot read the repository: fatal: repository not found'));
+    }
     throw Error('Unexpected device method: ' + method);
   },
 };
@@ -72,23 +78,34 @@ try {
   await page.getByRole('textbox', {name:'Search destinations'}).waitFor()
   assert.equal(await page.getByRole('heading', {name:'Terms and services'}).count(), 0)
 
-  // A device without software asks for a repository. There is no default.
+  // A device without software offers asiusai/openpilot first, reads its branches, and installs the chosen branch.
   await page.evaluate(() => window.renderWorkspace({device:'empty-device', connected:true, onboarding:undefined, installed:false}))
   await page.getByRole('heading', {name:'Choose software'}).waitFor()
   assert.equal(await page.locator('.navigation-map').count(), 0)
-  assert.equal(await page.getByLabel('Repository URL').inputValue(), '')
-  assert.equal(await page.getByLabel('Branch (optional)').inputValue(), '')
-  const install = page.getByRole('button', {name:'Install', exact:true})
-  assert(await install.isDisabled())
-  await page.getByLabel('Repository URL').fill('https://example.com/owner/program.git')
-  await install.click()
-  await page.getByText('The device downloads the repository.', {exact:false}).waitFor()
+  assert(await page.getByRole('radio', {name:/openpilot/}).isChecked())
+  const branch = page.getByRole('combobox', {name:'Branch'})
+  await branch.waitFor()
+  assert.equal(await branch.inputValue(), 'master')
+  await branch.selectOption('release')
+  // Another repository: a bad name shows an inline error and keeps Install disabled.
+  await page.getByText('Other Git repository').click()
+  assert(await page.getByRole('radio', {name:/Other Git repository/}).isChecked())
+  await page.getByLabel('Repository', {exact:true}).fill('owner/missing')
+  await page.getByText('The device cannot read this repository.', {exact:false}).waitFor()
+  const other = page.getByRole('button', {name:/^Install /})
+  assert(await other.isDisabled())
+  await page.getByLabel('Repository', {exact:true}).fill('https://example.com/owner/program.git')
+  await branch.waitFor()
+  assert.equal(await branch.inputValue(), 'main')
+  await page.getByRole('button', {name:'Install owner/program'}).click()
+  await page.getByText('The device downloads and installs the program.', {exact:false}).waitFor()
   await page.evaluate(() => window.install.reject(new Error('The repository has no launch.sh in its root folder')))
   await page.getByText('The repository has no launch.sh file in its root folder.', {exact:false}).waitFor()
-  await install.click()
+  await page.getByRole('button', {name:'Try again'}).click()
   await page.evaluate(() => window.install.resolve({url:'https://example.com/owner/program.git'}))
   await page.waitForFunction(() => window.softwareChanged === 1)
-  assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.method === 'installSoftware'))).map(call => call.params), [{url:'https://example.com/owner/program.git'}, {url:'https://example.com/owner/program.git'}])
+  assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.method === 'installSoftware'))).map(call => call.params), [{url:'https://example.com/owner/program.git', branch:'main'}, {url:'https://example.com/owner/program.git', branch:'main'}])
+  assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.method === 'getSoftwareBranches'))).map(call => call.params.url), ['asiusai/openpilot', 'owner/missing', 'https://example.com/owner/program.git'])
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({passed:true, stableMap:true, deviceSwitch:true, requiredSetup:true, disconnected:true, chooseSoftware:true}))
 } catch (error) {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { SettingsField } from './settings-fields.tsx'
 import { softwareUpdateActive } from './device-status.ts'
-import { Download, GitBranch, HardDrive, Package, RefreshCw } from 'lucide-react'
+import { Download, GitBranch, HardDrive, LoaderCircle, Package, RefreshCw, Trash2 } from 'lucide-react'
 import { SoftwareErrorNotice } from './software-error.tsx'
 import { Button, Select } from './ui.tsx'
 import { displayMinute } from './settings-format.tsx'
@@ -37,29 +37,35 @@ function InstalledSoftware({ session }: { session: Session }) {
     }
   }
   if (software === undefined) return null
+  const program = deviceHome.program
   return (
     <section className="app-card" aria-label="Installed software">
       <div className="flex items-center gap-3">
         {icon(Package)}
         <div className="min-w-0 flex-1">
-          <div className="truncate font-medium">{software ? softwareName(software) : 'No software installed'}</div>
-          {software ? (
-            <div className="mt-0.5 flex items-center gap-1.5 truncate text-sm text-[var(--sheet-muted)]">
-              <GitBranch size={13} /> {software.branch || 'Default branch'}
-              {deviceHome.program ? ` · ${deviceHome.program.name}${deviceHome.program.version ? ` ${deviceHome.program.version}` : ''}` : ' · Not running'}
-            </div>
-          ) : null}
+          <div className="truncate font-medium">{software ? (program?.name ?? softwareName(software)) : 'No software installed'}</div>
+          <div className="mt-0.5 truncate text-sm text-[var(--sheet-muted)]">{software ? (program ? `Running${program.version ? ` · ${program.version}` : ''}` : 'Not running') : 'Choose a program to install from a Git repository.'}</div>
         </div>
       </div>
       {software ? (
-        <dl className="grid gap-1 text-sm">
-          <div className="flex gap-2">
-            <dt className="text-[var(--sheet-muted)]">Repository</dt>
-            <dd className="min-w-0 break-all">{software.url}</dd>
+        <dl className="grid gap-2 rounded-xl bg-[var(--sheet-raised)] px-3.5 py-3 text-sm [&>div]:flex [&>div]:items-start [&>div]:justify-between [&>div]:gap-4 [&_dt]:text-[var(--sheet-muted)] [&_dd]:min-w-0 [&_dd]:text-right">
+          <div>
+            <dt>Repository</dt>
+            <dd className="grid">
+              <span className="font-medium">{softwareName(software)}</span>
+              {software.url !== `https://github.com/${softwareName(software)}` ? <small className="break-all text-[var(--sheet-muted)]">{software.url}</small> : null}
+            </dd>
+          </div>
+          <div>
+            <dt>Branch</dt>
+            <dd className="flex items-center gap-1.5 font-medium">
+              <GitBranch size={14} aria-hidden="true" />
+              {software.branch || 'Default branch'}
+            </dd>
           </div>
           {software.installedAt ? (
-            <div className="flex gap-2">
-              <dt className="text-[var(--sheet-muted)]">Installed</dt>
+            <div>
+              <dt>Installed</dt>
               <dd>{displayMinute(software.installedAt)}</dd>
             </div>
           ) : null}
@@ -67,7 +73,8 @@ function InstalledSoftware({ session }: { session: Session }) {
       ) : null}
       {software ? (
         <Button variant="danger" className="w-full" onClick={() => void uninstall()} disabled={busyRestricted || !!state}>
-          {state || 'Uninstall software'}
+          {state ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
+          {state || 'Uninstall'}
         </Button>
       ) : (
         <Button variant="primary" className="w-full" onClick={() => session.setMode('overview')}>

@@ -44,6 +44,7 @@ function setup() {
     changed: () => {},
     clock: () => now,
     installDelay: 0,
+    branchDelay: 0,
     stream: async () => ({ sdp: 'answer', type: 'answer' }),
     fetchMap: async (path, params) => {
       requests.push({ path, params })
@@ -297,10 +298,15 @@ test('demo starts with its program, uninstalls it, and installs a chosen reposit
   const missing = (await call('startStream', { sdp: '', cameras: [], bridge_services_out: [] }).catch((error: unknown) => error)) as DeviceRpcError
   expect(missing.code).toBe(METHOD_NOT_AVAILABLE)
   expect(await call('getSoftware')).toBeNull()
+  expect(await call('getSoftwareBranches', { url: 'asiusai/openpilot' })).toEqual({ url: DEMO_SOFTWARE_URL, default: 'master', branches: ['master', 'release'] })
+  expect(await call('getSoftwareBranches', { url: `${DEMO_SOFTWARE_URL}.git` })).toMatchObject({ default: 'master' })
+  await expect(call('getSoftwareBranches', { url: 'owner/unknown' })).rejects.toThrow('Cannot read the repository')
+  await expect(call('getSoftwareBranches', { url: 'file:///data/repo' })).rejects.toThrow('owner/repository')
   await expect(call('installSoftware', { url: 'https://example.com/owner/no-launch.git' })).rejects.toThrow('launch.sh')
   expect(device.snapshot().software).toBeNull()
   expect(await call('installSoftware', { url: 'https://example.com/owner/other.git', branch: 'main' })).toMatchObject({ url: 'https://example.com/owner/other.git', branch: 'main' })
   expect(((await call('getCapabilities')) as { software: { url: string } }).software.url).toBe('https://example.com/owner/other.git')
+  expect(device.snapshot().version).toMatchObject({ branch: 'main' })
   expect(await call('checkOsUpdate')).toEqual({ version: '18.17', update: null })
   await expect(call('installOsUpdate')).rejects.toThrow('No VamOS update')
 })
