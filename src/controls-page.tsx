@@ -2,7 +2,7 @@ import { DrivingPersonality } from './driving-personality.tsx'
 import { SaveField, SettingsField } from './settings-fields.tsx'
 import { Power, RefreshCw, RotateCcw } from 'lucide-react'
 import { Button, Select, ToggleRow } from './ui.tsx'
-import { asBool, generalSettings, initialCruiseSpeedOptions } from './settings-format.tsx'
+import { asBool, generalSettings, initialCruiseSpeedOptions, SHARE_DATA_DESCRIPTION } from './settings-format.tsx'
 import type { AppSession } from './use-app-session.ts'
 import { CalibrationDetails } from './calibration-details.tsx'
 
@@ -34,8 +34,8 @@ export function ControlsSettings({ session }: { session: Pick<AppSession, 'to' |
           return <ToggleRow key={key} label={label} checked={enabled} disabled={deviceControlsDisabled} onChange={(checked) => void saveParams({ [key]: checked })} />
         })}
         <ToggleRow
-          label="Share driving data with Asius"
-          description="Allow Asius to read uploaded driving data to improve the driving stack."
+          label="Share data with Asius"
+          description={SHARE_DATA_DESCRIPTION}
           checked={asBool(params.ShareDrivingData)}
           disabled={deviceControlsDisabled}
           onChange={(checked) => void saveParams({ ShareDrivingData: checked })}

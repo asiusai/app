@@ -167,13 +167,18 @@ try {
   await page.getByRole('button', { name: 'Restore sample drive', exact: true }).click()
   await page.getByRole('button', { name: /Sample drive/ }).waitFor()
   await page.evaluate(() => window.demoClient.callMethod(location.pathname.split('/')[1], 'resetOnboarding'))
-  await page.getByRole('heading', { name: 'Terms and services', exact: true }).waitFor()
+  // The program provides the terms and training pages with getOnboarding.
+  await page.getByRole('heading', { name: 'openpilot terms', exact: true }).waitFor()
   await page.getByRole('checkbox', { name: /I accept/ }).check()
   await page.getByRole('button', { name: 'Accept and continue', exact: true }).click()
-  await page.getByRole('heading', { name: 'What is openpilot?', exact: true }).waitFor()
+  for (const title of ['Welcome to openpilot', 'Engaging openpilot', 'Adaptive cruise control', 'Changing lanes']) {
+    await page.getByRole('heading', { name: title, exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Next', exact: true }).click()
+  }
+  await page.getByRole('heading', { name: 'Driver monitoring check', exact: true }).waitFor()
+  await page.getByText('Face detected', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Next', exact: true }).click()
-  await page.getByRole('heading', { name: 'Driver monitoring', exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await page.getByRole('heading', { name: 'Cabin camera data', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Finish setup', exact: true }).click()
   await page.getByRole('button', { name: 'Camera', exact: true }).waitFor()
   assert.deepEqual(errors, [])

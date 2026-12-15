@@ -70,7 +70,7 @@ try {
     const { LogReader } = await import(`/@fs${root}/src/log-reader/index.ts`)
     const bytes = new Uint8Array(await (await fetch('/demo-route-rlog.zst')).arrayBuffer())
     const start = performance.now()
-    const actual = await parseRouteLogData(bytes, new AbortController().signal, 0, true, 30)
+    const actual = await parseRouteLogData(bytes, new AbortController().signal, 0, true)
     const workerMs = performance.now() - start
     async function* referenceEvents() {
       for await (const event of LogReader(new Blob([bytes]).stream())) {
@@ -80,7 +80,7 @@ try {
       }
     }
     const referenceStart = performance.now()
-    const reference = await readRouteLogData(referenceEvents(), 0, true, 30)
+    const reference = await readRouteLogData(referenceEvents(), 0, true)
     const { counts: _counts, samples: _samples, ...playback } = reference.log
     const { counts: _filteredCounts, samples: _filteredSamples, ...filtered } = actual.log
     return {

@@ -31,8 +31,8 @@ def main() -> None:
     for index, path in enumerate(sorted(frames.glob("*.png"))):
       seconds = index / args.fps
       model = route.at("modelV2", seconds).modelV2
-      calibration_data = route.at("liveCalibration", seconds).liveCalibration
-      camera_state = route.at("roadCameraState", seconds).roadCameraState
+      calibration_data = route.at("extrinsicsCalibration", seconds).extrinsicsCalibration
+      camera_state = route.at("narrowRoadCameraState", seconds).narrowRoadCameraState
       frame = np.asarray(Image.open(path).convert("RGB")).copy()
       overlay = np.zeros_like(frame)
       camera = DEVICE_CAMERAS[(route.device_type, str(camera_state.sensor))]

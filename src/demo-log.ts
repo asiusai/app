@@ -21,7 +21,7 @@ let cachedCan: RouteCanLog | undefined
 export async function loadDemoCan(signal: AbortSignal): Promise<RouteCanLog> {
   signal.throwIfAborted()
   if (cachedCan) return cachedCan
-  const result = await parseRouteLogData(await readDemoLog(signal), signal, 0, true, 30)
+  const result = await parseRouteLogData(await readDemoLog(signal), signal, 0, true)
   if (!result.can?.count) throw new Error('The demo recording contains no CAN messages')
   cachedCan = result.can
   return cachedCan
@@ -37,20 +37,12 @@ export async function loadDemoLog(signal: AbortSignal): Promise<RouteLog> {
 }
 
 export function prepareDemoLog(log: RouteLog) {
-  // The sample videos start 30 seconds into the original segment. Encoder
-  // timestamps retain that segment's origin, even though the log is cropped.
-  for (const camera of ['road', 'wideRoad', 'driver'] as const) {
-    const origin = log.origins[camera]
-    if (origin === undefined) continue
-    const firstTime = log.frames[0]?.time ?? origin + 30
-    // Camera timestamp rounding differs by microseconds at the clip boundary.
-    log.origins[camera] = Math.abs(firstTime - origin - 30) < 0.001 ? Math.max(firstTime, origin + 30) : origin + 30
-  }
-  // This cropped clip starts just before its first periodic calibration update.
-  // Seed that brief prefix from the same recording so each loop stays visible.
-  const initial = log.frames.find((frame) => frame.calibration?.rpyCalib.length === 3 && frame.roadSensor && frame.wideSensor)
-  if (initial) {
-    for (const frame of log.frames) {
+  // The segment starts just before its first periodic calibration and camera updates.
+  // Seed that brief prefix from the same recording so playback and loops stay visible.
+  for (const list of [log.frames, log.stateFrames]) {
+    const initial = list?.find((frame) => frame.calibration?.rpyCalib.length === 3 && frame.roadSensor && frame.wideSensor)
+    if (!initial || !list) continue
+    for (const frame of list) {
       if (frame === initial) break
       frame.calibration = initial.calibration
       frame.roadSensor = initial.roadSensor

@@ -38,8 +38,8 @@ test('missing service methods explain the required device update', async () => {
   const callMethod = mock(async (): Promise<never> => {
     throw new Error('Method not found')
   })
-  await expect(prepareRegistration({ callMethod }, 'device')).rejects.toThrow('Update the device software')
-  await expect(configureServices({ callMethod }, 'device', { api: '', storage: '' })).rejects.toThrow('Update the device software')
+  await expect(prepareRegistration({ callMethod }, 'device')).rejects.toThrow('Update VamOS')
+  await expect(configureServices({ callMethod }, 'device', { api: '', storage: '' })).rejects.toThrow('Update VamOS')
   callMethod.mockImplementation(async () => {
     throw new Error('Bluetooth disconnected')
   })
@@ -65,4 +65,8 @@ test('service selection saves app URLs only after the device accepts the same UR
     if (original) Object.defineProperty(globalThis, 'localStorage', original)
     else Reflect.deleteProperty(globalThis, 'localStorage')
   }
+})
+
+test('service registration uses the Asius terms of 2026-12-15', () => {
+  expect(serviceTermsVersion).toBe('2026-12-15')
 })

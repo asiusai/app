@@ -207,7 +207,7 @@ test('demo terminal reaches subscribers, edits device state, and stays isolated 
 test('demo CAN replay preserves frames, applies acknowledgement backpressure and loops monotonically', () => {
   const source = new DemoCan({
     count: 2,
-    fingerprint: 'TOYOTA RAV4 2019',
+    fingerprint: 'TESLA_MODEL_3',
     messages: [
       {
         key: '0:100',
@@ -284,7 +284,7 @@ test('demo starts with its program, uninstalls it, and installs a chosen reposit
   expect(capabilities.software.url).toBe(DEMO_SOFTWARE_URL)
   expect(capabilities.program.methods).toContain('startStream')
   expect(capabilities.program.methods).not.toContain('getCapabilities')
-  expect(device.snapshot()).toMatchObject({ software: { url: DEMO_SOFTWARE_URL }, program: { name: 'Demo program' }, busy: 'engaged', os: { version: '18.17' } })
+  expect(device.snapshot()).toMatchObject({ software: { url: DEMO_SOFTWARE_URL }, program: { name: 'openpilot' }, busy: 'engaged', os: { version: '18.17' } })
   const busy = (await call('uninstallSoftware').catch((error: unknown) => error)) as DeviceRpcError
   expect(busy).toBeInstanceOf(DeviceRpcError)
   expect(busy.code).toBe(DEVICE_BUSY)
@@ -303,4 +303,23 @@ test('demo starts with its program, uninstalls it, and installs a chosen reposit
   expect(((await call('getCapabilities')) as { software: { url: string } }).software.url).toBe('https://example.com/owner/other.git')
   expect(await call('checkOsUpdate')).toEqual({ version: '18.17', update: null })
   await expect(call('installOsUpdate')).rejects.toThrow('No VamOS update')
+})
+
+test('demo runs openpilot and serves its onboarding pages with a driver view face check', async () => {
+  const { device, call, save, advance } = setup()
+  expect(device.snapshot().software).toMatchObject({ url: 'https://github.com/asiusai/openpilot', branch: 'master', path: '/data/openpilot' })
+  expect(((await call('getCapabilities')) as { program: { name: string; methods: string[] } }).program.methods).toContain('getOnboarding')
+  const onboarding = (await call('getOnboarding')) as { terms: { title: string; url: string }; training: { pages: { kind: string; title: string }[] } }
+  expect(onboarding.terms).toMatchObject({ title: 'openpilot terms', url: 'https://comma.ai/terms' })
+  expect(onboarding.training.pages.map((page) => page.kind)).toEqual(['info', 'info', 'info', 'info', 'cabin-check', 'record-front'])
+  expect(onboarding.training.pages[0].title).toBe('Welcome to openpilot')
+  await save({ DemoDriving: false })
+  expect(device.snapshot().services.driverMonitoringState).toBeUndefined()
+  await save({ IsDriverViewEnabled: true })
+  expect(device.snapshot().services.driverMonitoringState.visionPolicyState.faceDetected).toBe(false)
+  advance(1500)
+  expect(device.snapshot().services.driverMonitoringState.visionPolicyState.faceDetected).toBe(true)
+  await save({ IsDriverViewEnabled: false })
+  expect(device.snapshot().services.driverMonitoringState).toBeUndefined()
+  await expect(call('getServiceRegistration', { challenge: 'a'.repeat(64), terms: '2026-12-15' })).rejects.toThrow('does not register')
 })

@@ -13,12 +13,10 @@ Renders go to the ignored `tools/openpilot-overlay/output/` directory.
 
 ## Demo source
 
-The bundled media come from comma's public comma four clip route.
-Openpilot also identifies this route as `DEMO_ROUTE` in `tools/clip/run.py`.
+The bundled media come from an Asius v0 recording on a Tesla Model 3 running the big driving model (`BIG_NPU`).
 
-- Route: `5beb9b58bd12b691/0000010a--a51155e496`.
-- Source window: segment 1, seconds 30-50.
-- Feeds: `fcamera.hevc`, `ecamera.hevc`, `dcamera.hevc`, and the matching `rlog.zst`.
+- Source window: full 60 s segment (1200 frames at 20 fps, 1344x760).
+- Feeds: `demo-road.mp4`, `demo-wide-road.mp4`, `demo-driver.mp4`, and the sanitized, 60 s clipped `demo-route-rlog.zst`.
 
 The normal app demo uses these same recordings.
 

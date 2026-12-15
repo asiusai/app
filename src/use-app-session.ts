@@ -499,7 +499,6 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     software: liveState?.software !== undefined ? liveState.software : capabilities?.software,
     softwareInstall: deviceDataFresh ? liveState?.softwareInstall : undefined,
     program: liveState?.program !== undefined ? liveState.program : capabilities?.program,
-    busy: deviceBusy,
     features,
     version: liveState?.version?.version,
     branch: liveState?.version?.branch,

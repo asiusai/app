@@ -11,8 +11,77 @@ const restricted = new Set(['JoystickDebugMode', 'LongitudinalManeuverMode', 'La
 const AGENT_PARAMS = ['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnabled', 'GithubUsername', 'GithubSshKeys', 'DeviceName', 'ApiHost', 'ApiEnabled']
 const PROGRAM_METHODS = [...Object.keys(OPENPILOT_METHODS).filter((method) => !AGENT_METHODS.has(method)), 'getParams', 'saveParams']
 const OS_VERSION = '18.17'
-export const DEMO_SOFTWARE_URL = 'https://example.com/asius-demo/demo-program.git'
-const demoSoftware = (): SoftwareInfo => ({ url: DEMO_SOFTWARE_URL, branch: 'master', path: '/data/demo-program', installedAt: Math.floor(Date.now() / 1000) })
+export const DEMO_SOFTWARE_URL = 'https://github.com/asiusai/openpilot'
+const DEMO_PROGRAM = 'openpilot'
+const demoSoftware = (): SoftwareInfo => ({ url: DEMO_SOFTWARE_URL, branch: 'master', path: '/data/openpilot', installedAt: Math.floor(Date.now() / 1000) })
+const installPath = (url: string) => `/data/${url.replace(/\.git$/, '').replace(/\/+$/, '').split('/').pop() || 'program'}`
+/** The same terms and training pages as the openpilot program's getOnboarding. */
+const DEMO_ONBOARDING = {
+  terms: {
+    version: 'demo',
+    title: 'openpilot terms',
+    url: 'https://comma.ai/terms',
+    items: ['openpilot is open-source driver assistance software from comma.ai.', 'Read and accept its terms before you use it.'],
+  },
+  training: {
+    version: 'demo',
+    pages: [
+      {
+        id: 'welcome',
+        kind: 'info',
+        title: 'Welcome to openpilot',
+        items: [
+          'openpilot is a driver assistance system.',
+          'It can assist with steering, accelerating, and braking.',
+          'It works with an attentive driver, not without one. You must be ready to take over at all times.',
+          'openpilot is not a self-driving car. You are fully responsible for driving the car.',
+        ],
+      },
+      {
+        id: 'engaging',
+        kind: 'info',
+        title: 'Engaging openpilot',
+        items: [
+          'Engage openpilot with your cruise control buttons.',
+          'While engaged, you can override the accelerator and steering at any time.',
+          "Disengage at any time by pressing the brake or your car's cancel button.",
+          "See your car's manual for info and limits that may apply.",
+        ],
+        link: { label: 'openpilot limitations', url: 'https://docs.comma.ai/limitations' },
+      },
+      {
+        id: 'cruise',
+        kind: 'info',
+        title: 'Adaptive cruise control',
+        items: [
+          'On certain supported cars, openpilot controls your speed.',
+          'openpilot uses your set speed as a maximum, not a target speed to drive.',
+          'It can slow for curves, stop for stop signs, stop for red lights, and more.',
+          'Adjust the max speed using your cruise control buttons.',
+        ],
+      },
+      {
+        id: 'lane-change',
+        kind: 'info',
+        title: 'Changing lanes',
+        items: [
+          'openpilot can perform assisted lane changes.',
+          'Above 20 mph (32 km/h), signal and nudge the wheel to initiate.',
+          "Check the lane is clear. Once started, openpilot won't stop for other cars.",
+        ],
+      },
+      {
+        id: 'driver-monitoring',
+        kind: 'cabin-check',
+        title: 'Driver monitoring check',
+        items: ['openpilot uses the cabin camera to monitor driver attentiveness.', 'If it does not have a clear view of the driver, unplug and remount.'],
+      },
+      { id: 'cabin-data', kind: 'record-front', title: 'Cabin camera data', items: ['Choose whether to record cabin video. It is optional.'] },
+    ],
+  },
+}
+/** Simulated time until driver monitoring finds a face in the driver view. */
+const FACE_DELAY = 1500
 const protectedParams = new Set(['DongleId', 'HardwareSerial', 'DeviceName', 'IsOnroad', 'IsOffroad', 'CarDetected', 'HasAcceptedTerms', 'CompletedTrainingVersion', 'GithubUsername', 'GithubSshKeys', 'AppTerminalEnabled', 'NavDestination'])
 const defaults = () => ({
   DemoDriving: true,
@@ -22,8 +91,9 @@ const defaults = () => ({
   InitialCruiseSpeedKph: 40,
   VoiceAlertsEnabled: false,
   DisengageOnAccelerator: true,
-  RecordFront: false,
+  RecordFront: true,
   RecordAudio: false,
+  IsDriverViewEnabled: false,
   IsMetric: true,
   SshEnabled: false,
   PhysicalPasswordLogin: true,
@@ -73,7 +143,7 @@ export class DemoDevice {
   readonly navigation: DemoNavigation
   readonly params: Record<string, unknown> = defaults()
   readonly peers = new Map<string, Peer>()
-  name = 'Toyota RAV4'
+  name = 'Tesla Model 3'
   private clock: () => number
   private startedAt: number
   private bootAt: number
@@ -100,6 +170,7 @@ export class DemoDevice {
   private uploaded = new Set(['qcamera.mp4', 'ecamera.mp4', 'dcamera.mp4', 'rlog.zst'].map((name) => `routes/demo-drive/0/${name}`))
   private terminal?: { id: string; input: string }
   private parameterMethods: ReturnType<typeof demoParameters>
+  private driverViewSince?: number
   constructor(private options: Options) {
     this.clock = options.clock ?? (() => performance.now())
     this.startedAt = this.bootAt = this.calibrationTick = this.clock()
@@ -201,7 +272,7 @@ export class DemoDevice {
       os: { version: OS_VERSION },
       osUpdate: null,
       software: this.installed,
-      program: this.installed ? { name: 'Demo program', version: this.version } : null,
+      program: this.installed ? { name: DEMO_PROGRAM, version: this.version } : null,
       busy: this.busy(),
       authorizedPeers: [...this.peers.keys()],
     }
@@ -213,7 +284,7 @@ export class DemoDevice {
     const driving = this.driving && this.connected
     const nav = this.navigation.tick(driving)
     const warning = driving && elapsed % 60 >= 35 && elapsed % 60 < 39
-    const speed = !driving ? 0 : this.navigation.destination ? nav.gps.speed : 24.2 + 1.4 * Math.sin(elapsed / 9) + 0.4 * Math.sin(elapsed / 3)
+    const speed = !driving ? 0 : this.navigation.destination ? nav.gps.speed : 11.1 + 0.6 * Math.sin(elapsed / 9) + 0.2 * Math.sin(elapsed / 3)
     const power = 8.7 + 0.5 * Math.sin(elapsed / 3) + 0.2 * Math.sin(elapsed / 1.2)
     const voltage = (driving ? 13.8 : 12.4) + 0.15 * Math.sin(elapsed / 7)
     const temperature = 49 + 2 * Math.sin(elapsed / 23)
@@ -230,13 +301,13 @@ export class DemoDevice {
       onboarding: this.setup(),
       navigation: this.navigation.state(),
       savedCalibration: !driving && calibrated === 100 ? calibration : null,
-      car: { brand: 'toyota', fingerprint: 'TOYOTA RAV4 2019' },
+      car: { brand: 'tesla', fingerprint: 'TESLA_MODEL_3' },
       services: {
         gpsLocation: { ...nav.gps, unixTimestampMillis: Date.now(), sampleMonoTime: sampledAt, connected: true, hasFix: true, horizontalAccuracy: 5.5 + 1.5 * Math.sin(Math.floor(elapsed) / 9), source: 'external' },
         navInstruction: nav.instruction,
         deviceState: {
           started: driving,
-          chestnutPresent: true,
+          chestnutPresent: false,
           usbState: { connected: true },
           deviceType: 'asius-v0',
           // Live state carries capnp enum names, like the device's to_dict().
@@ -262,22 +333,26 @@ export class DemoDevice {
           alertStatus: warning ? 'userPrompt' : 'normal',
           alertSize: warning ? 'mid' : 'none',
         },
-        driverMonitoringState: {
-          activePolicy: driving ? 'vision' : 'inactive',
-          isRHD: false,
-          visionPolicyState: { faceDetected: true, isDistracted: warning, awarenessPercent: warning ? 85 : 100, pose: { pitch: -0.08, yaw: Math.sin(elapsed / 3) * 0.12 } },
-        },
+        // Driver monitoring runs while driving or in the driver view of the cabin check.
+        driverMonitoringState:
+          driving || this.driverViewSince !== undefined
+            ? {
+                activePolicy: 'vision',
+                isRHD: false,
+                visionPolicyState: { faceDetected: driving || now - this.driverViewSince! >= FACE_DELAY, isDistracted: warning, awarenessPercent: warning ? 85 : 100, pose: { pitch: -0.08, yaw: Math.sin(elapsed / 3) * 0.12 } },
+              }
+            : undefined,
         carState: {
           vEgo: speed,
           vEgoCluster: speed > 0 ? speed + 0.3 : 0,
           gearShifter: driving ? 'drive' : 'park',
           canValid: true,
-          cruiseState: { enabled, speed: 25 },
-          vCruiseCluster: 90,
-          carName: 'toyota',
-          carFingerprint: 'TOYOTA RAV4 2019',
+          cruiseState: { enabled, speed: 55 / 3.6 },
+          vCruiseCluster: 55,
+          carName: 'tesla',
+          carFingerprint: 'TESLA_MODEL_3',
         },
-        carParams: { carName: 'toyota', carFingerprint: 'TOYOTA RAV4 2019', notCar: false },
+        carParams: { carName: 'tesla', carFingerprint: 'TESLA_MODEL_3', notCar: false },
         extrinsicsCalibration: driving ? calibration : undefined,
         onroadEvents: [],
         managerState: { processes: [{ name: 'ui', running: true, shouldBeRunning: true }] },
@@ -319,6 +394,8 @@ export class DemoDevice {
     this.params.AppTerminalEnabled = false
     this.params.DoReboot = false
     this.params.OnroadCycleRequested = false
+    this.params.IsDriverViewEnabled = false
+    this.driverViewSince = undefined
     this.navigation.reset()
     this.timeChallenge = undefined
     if (this.terminal) this.options.emit('terminal', { action: 'closed', sessionId: this.terminal.id, exitCode: 0 })
@@ -341,6 +418,7 @@ export class DemoDevice {
       this.calibrationProgress = 0
     }
     if (name === 'UpdaterTargetBranch' && typeof value === 'string') this.branch = value
+    if (name === 'IsDriverViewEnabled') this.driverViewSince = this.params.IsDriverViewEnabled === true ? (this.driverViewSince ?? this.clock()) : undefined
     if (name === 'DoReboot' && value === true) this.reboot()
     if (name === 'DoShutdown' && value === true) {
       this.poweredOff = true
@@ -370,7 +448,7 @@ export class DemoDevice {
       case 'getVersion':
         return this.installed ? { os: OS_VERSION, ...this.snapshot().version } : { os: OS_VERSION }
       case 'getCapabilities':
-        return { os: { version: OS_VERSION }, program: this.installed ? { name: 'Demo program', version: this.version, methods: PROGRAM_METHODS } : null, software: this.installed }
+        return { os: { version: OS_VERSION }, program: this.installed ? { name: DEMO_PROGRAM, version: this.version, methods: PROGRAM_METHODS } : null, software: this.installed }
       case 'getSoftware':
         return this.installed
       case 'installSoftware': {
@@ -385,7 +463,7 @@ export class DemoDevice {
           this.installing = false
         }
         if (/no-launch/i.test(p.url)) throw new Error('The repository has no launch.sh in its root folder')
-        this.installed = { url: p.url, branch: p.branch ?? null, path: '/data/demo-program', installedAt: Math.floor(Date.now() / 1000) }
+        this.installed = { url: p.url, branch: p.branch ?? null, path: installPath(p.url), installedAt: Math.floor(Date.now() / 1000) }
         this.options.changed()
         return this.installed
       }
@@ -508,6 +586,8 @@ export class DemoDevice {
         this.params.StorageUploadEnabled = !!p.storage
         return { api: p.api, storage: p.storage }
       }
+      case 'getOnboarding':
+        return structuredClone(DEMO_ONBOARDING)
       case 'acceptTerms':
         this.parked()
         if (p.version !== 'demo') throw new Error('Terms version changed')

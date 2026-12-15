@@ -1,59 +1,322 @@
+/* Device setup: service sign-up and program onboarding. Colors come from the --sheet-* tokens. */
 .device-setup {
   position: absolute;
   inset: 0;
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: calc(var(--device-header-height, 76px) + 20px) 20px 48px;
+  padding: calc(var(--device-header-height, 76px) + 16px) 16px 40px;
+  background: var(--sheet-bg);
+  color: var(--sheet-text);
 }
 .setup-content {
-  max-width: 640px;
+  max-width: 34rem;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 16px;
   padding-bottom: env(safe-area-inset-bottom);
 }
 .setup-content h1 {
-  font-size: clamp(28px, 5vw, 42px);
+  font-size: clamp(24px, 6vw, 30px);
   font-weight: 700;
-  line-height: 1.12;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
 }
-.setup-content p,
-.setup-content li {
-  font-size: 18px;
+.setup-header {
+  display: grid;
+  gap: 6px;
+  padding-top: 4px;
+}
+.setup-lead {
+  color: var(--sheet-muted);
+  font-size: 15px;
+  line-height: 1.45;
+}
+.setup-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sheet-muted);
+  font-size: 15px;
+}
+
+/* Step progress above the title. */
+.setup-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.setup-eyebrow {
+  color: var(--sheet-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.setup-progress ol {
+  display: flex;
+  gap: 4px;
+}
+.setup-progress li {
+  width: 14px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--sheet-border-strong);
+}
+.setup-progress li.is-done {
+  background: var(--sheet-text);
+}
+
+/* Bullet text of program pages. */
+.setup-items {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--sheet-panel);
+}
+.setup-items li {
+  position: relative;
+  padding-left: 18px;
+  font-size: 15px;
   line-height: 1.5;
 }
-.setup-content .setup-eyebrow {
-  font-size: 13px;
-  opacity: 0.65;
+.setup-items li::before {
+  content: "";
+  position: absolute;
+  top: 0.62em;
+  left: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sheet-muted);
 }
-.setup-cards {
-  list-style: decimal;
-  padding-left: 28px;
-  display: grid;
-  gap: 20px;
-}
-.setup-terms {
-  text-decoration: underline;
-  font-size: 20px;
+.setup-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  color: var(--sheet-blue);
+  font-size: 15px;
+  font-weight: 600;
 }
 .setup-actions {
   display: flex;
-  gap: 12px;
+  gap: 10px;
 }
 .setup-actions > button {
   flex: 1;
 }
-.setup-choice {
+.setup-skip {
+  align-self: center;
+  min-height: 40px;
+  padding: 0 12px;
+  color: var(--sheet-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Selectable option cards. */
+.setup-options {
+  display: grid;
+  gap: 10px;
+}
+.setup-option {
+  border-radius: 16px;
+  background: var(--sheet-panel);
+  box-shadow: inset 0 0 0 1px var(--sheet-border);
+  transition: box-shadow 0.15s;
+}
+.setup-option.is-selected {
+  box-shadow: inset 0 0 0 2px var(--sheet-text);
+}
+.setup-option-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  padding: 14px 16px;
+  cursor: pointer;
+}
+.setup-option-main:has(input:disabled) {
+  cursor: default;
+}
+.setup-option-main:has(input:focus-visible) {
+  border-radius: 16px;
+  box-shadow: 0 0 0 2px var(--sheet-blue);
+}
+.setup-option-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--sheet-raised);
+  color: var(--sheet-muted);
+}
+.setup-option.is-selected .setup-option-icon {
+  background: var(--sheet-text);
+  color: var(--sheet-on-text);
+}
+.setup-option-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.setup-option-text strong {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.setup-option-text small {
+  color: var(--sheet-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.setup-option-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--sheet-border-strong);
+}
+.setup-option.is-selected .setup-option-mark {
+  background: var(--sheet-text);
+  color: var(--sheet-on-text);
+  box-shadow: none;
+}
+.setup-option-fields {
+  display: grid;
+  gap: 12px;
+  padding: 0 16px 16px;
+}
+.setup-option-fields .settings-input {
+  background: var(--sheet-bg);
+}
+
+/* Terms acceptance. */
+.setup-accept {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  font-size: 18px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--sheet-panel);
+  font-size: 15px;
+  line-height: 1.45;
+  cursor: pointer;
 }
-.setup-choice input {
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-  margin-top: 3px;
+.setup-accept input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-top: 1px;
+  accent-color: var(--sheet-text);
+}
+.device-app:not(.theme-light) .setup-accept input {
+  color-scheme: dark;
+}
+.setup-accept a {
+  color: var(--sheet-blue);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Hosted Turnstile check. */
+.setup-verify {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--sheet-panel);
+}
+.setup-verify iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  color-scheme: normal;
+}
+
+/* Cabin camera check: live driver camera with the face state, or the state alone. */
+.setup-camera {
+  display: grid;
+  gap: 0;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--sheet-panel);
+  box-shadow: inset 0 0 0 2px var(--sheet-border-strong);
+  transition: box-shadow 0.2s;
+}
+.setup-camera.is-detected {
+  box-shadow: inset 0 0 0 3px var(--sheet-green);
+}
+.setup-camera-video {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  margin: 3px 3px 0;
+  overflow: hidden;
+  border-radius: 15px 15px 0 0;
+  background: #000;
+}
+.setup-camera-video .device-camera-pane {
+  position: absolute;
+  inset: 0;
+}
+.setup-camera-video .device-live-view {
+  position: absolute;
+  inset: 0;
+}
+/* Driving overlays do not apply to the cabin check. */
+.setup-camera-video :is(.in-car-engagement, .in-car-confidence, .in-car-torque, .in-car-camera-shade) {
+  display: none;
+}
+.setup-camera-video .device-live-idle {
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  color: #d4d4d8;
+}
+.setup-camera-placeholder {
+  display: grid;
+  place-items: center;
+  height: 140px;
+  color: var(--sheet-muted);
+}
+.setup-camera.is-detected .setup-camera-placeholder {
+  color: var(--sheet-green);
+}
+.setup-camera-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px 14px;
+}
+.setup-camera-status span:last-child {
+  display: grid;
+  gap: 2px;
+}
+.setup-camera-status strong {
+  font-size: 15px;
+  font-weight: 650;
+}
+.setup-camera-status small {
+  color: var(--sheet-muted);
+  font-size: 13px;
+}
+.setup-camera-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--sheet-amber);
+  box-shadow: 0 0 0 4px var(--sheet-amber-bg);
+}
+.setup-camera.is-detected .setup-camera-dot {
+  background: var(--sheet-green);
+  box-shadow: 0 0 0 4px var(--sheet-green-bg);
 }

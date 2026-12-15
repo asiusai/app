@@ -95,7 +95,7 @@ export async function createDemoStream(request: Request, cleanups: Set<() => voi
     pc.ondatachannel = ({ channel }) => {
       channel.addEventListener('close', cleanup, { once: true })
       channel.onopen = () => {
-        if (request.bridge_services_out.includes('carParams')) channel.send(JSON.stringify({ type: 'carParams', valid: true, data: { carFingerprint: canLog?.fingerprint || 'TOYOTA RAV4 2019' } }))
+        if (request.bridge_services_out.includes('carParams')) channel.send(JSON.stringify({ type: 'carParams', valid: true, data: { carFingerprint: canLog?.fingerprint || 'TESLA_MODEL_3' } }))
         if (!can) return
         const origin = performance.now()
         timer = setInterval(() => {

@@ -95,21 +95,21 @@ test('one pass over a real log produces both calibrated overlays and aligned gra
       yield* routeLogEvents(Bun.file(new URL('../public/demo-route-rlog.zst', import.meta.url)).stream())
     },
   }
-  const result = await readRouteLogData(source, 0, true, 30)
+  const result = await readRouteLogData(source, 0, true)
   expect(passes).toBe(1)
   expect(result.log.frames.some((frame) => frame.model && frame.calibration)).toBe(true)
   expect(result.insights.series.speed[0][0]).toBeLessThan(1)
   expect(result.insights.series.speed.at(-1)![0]).toBeGreaterThan(10)
   expect(result.insights.truncated).toBe(false)
-  expect(result.can?.count).toBe(141385)
-  expect(JSON.stringify(result.insights).length).toBeLessThan(300000)
+  expect(result.can?.count).toBe(443809)
+  expect(JSON.stringify(result.insights).length).toBeLessThan(600000)
 }, 30000)
 
 test('playback projection preserves graphs, overlays, GPS and timing from the full reader', async () => {
   const stream = () => Bun.file(new URL('../public/demo-route-rlog.zst', import.meta.url)).stream()
   for (const full of [true, false]) {
-    const reference = await readRouteLogData(referenceEvents(stream()), 0, full, 30)
-    const projected = await readRouteLogData(routeLogEvents(stream()), 0, full, 30)
+    const reference = await readRouteLogData(referenceEvents(stream()), 0, full)
+    const projected = await readRouteLogData(routeLogEvents(stream()), 0, full)
     expect(projected.insights).toEqual(reference.insights)
     expect(projected.can).toEqual(reference.can)
     const { counts: _counts, samples: _samples, ...playback } = reference.log

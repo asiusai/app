@@ -23,7 +23,6 @@ export type DeviceHomeInfo = Parameters<typeof getDeviceStatus>[0] & {
   software?: SoftwareInfo | null
   softwareInstall?: SoftwareInstall | null
   program?: { name: string; version?: string | null } | null
-  busy?: string
   features?: DeviceFeatures
 }
 
@@ -209,25 +208,11 @@ function DeviceInfoCard({ info, live, onOpen }: { info: DeviceHomeInfo; live: bo
         ))}
       </dl>
       {ready || available ? (
-        <Button variant={ready ? 'primary' : 'secondary'} className="w-full" disabled={ready && !!info.busy} title={ready && info.busy ? `Device is busy: ${info.busy}` : undefined} onClick={onOpen}>
+        <Button variant={ready ? 'primary' : 'secondary'} className="w-full" onClick={onOpen}>
           {ready ? 'Install & restart' : 'Download update'}
         </Button>
       ) : null}
     </section>
-  )
-}
-
-/** Busy lock from the device. Restricted actions wait until it clears. */
-export function BusyNotice({ reason }: { reason?: string }) {
-  if (!reason) return null
-  return (
-    <div className="home-issue issue-info" role="status">
-      <CircleAlert size={20} aria-hidden="true" />
-      <span>
-        <strong>Device busy: {reason}</strong>
-        <small>Pairing, updates, restarts, resets, terminal and SSH changes wait until the device is free.</small>
-      </span>
-    </div>
   )
 }
 
@@ -244,12 +229,11 @@ export function DeviceHome({ info, onControls, onRoutes, onShare, personality }:
       {updateReady ? (
         <div className="home-update" aria-live="polite">
           <strong>{newVersion ? `${programName} ${newVersion} is ready` : 'Software update ready'}</strong>
-          <Button disabled={!!info.busy} title={info.busy ? `Device is busy: ${info.busy}` : undefined} onClick={() => onControls('software')}>
+          <Button onClick={() => onControls('software')}>
             Install & restart
           </Button>
         </div>
       ) : null}
-      {live ? <BusyNotice reason={info.busy} /> : null}
       {issues.length ? (
         <div id="home-issues" className="home-issues" aria-label="Device alerts" aria-live="polite">
           {issues.map((notice) => {

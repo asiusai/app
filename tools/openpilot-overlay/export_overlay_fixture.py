@@ -11,8 +11,8 @@ def main() -> None:
   parser.add_argument("output")
   parser.add_argument("--fps", type=int, default=20)
   parser.add_argument("--duration", type=float, default=5)
-  parser.add_argument("--width", type=int, default=1280)
-  parser.add_argument("--height", type=int, default=802)
+  parser.add_argument("--width", type=int, default=1344)
+  parser.add_argument("--height", type=int, default=760)
   args = parser.parse_args()
 
   route = load_route(args.log)

@@ -108,3 +108,6 @@ export const TailscaleIcon = ({ size = 20 }: { size?: number }) => (
     {[6, 12, 18].flatMap((y) => [6, 12, 18].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.8" opacity={x === 12 || y === 12 ? 1 : 0.4} />))}
   </svg>
 )
+
+/** ShareDrivingData: Asius may decrypt uploaded recordings for debugging. */
+export const SHARE_DATA_DESCRIPTION = 'Lets Asius read your uploaded recordings to debug problems. Off by default.'

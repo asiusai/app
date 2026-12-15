@@ -84,6 +84,23 @@ export const OnboardingStatus = z.object({
 })
 export type OnboardingStatus = z.infer<typeof OnboardingStatus>
 
+const OnboardingText = z.string().trim().min(1).max(1000)
+const OnboardingLink = z.object({ label: z.string().trim().min(1).max(200), url: z.url({ protocol: /^https$/ }) })
+export const OnboardingPage = z.object({
+  id: z.string().min(1).max(64),
+  kind: z.enum(['info', 'cabin-check', 'record-front']),
+  title: z.string().trim().min(1).max(200),
+  items: z.array(OnboardingText).max(20),
+  link: OnboardingLink.optional(),
+})
+export type OnboardingPage = z.infer<typeof OnboardingPage>
+/** Terms and training pages of the installed program. */
+export const ProgramOnboarding = z.object({
+  terms: z.object({ version: z.string().min(1), title: z.string().trim().min(1).max(200), url: z.url({ protocol: /^https$/ }), items: z.array(OnboardingText).max(20) }),
+  training: z.object({ version: z.string().min(1), pages: z.array(OnboardingPage).max(30) }),
+})
+export type ProgramOnboarding = z.infer<typeof ProgramOnboarding>
+
 export const NavDestination = z.object({
   latitude: z.number().finite().min(-90).max(90),
   longitude: z.number().finite().min(-180).max(180),
@@ -136,6 +153,7 @@ export const OPENPILOT_METHODS = {
   ),
   getRecentNavDestinations: req(NoParams, z.array(NavDestination).max(20)),
   clearNavDestination: req(NoParams, z.object({ success: z.number() })),
+  getOnboarding: req(NoParams, ProgramOnboarding),
   acceptTerms: { params: z.object({ version: z.string() }), result: OnboardingStatus },
   setServiceHosts: { params: z.object({ api: z.string(), storage: z.string() }), result: z.object({ api: z.string(), storage: z.string() }) },
   getServiceRegistration: { params: z.object({ challenge: z.string().regex(/^[a-f0-9]{64}$/), terms: z.string() }), result: z.string() },
@@ -245,5 +263,5 @@ export type OpenpilotResponse<T extends OpenpilotMethod> = z.infer<(typeof OPENP
 export const AGENT_METHODS: ReadonlySet<string> = new Set([
   'echo', 'getVersion', 'getCapabilities', 'setDeviceName', 'getAuthorizedPeers', 'removeAuthorizedPeer', 'getPairingUrl', 'setGithubUsername', 'getTailscaleState', 'configureTailscale',
   'getNetworkState', 'refreshNetworks', 'connectNetwork', 'disconnectNetwork', 'forgetNetwork', 'setTethering', 'setTetheringPassword', 'setCurrentNetworkMetered',
-  'getTimeChallenge', 'syncTime', 'setServiceHosts', 'checkOsUpdate', 'installOsUpdate', 'getSoftware', 'installSoftware', 'uninstallSoftware', 'factoryReset', 'getParams', 'saveParams',
+  'getTimeChallenge', 'syncTime', 'setServiceHosts', 'getServiceRegistration', 'checkOsUpdate', 'installOsUpdate', 'getSoftware', 'installSoftware', 'uninstallSoftware', 'factoryReset', 'getParams', 'saveParams',
 ] satisfies OpenpilotMethod[])

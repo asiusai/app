@@ -82,7 +82,6 @@ test('parked video does not recreate the removed device dashboard', () => {
 
 test('live road and wide cameras render the calibrated modelV2 path and lanes', async () => {
   const log = await inspectRouteLog(LogReader(Bun.file(new URL('../public/demo-route-rlog.zst', import.meta.url)).stream()))
-  for (const camera of ['road', 'wideRoad', 'driver'] as const) if (log.origins[camera] !== undefined) log.origins[camera] += 30
   for (const camera of ['road', 'wideRoad', 'driver'] as const) {
     const recorded = routeLogFrame(log, camera, 5)
     const next = parseInCarFrame(await createDemoDisplay(1, recorded, camera), 1, 100)

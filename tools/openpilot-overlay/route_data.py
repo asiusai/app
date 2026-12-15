@@ -18,7 +18,7 @@ class RouteData:
 
 
 def load_route(path: str) -> RouteData:
-  wanted = {"modelV2", "liveCalibration", "roadCameraState"}
+  wanted = {"modelV2", "extrinsicsCalibration", "narrowRoadCameraState"}
   messages = {service: [] for service in wanted}
   times = {service: [] for service in wanted}
   device_type = None
@@ -27,8 +27,8 @@ def load_route(path: str) -> RouteData:
     service = message.which()
     if service == "initData":
       device_type = str(message.initData.deviceType)
-    if service == "roadEncodeIdx" and start_time is None:
-      start_time = message.logMonoTime
+    if service == "narrowRoadEncodeIdx" and start_time is None:
+      start_time = message.narrowRoadEncodeIdx.timestampEof
     if service in wanted:
       messages[service].append(message)
       times[service].append(message.logMonoTime)
@@ -43,8 +43,8 @@ def path_dict(path) -> dict[str, list[float]]:
 
 def frame_dict(route: RouteData, seconds: float) -> dict:
   model = route.at("modelV2", seconds).modelV2
-  calibration = route.at("liveCalibration", seconds).liveCalibration
-  camera = route.at("roadCameraState", seconds).roadCameraState
+  calibration = route.at("extrinsicsCalibration", seconds).extrinsicsCalibration
+  camera = route.at("narrowRoadCameraState", seconds).narrowRoadCameraState
   return {
     "calibration": {
       "rpyCalib": list(calibration.rpyCalib),

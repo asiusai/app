@@ -7,7 +7,8 @@ import NavigationHome from './navigation.tsx'
 import { Button } from './ui.tsx'
 import type { AthenaCamera } from './webrtc.ts'
 import './device-workspace.css'
-import { SetupPages } from './onboarding.tsx'
+import { ProgramSetup } from './onboarding.tsx'
+import { ServiceRegistration } from './service-registration.tsx'
 import { OnboardingStatus } from './openpilot-methods.ts'
 import { ChooseSoftware } from './software-install.tsx'
 import { deviceErrorMessage } from './device-errors.ts'
@@ -65,6 +66,8 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
   const [resetBusy, setResetBusy] = useState(false)
   const softwareMissing = enabled && home.software === null
   const setupRequired = enabled && home.connected && !softwareMissing && setup?.complete === false
+  // Service sign-up is device-level: the VamOS agent signs the proof, so it needs no program.
+  const registrationRequired = enabled && home.connected && device !== DEMO_DEVICE_PUBLIC_KEY && usesHostedServices(serverUrls) && registered === false
   useEffect(() => {
     if (setupRequired && setup && activeTab !== 'home') onTab('home')
   }, [setupRequired, setup, activeTab, onTab])
@@ -114,7 +117,6 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
   const [sidebarElement, setSidebarElement] = useState<HTMLElement | null>(null)
   const [headerHeight, setHeaderHeight] = useState(76)
   const showHome = setupRequired || activeTab === 'home'
-  const registrationRequired = home.connected && !!setup && enabled && !!features?.registration && device !== DEMO_DEVICE_PUBLIC_KEY && usesHostedServices(serverUrls) && registered !== true
   const [homeOpened, setHomeOpened] = useState(showHome)
   useEffect(() => {
     if (showHome || sidebar) setHomeOpened(true)
@@ -180,7 +182,9 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
         <header ref={headerRef} className="device-original-header px-4 pt-[calc(.75rem+var(--safe-area-inset-top,env(safe-area-inset-top)))] pb-2">
           {header(sidebar ? null : viewSwitch)}
         </header>
-        {softwareMissing && showHome ? (
+        {registrationRequired && showHome ? (
+          <ServiceRegistration key={device} client={client} device={device} connected={home.connected} onRegistered={registration.complete} />
+        ) : softwareMissing && showHome ? (
           <div className="device-page" role="region" aria-label="Choose software">
             <ChooseSoftware
               key={device}
@@ -234,19 +238,9 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
             {registrationError}
           </p>
         ) : null}
-        {(setupRequired || registrationRequired) && showHome && setup && home.connected ? (
+        {setupRequired && !registrationRequired && showHome && setup ? (
           <>
-            <SetupPages
-              key={device}
-              client={client}
-              device={device}
-              registered={registered === true}
-              registrationRequired={registrationRequired}
-              onRegistered={registration.complete}
-              status={setup}
-              connected={home.connected}
-              onChange={applySetup}
-            />
+            <ProgramSetup key={device} client={client} device={device} status={setup} home={home} connected={home.connected} networkConnected={networkConnected} onChange={applySetup} />
             {setupError ? (
               <p className="px-5 pb-4" role="alert">
                 {setupError}

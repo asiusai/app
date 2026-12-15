@@ -234,13 +234,12 @@ test('Home without software shows no program rows, personality or update status'
   expect(html).not.toContain('Supply voltage')
 })
 
-test('Home shows the busy reason the device reports', () => {
-  const info = { ...current(), busy: 'engaged' }
+test('Home shows no busy card and keeps its controls enabled while the device is busy', () => {
+  const info = current()
   info.softwareUpdate.UpdateAvailable = 1
   const html = render(info)
-  expect(html).toContain('Device busy: engaged')
-  expect(html).toMatch(/disabled="" title="Device is busy: engaged">Install &amp; restart/)
-  expect(render(current())).not.toContain('Device busy')
+  expect(html).not.toContain('busy')
+  expect(html).toMatch(/<button type="button" class="[^"]*">Install &amp; restart/)
 })
 
 test('Home names the installed repository and program', () => {

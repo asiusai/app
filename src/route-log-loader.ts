@@ -19,7 +19,7 @@ export function getRouteLogCache(read: Read, demo = false) {
       const bytes = await read(file, signal)
       signal.throwIfAborted()
       if (bytes.byteLength > 128 * 1024 * 1024) throw new Error('This log exceeds the 128 MB download limit.')
-      const data = await parseRouteLogData(bytes, signal, file.segment, file.name.startsWith('rlog'), demo ? 30 : 0)
+      const data = await parseRouteLogData(bytes, signal, file.segment, file.name.startsWith('rlog'))
       if (demo) prepareDemoLog(data.log)
       return data
     })

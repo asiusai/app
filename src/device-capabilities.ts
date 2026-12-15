@@ -20,8 +20,8 @@ export function deviceFeatures(capabilities?: DeviceCapabilities) {
     navigation,
     /** Map, camera and sheet on Home. */
     drivingHome: live || navigation,
-    onboarding: has('acceptTerms', 'completeTraining', 'resetOnboarding'),
-    registration: has('getServiceRegistration'),
+    /** Program terms and training pages. Service registration is a device feature. */
+    onboarding: has('getOnboarding', 'acceptTerms', 'completeTraining', 'resetOnboarding'),
     routeUpload: has('requestRouteUpload', 'getRouteUploadProgress'),
     updates: has('checkSoftwareUpdate', 'downloadSoftwareUpdate', 'installSoftwareUpdate', 'setUpdateBranch'),
   }

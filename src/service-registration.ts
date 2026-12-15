@@ -5,14 +5,14 @@ import { hostedServerUrls, normalizeServerUrls, saveServerUrls, serverUrls, type
 // Hosted storage and relay rooms check the Asius device registry, also in mixed configurations.
 export const registrationOrigin = hostedServerUrls.api
 export const serviceTermsUrl = 'https://asius.ai/terms-of-service'
-export const serviceTermsVersion = '2026-10-22'
+export const serviceTermsVersion = '2026-12-15'
 
 async function callServiceMethod(client: Pick<AppClient, 'callMethod'>, device: string, method: string, params: unknown) {
   try {
     return await client.callMethod(device, method, params)
   } catch (error) {
     // Native transports preserve the JSON-RPC message, but not its error code.
-    if (error instanceof Error && error.message === 'Method not found') throw new Error('Update the device software before enabling Asius services.')
+    if (error instanceof Error && error.message === 'Method not found') throw new Error('Update VamOS before you enable Asius services.')
     throw error
   }
 }
@@ -28,7 +28,7 @@ export async function registrationStatus(device: string, signal?: AbortSignal): 
 export async function prepareRegistration(client: Pick<AppClient, 'callMethod'>, device: string) {
   const challenge = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
   const proof = await callServiceMethod(client, device, 'getServiceRegistration', { challenge, terms: serviceTermsVersion })
-  if (typeof proof !== 'string') throw new Error('Update the device software before enabling services.')
+  if (typeof proof !== 'string') throw new Error('Update VamOS before you enable Asius services.')
   return { challenge, proof }
 }
 

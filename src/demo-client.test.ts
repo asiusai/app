@@ -13,7 +13,7 @@ test('demo starts driving immediately without a speed ramp and clears periodic w
     expect(await call('getParams', { names: ['IsOnroad', 'IsOffroad'] })).toMatchObject({ IsOnroad: true, IsOffroad: false })
     expect(await call('getParams', { names: ['IsMetric', 'UpdaterState'] })).toEqual({ IsMetric: true, UpdaterState: 'idle' })
     expect(await call('getParams', { names: [] })).toEqual({})
-    expect(await call('getMessage', { service: 'carState' })).toMatchObject({ carState: { vEgo: 24.2, gearShifter: 'drive' } })
+    expect(await call('getMessage', { service: 'carState' })).toMatchObject({ carState: { vEgo: 11.1, gearShifter: 'drive' } })
     for (const [time, text] of [
       [34999, ''],
       [35000, 'Pay attention'],
