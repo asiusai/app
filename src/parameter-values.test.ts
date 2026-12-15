@@ -15,11 +15,9 @@ test('typed values reject invalid numbers and preserve exact large integers', ()
 })
 
 test('catalog pagination, chunk reads/writes, conflicts, clearing and cancellation', async () => {
-  let parked = true
   const values: Record<string, unknown> = { ...Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`Fork${i}`, i])), SshEnabled: false }
   const call = demoParameters(
     () => values,
-    () => parked,
     (name, value) => {
       values[name] = value
     },
@@ -40,12 +38,8 @@ test('catalog pagination, chunk reads/writes, conflicts, clearing and cancellati
   await expect(saveParameterValue(client, 'device', parameter, 'stale', signal)).rejects.toThrow('changed')
   parameter = await saveParameterValue(client, 'device', saved, null, signal)
   expect(parameter.isSet).toBe(false)
-  parked = false
   expect((await saveParameterValue(client, 'device', parameter, 'new', signal)).isSet).toBe(true)
   const ssh = parameters.find((value) => value.name === 'SshEnabled')!
-  expect(ssh.requiresIgnitionOff).toBe(true)
-  await expect(saveParameterValue(client, 'device', ssh, 'true', signal)).rejects.toThrow('ignition off')
-  parked = true
   expect((await saveParameterValue(client, 'device', ssh, 'true', signal)).value).toBe('true')
   const abort = new AbortController()
   abort.abort()

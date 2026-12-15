@@ -3,11 +3,29 @@ import { Bluetooth, BluetoothOff, CircleAlert, Mic, OctagonAlert, Route, Setting
 import { getDeviceNotices, softwareUpdateProgress, type getDeviceStatus } from './device-status.ts'
 import { brandLogo, carBrand, carDisplayName, savedCar, type DeviceCar } from './car-brands.ts'
 import { describeSoftwareError } from './software-errors.ts'
-import { deviceModelName } from './core/device-model.ts'
+import type { DeviceFeatures } from './device-capabilities.ts'
+import type { OsUpdateState } from './app-state.ts'
+import type { SoftwareInfo, SoftwareInstall } from './openpilot-methods.ts'
 import { formatDateTime } from './time-format.ts'
 import { Button } from './ui.tsx'
 
-export type DeviceHomeInfo = Parameters<typeof getDeviceStatus>[0] & { version?: string; branch?: string; osVersion?: string; deviceType?: string; car?: DeviceCar; wifiName?: string; connectionLabel?: string; lastReportAt?: number }
+export type DeviceHomeInfo = Parameters<typeof getDeviceStatus>[0] & {
+  version?: string
+  branch?: string
+  osVersion?: string
+  osUpdate?: OsUpdateState | null
+  deviceType?: string
+  car?: DeviceCar
+  wifiName?: string
+  connectionLabel?: string
+  lastReportAt?: number
+  /** Installed software. Null when the device has none; undefined while unknown. */
+  software?: SoftwareInfo | null
+  softwareInstall?: SoftwareInstall | null
+  program?: { name: string; version?: string | null } | null
+  busy?: string
+  features?: DeviceFeatures
+}
 
 const DRIVING_NOTICES = new Set(['driving-alert', 'lane-change', 'driver-lockout'])
 const severity = { error: 3, warning: 2, info: 1, success: 0, neutral: 0 }
@@ -36,7 +54,7 @@ export function CarLogo({ device, info, className = '' }: { device: string; info
   )
 }
 
-/** Chestnut and microphone state, as on the comma four home screen. */
+/** Chestnut and microphone state. */
 export function DeviceIndicators({ info }: { info: DeviceHomeInfo }) {
   if (!fresh(info)) return null
   const deviceState = info.liveState?.services?.deviceState
@@ -128,36 +146,53 @@ type Props = {
   personality: Personality
 }
 
+/** A short name for an installed repository, for example "owner/repo". */
+export const softwareName = (software?: SoftwareInfo | null) => {
+  if (!software?.url) return undefined
+  const path = software.url.replace(/\.git$/, '').replace(/\/+$/, '')
+  const parts = path.split(/[/:]/).filter(Boolean)
+  return parts.slice(-2).join('/') || software.url
+}
+
 /** Installed software and update state. Actions open the Software page. */
-function DeviceInfoCard({ info, live, started, onOpen }: { info: DeviceHomeInfo; live: boolean; started: boolean; onOpen: () => void }) {
-  const software = info.software ?? {}
-  const progress = live ? softwareUpdateProgress(software) : undefined
-  const issue = live ? describeSoftwareError(software.LastUpdateException) : undefined
-  const ready = live && enabled(software.UpdateAvailable)
-  const available = live && enabled(software.UpdaterFetchAvailable)
-  const status = !live
-    ? { label: 'Offline', tone: '' }
-    : progress !== undefined
-      ? { label: `Updating ${progress}%`, tone: 'is-info' }
-      : issue && issue.kind !== 'network'
-        ? { label: 'Update failed', tone: 'is-error' }
-        : ready
-          ? { label: 'Update ready', tone: 'is-info' }
-          : available
-            ? { label: 'Update available', tone: 'is-warning' }
-            : { label: 'Up to date', tone: 'is-ok' }
-  const osLabel = deviceModelName(info.deviceType) === 'Asius v0' ? 'VamOS' : 'OS version'
+function DeviceInfoCard({ info, live, onOpen }: { info: DeviceHomeInfo; live: boolean; onOpen: () => void }) {
+  const softwareUpdate = info.softwareUpdate ?? {}
+  const updates = !!info.features?.updates
+  const progress = live && updates ? softwareUpdateProgress(softwareUpdate) : undefined
+  const issue = live && updates ? describeSoftwareError(softwareUpdate.LastUpdateException) : undefined
+  const ready = live && updates && enabled(softwareUpdate.UpdateAvailable)
+  const available = live && updates && enabled(softwareUpdate.UpdaterFetchAvailable)
+  const status = !updates
+    ? undefined
+    : !live
+      ? { label: 'Offline', tone: '' }
+      : progress !== undefined
+        ? { label: `Updating ${progress}%`, tone: 'is-info' }
+        : issue && issue.kind !== 'network'
+          ? { label: 'Update failed', tone: 'is-error' }
+          : ready
+            ? { label: 'Update ready', tone: 'is-info' }
+            : available
+              ? { label: 'Update available', tone: 'is-warning' }
+              : { label: 'Up to date', tone: 'is-ok' }
   const sensors = live ? info.liveState?.services : undefined
   const cpu = sensors?.deviceState?.cpuTempC
   const temperatures: number[] = Array.isArray(cpu) ? cpu.filter(Number.isFinite) : []
   const voltage = sensors?.peripheralState?.voltage
-  const rows = [
-    ['Car', carDisplayName(info.car) ?? 'Not identified'],
-    ['Branch', info.branch || 'Not reported'],
-    ['openpilot', info.version || 'Not reported'],
-    [osLabel, info.osVersion || 'Not reported'],
-    ['Device temperature', temperatures.length ? `${Math.round(Math.max(...temperatures))} °C` : '—'],
-    ['Supply voltage', Number.isFinite(voltage) && voltage > 0 ? `${(voltage / 1000).toFixed(1)} V` : '—'],
+  const program = info.program
+  const telemetry = !!info.features?.telemetry
+  const rows: [string, string][] = [
+    ...(info.features?.drivingHome || info.car ? ([['Car', carDisplayName(info.car) ?? 'Not identified']] as [string, string][]) : []),
+    ['Software', info.software === null ? 'None' : (softwareName(info.software) ?? 'Not reported')],
+    ['Branch', info.branch || info.software?.branch || 'Not reported'],
+    ...(program ? ([[program.name, info.version || program.version || 'Not reported']] as [string, string][]) : []),
+    ['VamOS', info.osVersion || 'Not reported'],
+    ...(telemetry
+      ? ([
+          ['Device temperature', temperatures.length ? `${Math.round(Math.max(...temperatures))} °C` : '—'],
+          ['Supply voltage', Number.isFinite(voltage) && voltage > 0 ? `${(voltage / 1000).toFixed(1)} V` : '—'],
+        ] as [string, string][])
+      : []),
     ['Wi-Fi', live && info.wifiName ? info.wifiName : '—'],
   ]
   return (
@@ -166,12 +201,15 @@ function DeviceInfoCard({ info, live, started, onOpen }: { info: DeviceHomeInfo;
         {rows.map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd>{value}{label === 'Branch' ? <span className={`app-badge ${status.tone}`}>{status.label}</span> : null}</dd>
+            <dd>
+              {value}
+              {label === 'Branch' && status ? <span className={`app-badge ${status.tone}`}>{status.label}</span> : null}
+            </dd>
           </div>
         ))}
       </dl>
       {ready || available ? (
-        <Button variant={ready ? 'primary' : 'secondary'} className="w-full" disabled={ready && started} title={ready && started ? 'Install when the car is off' : undefined} onClick={onOpen}>
+        <Button variant={ready ? 'primary' : 'secondary'} className="w-full" disabled={ready && !!info.busy} title={ready && info.busy ? `Device is busy: ${info.busy}` : undefined} onClick={onOpen}>
           {ready ? 'Install & restart' : 'Download update'}
         </Button>
       ) : null}
@@ -179,24 +217,39 @@ function DeviceInfoCard({ info, live, started, onOpen }: { info: DeviceHomeInfo;
   )
 }
 
+/** Busy lock from the device. Restricted actions wait until it clears. */
+export function BusyNotice({ reason }: { reason?: string }) {
+  if (!reason) return null
+  return (
+    <div className="home-issue issue-info" role="status">
+      <CircleAlert size={20} aria-hidden="true" />
+      <span>
+        <strong>Device busy: {reason}</strong>
+        <small>Pairing, updates, restarts, resets, terminal and SSH changes wait until the device is free.</small>
+      </span>
+    </div>
+  )
+}
+
 /** Home content below the search: device problems, driving personality, shortcuts, and software. */
 export function DeviceHome({ info, onControls, onRoutes, onShare, personality }: Props) {
   const issues = deviceIssues(info)
   const live = fresh(info)
-  const updateReady = live && enabled(info.software?.UpdateAvailable)
-  const started = live && info.liveState?.services?.deviceState?.started === true
-  const description = typeof info.software?.UpdaterNewDescription === 'string' ? info.software.UpdaterNewDescription : ''
+  const updateReady = live && !!info.features?.updates && enabled(info.softwareUpdate?.UpdateAvailable)
+  const description = typeof info.softwareUpdate?.UpdaterNewDescription === 'string' ? info.softwareUpdate.UpdaterNewDescription : ''
   const newVersion = description.split(/[\s/]/)[0]
+  const programName = info.program?.name || 'Software'
   return (
     <div className="device-home" aria-label="Device home">
       {updateReady ? (
         <div className="home-update" aria-live="polite">
-          <strong>{newVersion ? `openpilot ${newVersion} is ready` : 'Software update ready'}</strong>
-          <Button disabled={started} title={started ? 'Install when the car is off' : undefined} onClick={() => onControls('software')}>
+          <strong>{newVersion ? `${programName} ${newVersion} is ready` : 'Software update ready'}</strong>
+          <Button disabled={!!info.busy} title={info.busy ? `Device is busy: ${info.busy}` : undefined} onClick={() => onControls('software')}>
             Install & restart
           </Button>
         </div>
       ) : null}
+      {live ? <BusyNotice reason={info.busy} /> : null}
       {issues.length ? (
         <div id="home-issues" className="home-issues" aria-label="Device alerts" aria-live="polite">
           {issues.map((notice) => {
@@ -215,9 +268,11 @@ export function DeviceHome({ info, onControls, onRoutes, onShare, personality }:
           })}
         </div>
       ) : null}
-      <div className="home-personality">
-        <DrivingPersonality value={personality.value} disabled={!live || personality.disabled || personality.value === undefined} onChange={personality.onChange} />
-      </div>
+      {info.features?.programSettings ? (
+        <div className="home-personality">
+          <DrivingPersonality value={personality.value} disabled={!live || personality.disabled || personality.value === undefined} onChange={personality.onChange} />
+        </div>
+      ) : null}
       <nav className="home-shortcuts" aria-label="Device shortcuts">
         <Button onClick={() => onRoutes()}>
           <Route size={16} />
@@ -232,7 +287,7 @@ export function DeviceHome({ info, onControls, onRoutes, onShare, personality }:
           Share
         </Button>
       </nav>
-      {info.version || info.osVersion || info.car || (live && info.wifiName) ? <DeviceInfoCard info={info} live={live} started={started} onOpen={() => onControls('software')} /> : null}
+      {info.version || info.osVersion || info.software || info.car || (live && info.wifiName) ? <DeviceInfoCard info={info} live={live} onOpen={() => onControls('software')} /> : null}
     </div>
   )
 }

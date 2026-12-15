@@ -10,7 +10,8 @@ export type DeviceStatus = {
 }
 
 type LiveState = {
-  ignition?: boolean | null
+  busy?: string | null
+  onboarding?: unknown
   gpu?: string
   navigation?: unknown
   sampledAt?: number
@@ -36,28 +37,18 @@ const titleCase = (value: string) =>
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/^./, (letter) => letter.toUpperCase())
 
-export const softwareUpdateActive = (software: Record<string, unknown>) => {
-  const state = text(software.UpdaterState).toLowerCase()
+export const softwareUpdateActive = (softwareUpdate: Record<string, unknown>) => {
+  const state = text(softwareUpdate.UpdaterState).toLowerCase()
   return ['downloading', 'finalizing', 'installing'].some((phase) => state.includes(phase))
 }
 
-export const softwareUpdateProgress = (software: Record<string, unknown>) => {
-  if (!softwareUpdateActive(software)) return undefined
-  const vamos = software.VamosUpdate
-  if (vamos && typeof vamos === 'object') {
-    const vamosState = vamos as Record<string, unknown>
-    if (['writing', 'verified', 'ready'].includes(text(vamosState.state))) {
-      const vamosProgress = percent(vamosState.progress)
-      if (vamosProgress !== undefined) return vamosProgress
-    }
-  }
-  return percent(software.UpdaterProgress)
-}
+export const softwareUpdateProgress = (softwareUpdate: Record<string, unknown>) => (softwareUpdateActive(softwareUpdate) ? percent(softwareUpdate.UpdaterProgress) : undefined)
 
 type StatusInput = {
   connected: boolean
   liveState?: LiveState
-  software: Record<string, unknown>
+  /** Update state of the installed program. */
+  softwareUpdate: Record<string, unknown>
   restarting?: boolean
   now?: number
 }
@@ -101,7 +92,7 @@ export const getHomeVehicleStatus = (input: StatusInput) => {
 
 export const getDeviceNotices = (input: StatusInput): DeviceNotice[] => {
   if (!isFresh(input)) return []
-  const { liveState, software } = input
+  const { liveState, softwareUpdate } = input
   const services = liveState?.services ?? {}
   const started = services.deviceState?.started === true
   const selfdrive = started ? services.selfdriveState : undefined
@@ -138,7 +129,7 @@ export const getDeviceNotices = (input: StatusInput): DeviceNotice[] => {
   }
   for (const alert of [...(liveState?.offroadAlerts ?? [])].sort((a, b) => b.severity - a.severity)) {
     if (started && !(alert.key.startsWith('Offroad_Chestnut') && alert.severity >= 0)) continue
-    if (alert.key === 'Offroad_UpdateFailed' && describeSoftwareError(software.LastUpdateException)?.kind === 'network') continue
+    if (alert.key === 'Offroad_UpdateFailed' && describeSoftwareError(softwareUpdate.LastUpdateException)?.kind === 'network') continue
     notices.push({
       id: alert.key,
       label: titleCase(alert.key.replace(/^Offroad_/, '')),
@@ -182,7 +173,7 @@ export const getDeviceNotices = (input: StatusInput): DeviceNotice[] => {
 }
 
 export const getDeviceStatus = (input: StatusInput): DeviceStatus => {
-  if (input.restarting) return { label: 'Restarting', detail: 'Starting and building openpilot', tone: 'info' }
+  if (input.restarting) return { label: 'Restarting', detail: 'Starting the installed software', tone: 'info' }
   if (!isFresh(input)) return { label: input.connected ? 'Waiting for device' : 'Offline', detail: input.connected ? 'No recent device state' : 'No active connection', tone: 'neutral' }
   const notice = getDeviceNotices(input)[0]
   if (notice) {

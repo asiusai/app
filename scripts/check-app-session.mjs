@@ -52,6 +52,7 @@ const client = {
       return Promise.resolve({capabilities:{hotspot:false, cellular:false}, wifi:{ssid:peer},networks:[{ssid:"Garage",strength:70,securityType:1,saved:false}]});
     }
     if (method === 'getTailscaleState') return Promise.resolve({running:false, connected:false});
+    if (method === 'getCapabilities') return Promise.resolve({os:{version:'18.17'}, program:{name:'Program', version:'1', methods:['getParams', 'saveParams', 'getMessage', 'checkSoftwareUpdate', 'downloadSoftwareUpdate', 'installSoftwareUpdate', 'setUpdateBranch']}, software:{url:'https://example.com/owner/program.git', branch:'master'}});
     if (method === 'getParams') return Promise.resolve({UpdaterTargetBranch:'master'});
     if (method === 'getMessage') return Promise.resolve({[params.service]:{}});
     if (method === 'saveParams' && 'LongitudinalPersonality' in params.params_to_update) return new Promise(resolve => { window.finishPersonalitySave = resolve });
@@ -80,11 +81,11 @@ root.render(React.createElement(BrowserRouter, null, React.createElement(Harness
       console.error(errors, await page.evaluate(() => ({ calls: window.calls, state: window.session && { status: window.session.status, peer: window.session.to } })))
       throw error
     })
-  await page.evaluate(() => window.client.onevent('liveState', { ignition: false, params: {}, services: { deviceState: {}, peripheralState: {} } }, 'first'))
-  await page.waitForFunction(() => window.session.ignitionOff)
+  await page.evaluate(() => window.client.onevent('liveState', { busy: null, params: {}, services: { deviceState: {}, peripheralState: {} } }, 'first'))
+  await page.waitForFunction(() => window.session.deviceDataFresh && !window.session.busyRestricted)
   await page.evaluate(() => window.session.setMode('controls'))
   const reportPersonality = (value) => page.evaluate((value) => {
-    window.client.onevent('liveState', { ignition: false, params: { LongitudinalPersonality: value }, services: { deviceState: {}, peripheralState: {} } }, 'first')
+    window.client.onevent('liveState', { busy: null, params: { LongitudinalPersonality: value }, services: { deviceState: {}, peripheralState: {} } }, 'first')
   }, value)
   const aggressive = page.getByRole('button', { name: 'Aggressive', exact: true })
   await reportPersonality(1)
@@ -105,7 +106,7 @@ root.render(React.createElement(BrowserRouter, null, React.createElement(Harness
   await page.getByText('No calibration data is available from the device yet.').waitFor()
   await page.evaluate(() => {
     const savedCalibration = { calStatus: 'recalibrating', calPerc: 35, rpyCalib: [0, 0.1, 0], height: [1.25] }
-    window.client.onevent('liveState', { ignition: false, savedCalibration, services: { deviceState: {}, peripheralState: {} } }, 'first')
+    window.client.onevent('liveState', { busy: null, savedCalibration, services: { deviceState: {}, peripheralState: {} } }, 'first')
   })
   await page.getByText('1.25 m').waitFor()
   await page.getByText('Waiting for current device data.').waitFor({ timeout: 6500 })
@@ -126,13 +127,13 @@ root.render(React.createElement(BrowserRouter, null, React.createElement(Harness
   assert.deepEqual(
     await page.evaluate(() => ({
       fresh: window.session.deviceDataFresh,
-      ignitionOff: window.session.ignitionOff,
+      busy: window.session.deviceBusy ?? null,
       network: window.session.settings.networkState ?? null,
       error: window.session.settings.networkError,
       passwordPrompt: !!document.querySelector('#wifi-password'),
       closed: window.sessionCloseCount,
     })),
-    { fresh: false, ignitionOff: false, network: null, error: '', passwordPrompt: false, closed: 0 },
+    { fresh: false, busy: null, network: null, error: '', passwordPrompt: false, closed: 0 },
   )
   await page.evaluate(() => {
     window.delayNetwork = false
@@ -140,7 +141,7 @@ root.render(React.createElement(BrowserRouter, null, React.createElement(Harness
   })
   await page.waitForFunction(() => window.session.settings.networkState?.wifi?.ssid === 'second')
   await page.evaluate(() => window.session.setMode('software'))
-  await page.waitForFunction(() => window.session.settings.softwareState?.UpdaterTargetBranch === 'master')
+  await page.waitForFunction(() => window.session.settings.softwareUpdateState?.UpdaterTargetBranch === 'master')
   await page.evaluate(() => window.session.setMode('overview'))
   await page.waitForFunction(() => window.session.mode === 'overview')
   assert.equal(await page.evaluate(() => window.sessionCloseCount), 0, 'Page changes must not close the session')

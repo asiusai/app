@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction, type RefObject } from 'react'
 import { type AppClient } from './app-client.ts'
 import { describeSoftwareError } from './software-errors.ts'
+import { deviceErrorMessage } from './device-errors.ts'
 import { softwareUpdateProgress } from './device-status.ts'
 import { isSelectedPeer } from './selected-peer.ts'
-import { saveClient, LiveState, NetworkState, TailscaleState, SoftwareState, peerDisplayName } from './app-state.ts'
+import { saveClient, LiveState, NetworkState, TailscaleState, SoftwareUpdateState, peerDisplayName } from './app-state.ts'
 import { Mode } from './app-routing.ts'
 import { asBool, parseReleaseNotes, networkTypeName } from './settings-format.tsx'
 import type { CachedDeviceData } from './app-state.ts'
 
-const SOFTWARE_PARAM_NAMES = [
+const SOFTWARE_UPDATE_PARAM_NAMES = [
   'UpdaterCurrentDescription',
   'UpdaterCurrentReleaseNotes',
   'UpdaterNewDescription',
@@ -37,6 +38,8 @@ type DeviceSettingsOptions = {
   rerender: Dispatch<SetStateAction<number>>
   callMethod: (method: string, params?: unknown) => Promise<unknown>
   append: (line: string) => void
+  /** The installed program provides software updates (openpilot updater). */
+  programUpdates: boolean
 }
 
 // Device params arrive as strings; the app saves booleans and numbers.
@@ -44,7 +47,7 @@ const paramKey = (value: unknown) => (value === true || value === 1 || value ===
 const sameParam = (reported: unknown, requested: unknown) =>
   (typeof requested === 'number' && reported === String(requested)) || paramKey(reported) === paramKey(requested)
 
-export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, initialDeviceCache, liveState, setLiveState, rerender, callMethod, append }: DeviceSettingsOptions) {
+export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, initialDeviceCache, liveState, setLiveState, rerender, callMethod, append, programUpdates }: DeviceSettingsOptions) {
   const selectedPeer = client.peers[to]
   const params = liveState?.params ?? {}
   const homeDeviceState = liveState?.services?.deviceState ?? {}
@@ -52,7 +55,7 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
   const [networkStateError, setNetworkStateError] = useState('')
   const networkRefreshInFlight = useRef(false)
 
-  const [softwareState, setSoftwareState] = useState<SoftwareState | undefined>(initialDeviceCache?.softwareState)
+  const [softwareUpdateState, setSoftwareUpdateState] = useState<SoftwareUpdateState | undefined>(initialDeviceCache?.softwareUpdateState)
   const [copiedIp, setCopiedIp] = useState(false)
   const [networkError, setNetworkError] = useState('')
   const networkOperationSeen = useRef(0)
@@ -146,29 +149,30 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     }
   }, [append, callMethod])
 
-  const refreshSoftwareState = useCallback(async () => {
+  const refreshSoftwareUpdateState = useCallback(async () => {
+    if (!programUpdates) return
     try {
-      const state = (await callMethod('getParams', { names: SOFTWARE_PARAM_NAMES })) as SoftwareState
+      const state = (await callMethod('getParams', { names: SOFTWARE_UPDATE_PARAM_NAMES })) as SoftwareUpdateState
       if (!isSelectedPeer(selectedPeerKey.current, to)) return
-      setSoftwareState(state)
+      setSoftwareUpdateState(state)
     } catch (error) {
-      append(`getParams software: ${error instanceof Error ? error.message : String(error)}`)
+      append(`getParams softwareUpdate state: ${error instanceof Error ? error.message : String(error)}`)
     }
-  }, [append, callMethod, selectedPeerKey, to])
+  }, [append, callMethod, programUpdates, selectedPeerKey, to])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Availability changes require fresh release notes even while the updater is idle.
   useEffect(() => {
     if (mode !== 'software' || status !== 'connected' || !to) return
-    if (liveState?.software?.UpdaterState === 'idle') void refreshSoftwareState()
-  }, [mode, status, to, liveState?.software?.UpdaterState, liveState?.software?.UpdateAvailable, refreshSoftwareState])
+    if (liveState?.softwareUpdate?.UpdaterState === 'idle') void refreshSoftwareUpdateState()
+  }, [mode, status, to, liveState?.softwareUpdate?.UpdaterState, liveState?.softwareUpdate?.UpdateAvailable, refreshSoftwareUpdateState])
 
   useEffect(() => {
     if ((mode === 'overview' || mode === 'network') && status === 'connected' && to) {
       void refreshNetworkState()
       if (mode === 'network') void refreshTailscaleState()
     }
-    if (mode === 'software' && status === 'connected' && to) void refreshSoftwareState()
-  }, [mode, refreshNetworkState, refreshSoftwareState, refreshTailscaleState, status, to])
+    if (mode === 'software' && status === 'connected' && to) void refreshSoftwareUpdateState()
+  }, [mode, refreshNetworkState, refreshSoftwareUpdateState, refreshTailscaleState, status, to])
 
   useEffect(() => {
     if (!tailscaleState?.authUrl || tailscaleState.connected || mode !== 'network') return
@@ -230,9 +234,9 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
       const result = (await callMethod(method, params)) as { success?: number; error?: string } | null
       if (result?.success === 0) throw new Error(result.error || `${method} failed`)
       append(`${method}: ${JSON.stringify(result)}`)
-      setTimeout(() => void refreshSoftwareState(), 800)
+      setTimeout(() => void refreshSoftwareUpdateState(), 800)
     } catch (error) {
-      if (selectedPeerKey.current === requestedDevice) setSoftwareActionError(error instanceof Error ? error.message : String(error))
+      if (selectedPeerKey.current === requestedDevice) setSoftwareActionError(deviceErrorMessage(error))
       append(`${method}: ${error instanceof Error ? error.message : String(error)}`)
     } finally {
       if (selectedPeerKey.current === requestedDevice) setSoftwareBusy('')
@@ -246,17 +250,17 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     window.setTimeout(() => setCopiedIp(false), 1500)
   }
 
-  const software = { ...params, ...(softwareState ?? {}), ...(liveState?.software ?? {}) }
+  const softwareUpdate: SoftwareUpdateState = { ...(softwareUpdateState ?? {}), ...(liveState?.softwareUpdate ?? {}) }
 
-  const updateProgress = softwareUpdateProgress(software)
+  const updateProgress = softwareUpdateProgress(softwareUpdate)
 
-  const softwareIssue = describeSoftwareError(softwareActionError || software.LastUpdateException)
+  const softwareIssue = describeSoftwareError(softwareActionError || softwareUpdate.LastUpdateException)
 
-  const softwareWaitingForInternet = software.UpdaterState === 'waiting for internet' || softwareIssue?.kind === 'network'
+  const softwareWaitingForInternet = softwareUpdate.UpdaterState === 'waiting for internet' || softwareIssue?.kind === 'network'
 
   const softwareFailure = softwareIssue?.kind === 'network' ? undefined : softwareIssue
 
-  const softwareDescription = String(software.UpdaterCurrentDescription ?? '')
+  const softwareDescription = String(softwareUpdate.UpdaterCurrentDescription ?? '')
 
   const softwareDescriptionParts = softwareDescription.split(' / ').map((part) => part.trim())
 
@@ -268,21 +272,21 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
 
   const softwareCommit = hasSoftwareDescription ? softwareDescriptionParts[2] : liveState?.version?.commit?.slice(0, 7)
 
-  const softwareTargetBranch = String(software.UpdaterTargetBranch ?? softwareCurrentBranch)
+  const softwareTargetBranch = String(softwareUpdate.UpdaterTargetBranch ?? softwareCurrentBranch)
 
   const availableBranches = Array.from(
     new Set(
-      [softwareTargetBranch, ...(Array.isArray(software.UpdaterAvailableBranches) ? software.UpdaterAvailableBranches.map(String) : String(software.UpdaterAvailableBranches ?? '').split(','))]
+      [softwareTargetBranch, ...(Array.isArray(softwareUpdate.UpdaterAvailableBranches) ? softwareUpdate.UpdaterAvailableBranches.map(String) : String(softwareUpdate.UpdaterAvailableBranches ?? '').split(','))]
         .map((branch) => branch.trim())
         .filter((branch) => branch && !branch.startsWith('Unknown')),
     ),
   )
 
-  const softwareUpdateAvailable = asBool(software.UpdateAvailable)
+  const softwareUpdateAvailable = asBool(softwareUpdate.UpdateAvailable)
 
-  const softwareDownloadAvailable = asBool(software.UpdaterFetchAvailable)
+  const softwareDownloadAvailable = asBool(softwareUpdate.UpdaterFetchAvailable)
 
-  const softwareReleaseNotes = parseReleaseNotes(software.UpdaterNewReleaseNotes ?? software.UpdaterCurrentReleaseNotes)
+  const softwareReleaseNotes = parseReleaseNotes(softwareUpdate.UpdaterNewReleaseNotes ?? softwareUpdate.UpdaterCurrentReleaseNotes)
 
   const currentNetworkType = networkState?.networkType ?? homeDeviceState.networkType
 
@@ -305,7 +309,7 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     setNetworkBusy('')
     networkOperationSeen.current = 0
     setTailscaleState(cached?.tailscaleState)
-    setSoftwareState(cached?.softwareState)
+    setSoftwareUpdateState(cached?.softwareUpdateState)
     setSoftwareActionError('')
     setSoftwareBusy('')
   }, [])
@@ -314,7 +318,7 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     networkState,
     networkStateError,
     setNetworkStateError,
-    softwareState,
+    softwareUpdateState,
     copiedIp,
     networkError,
     setNetworkError,
@@ -328,7 +332,7 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     configureTailscale,
     softwareAction,
     copyNetworkIp,
-    software,
+    softwareUpdate,
     updateProgress,
     softwareWaitingForInternet,
     softwareFailure,

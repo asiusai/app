@@ -111,7 +111,7 @@ describe('AsiusBluetoothTransport', () => {
   it('retries a transient browser connection failure before sending the handshake', async () => {
     const previousNavigator = globalThis.navigator
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { bluetooth: { requestDevice() {} } } })
-    const harness = createHarness('tizi')
+    const harness = createHarness('asius-v0')
     const connect = harness.dependencies.client.connect
     let attempts = 0
     harness.dependencies.client.connect = async (...args) => {
@@ -148,16 +148,16 @@ describe('AsiusBluetoothTransport', () => {
     }
   })
 
-  it.each(['asius-v0', 'tici', 'tizi', 'mici'])('connects to supported hardware %s', async (deviceType) => {
-    const harness = createHarness(deviceType)
+  it('connects to the Asius v0', async () => {
+    const harness = createHarness('asius-v0')
     const transport = new AsiusBluetoothTransport(() => {}, harness.dependencies)
     await transport.pick()
     expect(transport.connected).toBe(true)
     await transport.close()
   })
 
-  it('rejects an unsupported device type', async () => {
-    const harness = createHarness('unknown')
+  it.each(['unknown', 'tici', 'tizi', 'mici'])('rejects the unsupported device type %s', async (deviceType) => {
+    const harness = createHarness(deviceType)
     const transport = new AsiusBluetoothTransport(() => {}, harness.dependencies)
     await expect(transport.pick()).rejects.toThrow('does not support Asius Bluetooth')
     expect(transport.connected).toBe(false)

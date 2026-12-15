@@ -111,7 +111,7 @@ import Foundation
             let greeting = try json(["type": "hello", "v": 1, "maxFrameBytes": localMaximum])
             try await self.send(greeting)
             let response = try await hello.wait(seconds: 10, message: "Bluetooth handshake timed out")
-            try require(response["v"] as? Int == 1 && response["publicKey"] as? String == peer && ["asius-v0", "tici", "tizi", "mici"].contains((response["deviceType"] as? String)?.lowercased() ?? ""), "Invalid Bluetooth device identity")
+            try require(response["v"] as? Int == 1 && response["publicKey"] as? String == peer && (response["deviceType"] as? String)?.lowercased() == "asius-v0", "Invalid Bluetooth device identity")
             guard let maximum = response["maxFrameBytes"] as? Int else { throw SessionError("Missing Bluetooth frame size") }
             frameBytes = min(localMaximum, maximum)
             try require(frameBytes > 6 && revision == generation && peripheral.state == .connected, "Bluetooth connection was replaced")

@@ -7,7 +7,7 @@ export async function createDemoDisplay(id: number, recorded?: RouteLogFrame, ca
   const calibration = recorded?.calibration
   const state: InCarState = {
     services: {
-      deviceState: { deviceType: calibration?.deviceType ?? 'tici', started: true, chestnutPresent: true, networkType: 'wifi', thermalStatus: 'ok' },
+      deviceState: { deviceType: calibration?.deviceType ?? 'v0', started: true, chestnutPresent: true, networkType: 'wifi', thermalStatus: 'ok' },
       carState: { vEgo: 24.2, vEgoCluster: 24.5, vCruiseCluster: 100, steeringAngleDeg: 0 },
       selfdriveState: { enabled: true, state: 'enabled' },
       driverMonitoringState: { activePolicy: 'vision', isRHD: false, visionPolicyState: { faceDetected: true, awarenessPercent: 100, isDistracted: false } },

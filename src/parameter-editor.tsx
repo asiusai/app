@@ -2,12 +2,13 @@ import { Eraser, LockKeyhole, RefreshCw, Search, Upload } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
 import type { DeviceParameter } from './openpilot-methods.ts'
+import { deviceErrorMessage, methodUnavailable } from './device-errors.ts'
 import { encodeParameterChunk, loadParameterCatalog, loadParameterValue, parameterTypes, saveParameterValue, validateParameterValue } from './parameter-values.ts'
 import { SettingsInput, SettingsTextarea } from './settings-fields.tsx'
 import { IconButton, SegmentedControl, Select } from './ui.tsx'
 import './parameter-editor.css'
 
-type Props = { client: AppClient; device: string; disabled: boolean; ignitionOff: boolean }
+type Props = { client: AppClient; device: string; disabled: boolean }
 type RevisionValue = { revision: string; value: string }
 const booleanOptions = [
   { value: 'false', label: 'Off' },
@@ -19,7 +20,7 @@ function localDateTime(value: string) {
   return Number.isFinite(date.getTime()) ? new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19) : ''
 }
 
-function ParameterRow({ client, device, parameter, disabled, ignitionOff, canEdit, onSaved }: Props & { parameter: DeviceParameter; canEdit: boolean; onSaved: (parameter: DeviceParameter) => void }) {
+function ParameterRow({ client, device, parameter, disabled, canEdit, onSaved }: Props & { parameter: DeviceParameter; canEdit: boolean; onSaved: (parameter: DeviceParameter) => void }) {
   const { name, type, revision } = parameter
   const row = useRef<HTMLDivElement>(null)
   const [full, setFull] = useState<RevisionValue>()
@@ -28,7 +29,7 @@ function ParameterRow({ client, device, parameter, disabled, ignitionOff, canEdi
   const [error, setError] = useState('')
   const writing = useRef(false)
   const managed = parameter.readOnlyReason || (!parameterTypes[type] && 'Unsupported parameter type.')
-  const reason = managed || (!canEdit && 'Read-only catalog') || (disabled && 'Device disconnected') || (parameter.requiresIgnitionOff && !ignitionOff && 'Requires ignition off')
+  const reason = managed || (!canEdit && 'Read-only catalog') || (disabled && 'Device disconnected')
   const usesChunks = !managed && parameter.size > 256
   const original = usesChunks ? (full?.revision === revision ? full.value : undefined) : (parameter.value ?? parameter.defaultValue ?? '')
   const loaded = original !== undefined
@@ -173,7 +174,7 @@ function ParameterRow({ client, device, parameter, disabled, ignitionOff, canEdi
   )
 }
 
-export function ParameterEditor({ client, device, disabled, ignitionOff }: Props) {
+export function ParameterEditor({ client, device, disabled }: Props) {
   const [parameters, setParameters] = useState<DeviceParameter[]>([])
   const [total, setTotal] = useState(0)
   const [canEdit, setCanEdit] = useState(false)
@@ -199,8 +200,7 @@ export function ParameterEditor({ client, device, disabled, ignitionOff }: Props
       })
     } catch (error) {
       if (!abort.signal.aborted) {
-        const message = error instanceof Error ? error.message : String(error)
-        setError(/method not found/i.test(message) ? 'This fork does not provide parameter metadata yet. Update the device software to use this editor.' : message)
+        setError(methodUnavailable(error) ? 'The installed software does not provide parameters.' : deviceErrorMessage(error))
       }
     } finally {
       if (request.current === abort) setLoading(false)
@@ -212,10 +212,10 @@ export function ParameterEditor({ client, device, disabled, ignitionOff }: Props
   }, [refresh])
   const visible = parameters.filter((parameter) => parameter.name.toLowerCase().includes(search.toLowerCase()) && (!type || parameter.type === type))
   return (
-    <section className="parameter-editor device-settings-section" aria-label="Openpilot parameters">
+    <section className="parameter-editor device-settings-section" aria-label="Program parameters">
       <div className="parameter-heading">
         <div>
-          <h2>Openpilot parameters</h2>
+          <h2>Program parameters</h2>
           <p>{loading ? `Loading ${parameters.length}${total ? ` of ${total}` : ''}…` : `${total} parameters`}</p>
         </div>
         <IconButton label="Refresh parameters" disabled={disabled || loading} onClick={() => void refresh()}>
@@ -231,8 +231,6 @@ export function ParameterEditor({ client, device, disabled, ignitionOff }: Props
       </div>
       {disabled ? (
         <p className="parameter-status">Connect to the device over Bluetooth or the internet.</p>
-      ) : !ignitionOff ? (
-        <p className="parameter-status">SSH, test modes, software branch and destructive reset settings require ignition off. Other writable parameters remain editable.</p>
       ) : null}
       {error ? (
         <p role="alert" className="parameter-error">
@@ -246,7 +244,6 @@ export function ParameterEditor({ client, device, disabled, ignitionOff }: Props
             client={client}
             device={device}
             disabled={disabled}
-            ignitionOff={ignitionOff}
             parameter={parameter}
             canEdit={canEdit}
             onSaved={(saved) => {

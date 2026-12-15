@@ -29,6 +29,10 @@ const SettingsMenu = lazy(() => import('./device-settings-page.tsx').then((modul
 const AppSettingsPage = lazy(() => import('./app-settings-page.tsx').then((module) => ({ default: module.AppSettingsPage })))
 const PairingPage = lazy(() => import('./pairing-page.tsx').then((module) => ({ default: module.PairingPage })))
 const LiveCabana = lazy(() => import('./live-cabana.tsx'))
+function UnavailableFeature() {
+  return <p className="app-notice">The installed software does not provide this page.</p>
+}
+
 export function AppShell(props: { client: AppClient; onIdentityReset: (client: AppClient) => void }) {
   const session = useAppSession(props)
   const {
@@ -41,7 +45,8 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
     deviceControlsDisabled,
     deviceDataFresh,
     deviceHome,
-    ignitionOff,
+    deviceBusy,
+    features,
     location,
     mode,
     navigate,
@@ -141,7 +146,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
           </header>
         ) : null}
 
-        <Routes owner={!standalonePage ? selectedPeer?.publicKey : undefined} appClient={client} connected={athenaDeviceConnected || bluetoothConnected} active={mode === 'routes'} onBack={() => setMode('overview')}>
+        <Routes owner={!standalonePage ? selectedPeer?.publicKey : undefined} appClient={client} connected={athenaDeviceConnected || bluetoothConnected} uploads={features.routeUpload} active={mode === 'routes'} onBack={() => setMode('overview')}>
           {({ selector: routeSelector, preview: routePreview, selection: routeSelection }) => (
             <DeviceWorkspace
               routePreview={routePreview}
@@ -153,7 +158,9 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
               registration={registration}
               networkConnected={athenaDeviceConnected}
               home={deviceHome}
-              ignitionOff={ignitionOff}
+              busy={deviceBusy}
+              onSoftwareChange={() => void session.refreshCapabilities()}
+              capabilitiesError={session.capabilitiesError}
               onSettings={(section) => setMode(section === 'software' ? 'software' : section === 'network' ? 'network' : 'device-settings')}
               onRoute={(route) => navigate(route ? routePath(to!, route) : `/${to}/routes`)}
               activeTab={activeTab}
@@ -264,13 +271,13 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                     ) : mode === 'developer' ? (
                       <DeveloperSettings session={session} resetOnboarding={resetOnboarding} />
                     ) : mode === 'params' ? (
-                      <ParameterEditor key={`params:${to}`} client={client} device={to} disabled={deviceControlsDisabled} ignitionOff={ignitionOff} />
+                      features.parameters ? <ParameterEditor key={`params:${to}`} client={client} device={to} disabled={deviceControlsDisabled} /> : <UnavailableFeature />
                     ) : mode === 'cabana' ? (
-                      <LiveCabana key={to} client={client} device={to} connected={athenaDeviceConnected} />
+                      features.live ? <LiveCabana key={to} client={client} device={to} connected={athenaDeviceConnected} /> : <UnavailableFeature />
                     ) : mode === 'ssh' ? (
                       <BrowserSsh
                         client={client}
-                        ignitionOff={ignitionOff}
+                        busy={deviceBusy}
                         terminalEnabled={deviceDataFresh && asBool(params.AppTerminalEnabled)}
                         disabled={deviceControlsDisabled}
                         devicePublicKey={selectedPeer?.publicKey}

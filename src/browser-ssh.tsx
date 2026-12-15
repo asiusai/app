@@ -5,13 +5,15 @@ import { fromBase64, toBase64 } from './base64'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
 import { Button } from './ui.tsx'
+import { busyMessage } from './device-errors.ts'
 
 type BrowserSshProps = {
   client: AppClient
   disabled?: boolean
   devicePublicKey?: string
   colorScheme?: 'light' | 'dark'
-  ignitionOff: boolean
+  /** Busy reason the device reports. The device refuses new terminal sessions while busy. */
+  busy?: string
   terminalEnabled?: boolean
 }
 
@@ -22,7 +24,8 @@ type TerminalEvent = {
   error?: string
 }
 
-export const BrowserSsh = ({ client, disabled, devicePublicKey, ignitionOff, terminalEnabled, colorScheme = 'dark' }: BrowserSshProps) => {
+export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEnabled, colorScheme = 'dark' }: BrowserSshProps) => {
+  const blocked = !!busy && !terminalEnabled
   const terminalRef = useRef<HTMLDivElement>(null)
   const fitRef = useRef<FitAddon | undefined>(undefined)
   const termRef = useRef<Terminal | undefined>(undefined)
@@ -66,8 +69,8 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, ignitionOff, ter
   const connect = useCallback(async () => {
     const term = termRef.current
     if (!term) return
-    if (disabled || (!ignitionOff && !terminalEnabled)) {
-      setStatus(disabled ? 'select an online device first' : 'Open the terminal with ignition off to enable it until the manager restarts.')
+    if (disabled || blocked) {
+      setStatus(disabled ? 'select an online device first' : busyMessage(busy!))
       return
     }
     const terminal = term
@@ -151,17 +154,17 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, ignitionOff, ter
       setStatus(message)
       term.writeln(`\r\n${message}`)
     }
-  }, [client, devicePublicKey, disabled, disconnect, ignitionOff, terminalEnabled])
+  }, [client, devicePublicKey, disabled, disconnect, blocked, busy])
 
   return (
     <section className={`relative -mx-4 -my-4 overflow-hidden bg-[var(--sheet-bg)]`}>
       <div ref={terminalRef} className="h-[calc(100svh-8rem)] min-h-[28rem] p-3" />
       {!connected ? (
         <div className={`absolute inset-0 grid place-items-center bg-[var(--sheet-bg)]`}>
-          <Button variant="primary" className="min-w-40 px-8" onClick={() => void connect()} disabled={disabled || (!ignitionOff && !terminalEnabled) || status === 'opening'}>
-            {status === 'opening' ? 'Connecting…' : !ignitionOff && !terminalEnabled ? 'Enable with ignition off' : 'Connect'}
+          <Button variant="primary" className="min-w-40 px-8" onClick={() => void connect()} disabled={disabled || blocked || status === 'opening'}>
+            {status === 'opening' ? 'Connecting…' : 'Connect'}
           </Button>
-          <p className="max-w-sm px-4 text-center text-sm text-[var(--sheet-muted)]">{status !== 'disconnected' ? status : 'Opening with ignition off enables the terminal until the device manager restarts.'}</p>
+          {status !== 'disconnected' || blocked ? <p className="max-w-sm px-4 text-center text-sm text-[var(--sheet-muted)]">{status !== 'disconnected' ? status : busyMessage(busy!)}</p> : null}
         </div>
       ) : null}
     </section>

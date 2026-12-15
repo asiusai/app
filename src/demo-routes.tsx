@@ -16,7 +16,7 @@ import { Button, IconButton, SegmentedControl } from './ui.tsx'
 import { OPENPILOT_METHODS } from './openpilot-methods.ts'
 
 const footage: Record<string, string> = { 'qcamera.mp4': '/demo-road.mp4', 'fcamera.mp4': '/demo-road.mp4', 'ecamera.mp4': '/demo-wide-road.mp4', 'dcamera.mp4': '/demo-driver.mp4', 'rlog.zst': '/demo-route-rlog.zst' }
-export function DemoRoutes({ appClient, owner, onBack, children }: RoutesProps) {
+export function DemoRoutes({ appClient, owner, uploads, onBack, children }: RoutesProps) {
   const routeLocation = useRouteLocation(owner!)
   const preservation = useDemoRoutePreservation(owner!)
   const [preservedOnly, setPreservedOnly] = useState(false)
@@ -219,6 +219,7 @@ export function DemoRoutes({ appClient, owner, onBack, children }: RoutesProps) 
                   cabinRecorded={playback.cabinRecorded}
                   files={files}
                   connected={true}
+                  uploadBlocked={uploads ? undefined : 'The installed software does not upload recordings'}
                   busy={downloading}
                   uploading={uploading}
                   queued={queued}

@@ -7,7 +7,7 @@ describe('GPU notices', () => {
   const input = (gpu: string, offroadAlerts: { key: string; text: string; severity: number }[] = []) => ({
     connected: true,
     now: 100_000,
-    software: {},
+    softwareUpdate: {},
     liveState: { ...liveState({ deviceState: { started: true } }), gpu, offroadAlerts },
   })
 
@@ -40,7 +40,7 @@ describe('driver monitoring notices', () => {
   const input = (monitoring: Record<string, unknown>, services: Record<string, unknown> = {}) => ({
     connected: true,
     now: 100_000,
-    software: {},
+    softwareUpdate: {},
     liveState: liveState({ deviceState: { started: true }, driverMonitoringState: monitoring, ...services }),
   })
 
@@ -115,7 +115,7 @@ describe('home vehicle readings', () => {
   const input = () => ({
     connected: true,
     now: 100_000,
-    software: {},
+    softwareUpdate: {},
     liveState: {
       receivedAt: 100_000,
       params: { IsMetric: true as boolean | string },
@@ -178,21 +178,21 @@ describe('device status', () => {
     const input = {
       connected: true,
       now: 100_000,
-      software: { UpdateFailedCount: 5, LastUpdateException: 'fatal: Could not resolve host: github.com' },
+      softwareUpdate: { UpdateFailedCount: 5, LastUpdateException: 'fatal: Could not resolve host: github.com' },
       liveState: liveState({ deviceState: { started: true }, selfdriveState: { alertText1: 'System Overheated', alertText2: '', alertSize: 'small', alertStatus: 'normal' } }),
     }
     expect(getDeviceNotices(input)).toEqual([{ id: 'driving-alert', label: 'Attention needed', detail: 'System Overheated', tone: 'warning' }])
     const offroad = { ...input, liveState: { ...liveState({ deviceState: { started: false } }), offroadAlerts: [{ key: 'Offroad_UpdateFailed', text: 'Update failed', severity: 1 }] } }
     expect(getDeviceNotices(offroad)).toEqual([])
-    expect(getDeviceNotices({ ...offroad, software: { ...input.software, LastUpdateException: 'Signature verification failed' } })).toMatchObject([{ id: 'Offroad_UpdateFailed', tone: 'error' }])
-    expect(getDeviceNotices({ ...input, software: { ...input.software, LastUpdateException: 'No space left on device' } })).toEqual([{ id: 'driving-alert', label: 'Attention needed', detail: 'System Overheated', tone: 'warning' }])
+    expect(getDeviceNotices({ ...offroad, softwareUpdate: { ...input.softwareUpdate, LastUpdateException: 'Signature verification failed' } })).toMatchObject([{ id: 'Offroad_UpdateFailed', tone: 'error' }])
+    expect(getDeviceNotices({ ...input, softwareUpdate: { ...input.softwareUpdate, LastUpdateException: 'No space left on device' } })).toEqual([{ id: 'driving-alert', label: 'Attention needed', detail: 'System Overheated', tone: 'warning' }])
   })
 
   test('keeps routine update failures in Software until the device raises an offroad alert', () => {
     const input = {
       connected: true,
       now: 100_000,
-      software: { UpdateFailedCount: 4, LastUpdateException: 'fatal: remote error: upload-pack: not our ref' },
+      softwareUpdate: { UpdateFailedCount: 4, LastUpdateException: 'fatal: remote error: upload-pack: not our ref' },
       liveState: liveState({ deviceState: { started: false } }),
     }
     expect(getDeviceNotices(input)).toEqual([])
@@ -201,24 +201,11 @@ describe('device status', () => {
     ])
   })
 
-  test('keeps vamOS progress in Software without replacing device status', () => {
-    const software = {
-      UpdaterState: 'downloading...',
-      VamosUpdate: { state: 'writing', phase: 'verifying', image: 'system', progress: 73 },
-    }
-    expect(softwareUpdateProgress(software)).toBe(73)
-    expect(
-      getDeviceStatus({
-        connected: true,
-        liveState: liveState({ managerState: { processes: [] } }),
-        software,
-        now: 100_000,
-      }),
-    ).toEqual({
-      label: 'Offroad',
-      detail: 'Device is ready',
-      tone: 'neutral',
-    })
+  test('reports program update progress without replacing device status', () => {
+    const softwareUpdate = { UpdaterState: 'downloading...', UpdaterProgress: 73 }
+    expect(softwareUpdateProgress(softwareUpdate)).toBe(73)
+    expect(softwareUpdateProgress({ UpdaterState: 'idle', UpdaterProgress: 73 })).toBeUndefined()
+    expect(getDeviceStatus({ connected: true, liveState: liveState({ managerState: { processes: [] } }), softwareUpdate, now: 100_000 })).toEqual({ label: 'Offroad', detail: 'Device is ready', tone: 'neutral' })
   })
 
   test('does not report intentionally stopped processes as errors', () => {
@@ -228,25 +215,9 @@ describe('device status', () => {
         deviceState: { started: false },
         managerState: { processes: [{ name: 'modeld', running: false, shouldBeRunning: false }] },
       }),
-      software: {},
+      softwareUpdate: {},
       now: 100_000,
     })
-    expect(status.label).toBe('Offroad')
-  })
-
-  test('ignores stale committed vamOS progress during a later update', () => {
-    const software = {
-      UpdaterState: 'downloading...',
-      UpdaterProgress: 30,
-      VamosUpdate: { state: 'committed', phase: 'committed', progress: 100 },
-    }
-    const status = getDeviceStatus({
-      connected: true,
-      liveState: liveState({ managerState: { processes: [] } }),
-      software,
-      now: 100_000,
-    })
-    expect(softwareUpdateProgress(software)).toBe(30)
     expect(status.label).toBe('Offroad')
   })
 
@@ -256,7 +227,7 @@ describe('device status', () => {
       liveState: liveState({
         managerState: { processes: [{ name: 'camerad', running: false, shouldBeRunning: true, exitCode: 1 }] },
       }),
-      software: {},
+      softwareUpdate: {},
       now: 100_000,
     })
     expect(status).toMatchObject({ label: 'Openpilot error', detail: 'camerad', tone: 'error' })
@@ -270,7 +241,7 @@ describe('device status', () => {
         extrinsicsCalibration: { calStatus: 'uncalibrated', calPerc: 42 },
         managerState: { processes: [] },
       }),
-      software: {},
+      softwareUpdate: {},
       now: 100_000,
     })
     expect(status).toMatchObject({ label: 'Calibrating', detail: '42% complete', progress: 42 })
@@ -280,7 +251,7 @@ describe('device status', () => {
     const status = getDeviceStatus({
       connected: true,
       liveState: liveState({ deviceState: { started: false } }),
-      software: {},
+      softwareUpdate: {},
       now: 106_000,
     })
     expect(status.label).toBe('Waiting for device')
@@ -293,7 +264,7 @@ describe('device status', () => {
         receivedAt: 100_000,
         services: { deviceState: { started: true }, selfdriveState: { alertStatus: 'critical', alertSize: 'full', alertText1: 'Take control' }, extrinsicsCalibration: { calStatus: 'uncalibrated', calPerc: 42 } },
       },
-      software: { UpdaterState: 'downloading', UpdaterProgress: 19 },
+      softwareUpdate: { UpdaterState: 'downloading', UpdaterProgress: 19 },
       now: 100_001,
     }
     expect(getDeviceNotices(input)).toMatchObject([
@@ -313,7 +284,7 @@ describe('device status', () => {
         services: { deviceState: { started: false }, selfdriveState: { alertText1: 'GPU disconnected', alertStatus: 'critical' }, onroadEvents: [{ name: 'chestnutLost', noEntry: true }] },
         offroadAlerts: [{ key: 'Offroad_TemperatureTooHigh', text: 'Cooling down: 85°C', severity: 0 }],
       },
-      software: {},
+      softwareUpdate: {},
       now: 100_001,
     }
     expect(getDeviceNotices(input)).toMatchObject([{ id: 'Offroad_TemperatureTooHigh', detail: 'Cooling down: 85°C' }])
@@ -329,7 +300,7 @@ describe('device status', () => {
     const input = {
       connected: true,
       now: 100_000,
-      software: {},
+      softwareUpdate: {},
       liveState: liveState({
         deviceState: { started: true },
         selfdriveState: { enabled: false, alertText1: '', alertText2: '', alertSize: 'none' },

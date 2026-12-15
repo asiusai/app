@@ -69,10 +69,14 @@ export const initialCruiseSpeedOptions = (metric: boolean, savedKph: number) => 
   return { options, value }
 }
 
-export const developerSettings = [
+/** VamOS settings. The device refuses changes while busy. */
+export const systemDeveloperSettings = [
   ['SshEnabled', 'SSH'],
   ['PhysicalPasswordLogin', 'Default USB/UART passwords'],
-  ['AdbEnabled', 'ADB'],
+] as const
+
+/** Settings of the installed program. */
+export const developerSettings = [
   ['JoystickDebugMode', 'Joystick debug'],
   ['LongitudinalManeuverMode', 'Longitudinal maneuver mode'],
   ['LateralManeuverMode', 'Lateral maneuver mode'],

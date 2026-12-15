@@ -28,11 +28,20 @@ import { useOnline } from './use-online.ts'
 import './routes.css'
 
 export type RouteWorkspace = { selector: ReactNode; preview: ReactNode; selection: string }
-export type RoutesProps = { owner?: string; appClient: AppClient; connected: boolean; active: boolean; onBack: () => void; children: (workspace: RouteWorkspace) => ReactNode }
+export type RoutesProps = {
+  owner?: string
+  appClient: AppClient
+  connected: boolean
+  /** The installed program uploads recordings on request. */
+  uploads: boolean
+  active: boolean
+  onBack: () => void
+  children: (workspace: RouteWorkspace) => ReactNode
+}
 export const Routes = (props: RoutesProps) => (props.owner === DEMO_DEVICE_PUBLIC_KEY ? <DemoRoutes {...props} /> : <RecordedRoutes key={props.owner} {...props} />)
 const NO_PRESERVED_ROUTES: string[] = []
 
-const RecordedRoutes = ({ owner, appClient, connected, active, onBack, children }: RoutesProps) => {
+const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, children }: RoutesProps) => {
   const online = useOnline()
   const routeLocation = useRouteLocation(owner ?? '')
   const selectedId = routeLocation.id
@@ -208,7 +217,7 @@ const RecordedRoutes = ({ owner, appClient, connected, active, onBack, children 
   )
   const logs = useRouteLogLoader(online ? files : [], read)
   useEffect(() => {
-    if (!queued.size || !connected || !owner || !active) return
+    if (!queued.size || !connected || !uploads || !owner || !active) return
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
     const poll = async () => {
@@ -226,9 +235,9 @@ const RecordedRoutes = ({ owner, appClient, connected, active, onBack, children 
       stopped = true
       clearTimeout(timer)
     }
-  }, [queued, connected, owner, active, appClient])
+  }, [queued, connected, uploads, owner, active, appClient])
   const upload = async (requested: RouteBrowserFile[]) => {
-    if (!owner || !connected || uploading) return
+    if (!owner || !connected || !uploads || uploading) return
     if (quotaNotice || !preservation.status) {
       setUploadNotice(quotaNotice || 'Wait for storage status before uploading.')
       return
@@ -438,7 +447,7 @@ const RecordedRoutes = ({ owner, appClient, connected, active, onBack, children 
                     loading={!client || filesLoading}
                     files={files}
                     connected={connected}
-                    uploadBlocked={quotaNotice || (!preservation.status ? 'Loading storage status' : '')}
+                    uploadBlocked={(!uploads ? 'The installed software does not upload recordings' : '') || quotaNotice || (!preservation.status ? 'Loading storage status' : '')}
                     queued={queued}
                     uploadProgress={uploadProgress}
                     busy={busy}

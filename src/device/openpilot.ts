@@ -1,5 +1,6 @@
 import { OPENPILOT_METHODS, type OpenpilotMethod, type OpenpilotParams, type OpenpilotResponse } from '../openpilot-methods.ts'
 import type { TransportClient } from './transport.ts'
+import { DeviceRpcError } from '../device-errors.ts'
 
 type CallArgs<M extends OpenpilotMethod> = undefined extends OpenpilotParams<M> ? [params?: OpenpilotParams<M>, timeout?: number] : [params: OpenpilotParams<M>, timeout?: number]
 type Pending = { method: OpenpilotMethod; resolve: (result: never) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
@@ -21,7 +22,7 @@ export const openpilot = (client: TransportClient, device: string) => {
 
     clearTimeout(request.timer)
     pending.delete(message.id)
-    if (message.error) return request.reject(new Error(message.error.message ?? 'OpenPilot method failed'))
+    if (message.error) return request.reject(new DeviceRpcError(message.error.message ?? 'Device method failed', Number.isInteger(message.error.code) ? message.error.code : undefined))
 
     try {
       request.resolve(OPENPILOT_METHODS[request.method].result.parse(message.result) as never)

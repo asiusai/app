@@ -1,8 +1,7 @@
 import type { DeviceParameter } from './openpilot-methods.ts'
 import { decodeParameterChunk, encodeParameterChunk, validateParameterValue } from './parameter-values.ts'
 
-export function demoParameters(snapshot: () => Record<string, unknown>, parked: () => boolean, save: (name: string, value: unknown) => void, options: { restricted?: Set<string>; protected?: Set<string> } = {}) {
-  const restricted = options.restricted ?? new Set(['SshEnabled', 'AdbEnabled', 'JoystickDebugMode', 'LongitudinalManeuverMode', 'LateralManeuverMode', 'UpdaterTargetBranch'])
+export function demoParameters(snapshot: () => Record<string, unknown>, save: (name: string, value: unknown) => void, options: { protected?: Set<string> } = {}) {
   const overrides = new Map<string, string | null>()
   const revisions = new Map<string, number>()
   const uploads = new Map<string, { name: string; revision: string; clear: boolean; parts: Uint8Array[]; offset: number; expires: number }>()
@@ -35,7 +34,6 @@ export function demoParameters(snapshot: () => Record<string, unknown>, parked: 
           size,
           revision: `${revisions.get(name) ?? 0}:${Array.from(definition.value).reduce((hash, char) => (Math.imul(hash, 31) + char.charCodeAt(0)) | 0, 0)}`,
           readOnlyReason: options.protected?.has(name) ? 'Managed by the device' : null,
-          requiresIgnitionOff: restricted.has(name),
         }
       })
   }
@@ -61,7 +59,6 @@ export function demoParameters(snapshot: () => Record<string, unknown>, parked: 
     }
     if (method !== 'writeParamValue') throw new Error('Unknown parameter method')
     if (parameter.readOnlyReason) throw new Error(parameter.readOnlyReason)
-    if (parameter.requiresIgnitionOff && !parked()) throw new Error('Turn ignition off before editing this parameter.')
     if (!/^[\w-]{1,128}$/.test(params.uploadId) || (!uploads.has(params.uploadId) && uploads.size >= 8)) throw new Error('Invalid parameter upload')
     const upload = uploads.get(params.uploadId) ?? { name: parameter.name, revision: parameter.revision, clear: !!params.clear, parts: [], offset: 0, expires: performance.now() + 60000 }
     if (upload.name !== parameter.name || upload.offset !== params.offset || upload.revision !== params.revision || upload.clear !== !!params.clear) throw new Error('Invalid parameter chunk')

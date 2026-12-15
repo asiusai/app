@@ -1,3 +1,4 @@
+import { deviceModelName } from './core/device-model.ts'
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { LoaderCircle, Minus } from 'lucide-react'
 import type { RouteSummary } from './storage/schema.ts'
@@ -317,13 +318,12 @@ function RouteGraphs({ results, time, duration, clip, onSeek, hasRlogs, useRlog 
 }
 
 export function RouteInfo({ info, loading }: { info?: RouteSummary['info']; loading: boolean }) {
-  const devices: Record<string, string> = { tici: 'comma three', pc: 'PC', tizi: 'comma 3X', mici: 'comma four', v0: 'Asius v0' }
   const repository = routeRepository(info)
   const fields: [string, string | undefined, string?][] = [
     ['Car', info?.carFingerprint],
     ['Brand', info?.carBrand],
     ['openpilot version', info?.openpilotVersion],
-    ['Device', info?.deviceType ? (devices[info.deviceType] ?? info.deviceType) : undefined],
+    ['Device', deviceModelName(info?.deviceType)],
     ['Fork', repository?.name, repository?.url],
     ['Branch', info?.gitBranch, repository?.branch],
     ['Commit', (info?.gitSrcCommit || info?.gitCommit)?.slice(0, 12), repository?.commit],

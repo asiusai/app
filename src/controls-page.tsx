@@ -6,9 +6,15 @@ import { asBool, generalSettings, initialCruiseSpeedOptions } from './settings-f
 import type { AppSession } from './use-app-session.ts'
 import { CalibrationDetails } from './calibration-details.tsx'
 
-export function ControlsSettings({ session }: { session: Pick<AppSession, 'to' | 'deviceControlsDisabled' | 'deviceDataFresh' | 'liveState' | 'params' | 'settings'> }) {
-  const { deviceControlsDisabled, deviceDataFresh, liveState, params, settings } = session
+export function ControlsSettings({ session }: { session: Pick<AppSession, 'to' | 'deviceControlsDisabled' | 'deviceDataFresh' | 'busyRestricted' | 'features' | 'liveState' | 'params' | 'settings'> }) {
+  const { deviceControlsDisabled, deviceDataFresh, busyRestricted, features, liveState, params, settings } = session
   const { deviceName, saveDeviceName, saveParams } = settings
+  if (!features.programSettings)
+    return (
+      <div className="settings-page">
+        <SaveField key={session.to} label="Device name" id="device-name" value={deviceName} maxLength={40} disabled={deviceControlsDisabled} onSave={saveDeviceName} />
+      </div>
+    )
   return (
     <div className="settings-page">
       <SettingsField label="Driving personality">
@@ -77,11 +83,11 @@ export function ControlsSettings({ session }: { session: Pick<AppSession, 'to' |
 
       <section className="settings-footer" aria-label="Device power">
         <div className="flex gap-3">
-          <Button variant="secondary" className="flex-1 sm:min-w-40 sm:flex-none" onClick={() => void saveParams({ DoReboot: true })} disabled={deviceControlsDisabled}>
+          <Button variant="secondary" className="flex-1 sm:min-w-40 sm:flex-none" onClick={() => void saveParams({ DoReboot: true })} disabled={busyRestricted}>
             <RefreshCw size={18} />
             Reboot
           </Button>
-          <Button variant="danger" className="flex-1 sm:min-w-40 sm:flex-none" onClick={() => void saveParams({ DoShutdown: true })} disabled={deviceControlsDisabled}>
+          <Button variant="danger" className="flex-1 sm:min-w-40 sm:flex-none" onClick={() => void saveParams({ DoShutdown: true })} disabled={busyRestricted}>
             <Power size={18} />
             Power off
           </Button>

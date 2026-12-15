@@ -118,7 +118,7 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
           }}
         />
       ) : null}
-      {!connected ? <p className="text-sm text-[var(--sheet-muted)]">Connect to {deviceName} with ignition off to approve access.</p> : null}
+      {!connected ? <p className="text-sm text-[var(--sheet-muted)]">Connect to {deviceName} to approve access. The device must not be busy.</p> : null}
       {error ? (
         <p role="alert" className="text-sm text-red-400">
           {error}

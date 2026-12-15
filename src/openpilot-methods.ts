@@ -50,7 +50,16 @@ const TailscaleState = z.object({
 const NoParams = z.undefined()
 const req = <Params extends z.ZodTypeAny, Result extends z.ZodTypeAny>(params: Params, result: Result) => ({ params, result })
 
-// Keep this in sync with openpilot/system/asius/methods.py.
+// Agent methods: vamos docs/agent.md. Program methods: the installed program, for example openpilot/system/asius/methods.py.
+export const SoftwareInfo = z.object({ url: z.string(), branch: z.string().nullable().optional(), path: z.string().optional(), installedAt: z.number().optional() })
+export type SoftwareInfo = z.infer<typeof SoftwareInfo>
+export const SoftwareInstall = z.object({ state: z.enum(['idle', 'installing', 'installed', 'failed']), url: z.string().optional(), branch: z.string().nullable().optional(), error: z.string().nullable().optional() })
+export type SoftwareInstall = z.infer<typeof SoftwareInstall>
+export const ProgramInfo = z.object({ name: z.string(), version: z.string().nullable().optional(), methods: z.array(z.string()).default([]) })
+export const DeviceCapabilities = z.object({ os: z.object({ version: z.string().nullable().optional() }).passthrough(), program: ProgramInfo.nullable(), software: SoftwareInfo.nullable() })
+export type DeviceCapabilities = z.infer<typeof DeviceCapabilities>
+const Accepted = z.unknown()
+
 export const DeviceParameter = z.object({
   name: z.string(),
   type: z.string(),
@@ -60,7 +69,6 @@ export const DeviceParameter = z.object({
   size: z.number().int().nonnegative(),
   revision: z.string(),
   readOnlyReason: z.string().nullable(),
-  requiresIgnitionOff: z.boolean().optional(),
 })
 export type DeviceParameter = z.infer<typeof DeviceParameter>
 export const ParamCatalog = z.object({ params: z.array(DeviceParameter), next: z.string().nullable(), total: z.number().int().nonnegative(), canEdit: z.boolean() })
@@ -141,18 +149,13 @@ export const OPENPILOT_METHODS = {
   getTimeChallenge: req(NoParams, z.object({ challenge: z.string() })),
   syncTime: req(z.object({ challenge: z.string(), unixTimeMs: z.number().finite() }), z.object({ accepted: z.boolean(), correction: z.string() })),
   getMessage: req(z.object({ service: z.string(), timeout: z.number().optional() }), z.record(z.string(), z.unknown())),
-  getVersion: req(
-    NoParams,
-    z.object({
-      version: z.string(),
-      fork: z.string(),
-      termsVersion: z.string(),
-      trainingVersion: z.string(),
-      remote: z.string(),
-      branch: z.string(),
-      commit: z.string(),
-    }),
-  ),
+  getVersion: req(NoParams, z.record(z.string(), z.unknown())),
+  getCapabilities: req(NoParams, DeviceCapabilities),
+  getSoftware: req(NoParams, SoftwareInfo.nullable()),
+  installSoftware: req(z.object({ url: z.string().trim().min(1).max(2048), branch: z.string().trim().min(1).max(255).optional() }), Accepted),
+  uninstallSoftware: req(NoParams, Accepted),
+  checkOsUpdate: req(NoParams, z.object({ version: z.string().nullable().optional(), update: z.unknown().optional() }).passthrough()),
+  installOsUpdate: req(NoParams, Accepted),
   getParams: req(z.object({ names: z.array(z.string()).max(256) }), z.record(z.string(), z.unknown())),
   saveParams: req(z.object({ params_to_update: z.record(z.string(), z.unknown()) }), z.record(z.string(), z.string())),
   setDeviceName: req(z.object({ name: z.string() }), z.object({ name: z.string() })),
@@ -237,3 +240,10 @@ export const OPENPILOT_METHODS = {
 export type OpenpilotMethod = keyof typeof OPENPILOT_METHODS
 export type OpenpilotParams<T extends OpenpilotMethod> = z.infer<(typeof OPENPILOT_METHODS)[T]['params']>
 export type OpenpilotResponse<T extends OpenpilotMethod> = z.infer<(typeof OPENPILOT_METHODS)[T]['result']>
+
+/** Methods the VamOS agent serves itself. Every other method needs an installed program that registers it. */
+export const AGENT_METHODS: ReadonlySet<string> = new Set([
+  'echo', 'getVersion', 'getCapabilities', 'setDeviceName', 'getAuthorizedPeers', 'removeAuthorizedPeer', 'getPairingUrl', 'setGithubUsername', 'getTailscaleState', 'configureTailscale',
+  'getNetworkState', 'refreshNetworks', 'connectNetwork', 'disconnectNetwork', 'forgetNetwork', 'setTethering', 'setTetheringPassword', 'setCurrentNetworkMetered',
+  'getTimeChallenge', 'syncTime', 'setServiceHosts', 'checkOsUpdate', 'installOsUpdate', 'getSoftware', 'installSoftware', 'uninstallSoftware', 'factoryReset', 'getParams', 'saveParams',
+] satisfies OpenpilotMethod[])

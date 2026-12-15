@@ -44,7 +44,7 @@ export function ShareAccessQR({ client, device, enabled }: { client: AppClient; 
     <section className="grid gap-4 text-center">
       <p className="text-sm text-[var(--sheet-muted)]">In the other app, choose Scan QR to receive full access to this device.</p>
       {!enabled ? (
-        <p role="status">Connect to the device with ignition off to share access.</p>
+        <p role="status">Connect to the device to share access. The device must not be busy.</p>
       ) : url ? (
         <>
           <PairingQRCode url={url} />

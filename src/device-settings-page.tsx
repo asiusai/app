@@ -17,8 +17,10 @@ const DEVELOPER_TOOLS = [
   ['cabana', 'Cabana', FileCode2],
 ] as const
 
-export function SettingsMenu({ session }: { session: Pick<AppSession, 'setMode'> }) {
-  const { setMode } = session
+export function SettingsMenu({ session }: { session: Pick<AppSession, 'setMode' | 'features'> }) {
+  const { setMode, features } = session
+  // Parameters and Cabana need methods of the installed program.
+  const tools = DEVELOPER_TOOLS.filter(([target]) => (target === 'params' ? features.parameters : target === 'cabana' ? features.live : true))
   return (
     <div className="settings-menu">
       <div className="device-section-links">
@@ -37,7 +39,7 @@ export function SettingsMenu({ session }: { session: Pick<AppSession, 'setMode'>
       <section className="device-settings-section" aria-labelledby="developer-tools">
         <h2 id="developer-tools">Developer</h2>
         <div className="device-section-links">
-          {DEVELOPER_TOOLS.map(([target, label, Icon]) => (
+          {tools.map(([target, label, Icon]) => (
             <Button key={target} onClick={() => setMode(target)}>
               <span className="section-link-icon">
                 <Icon size={20} />

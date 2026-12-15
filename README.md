@@ -1,13 +1,15 @@
 # Asius app
 
-Web, Android, and iOS companion for [Asius](https://asius.ai) and compatible openpilot devices.
+Web, Android, and iOS companion for the [Asius](https://asius.ai) v0 with VamOS.
 
 Use it at [app.asius.ai](https://app.asius.ai), or build it from this repository.
 Select **Try a demo** to explore the interface without hardware.
 
 ## Features
 
-- **Pairing and control.** Pair over Bluetooth, change device settings and parameters, and open a terminal.
+- **Pairing and control.** Pair over Bluetooth, change device settings, Wi-Fi and access, and open a terminal.
+- **Software.** The device ships without software. Install a program from a Git repository with a root `launch.sh`, remove it, and update VamOS.
+- **Program features.** The screens below need an installed program that registers their device methods (`getCapabilities`).
 - **Navigation.** Search for a destination and send the route to the device.
 - **Live video.** Watch device cameras over WebRTC.
 - **Recorded routes.** Play back drives, share routes, and inspect CAN data with Cabana.

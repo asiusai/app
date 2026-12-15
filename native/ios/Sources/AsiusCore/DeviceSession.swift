@@ -415,7 +415,7 @@ import Foundation
         try require(!networkOnly || relayReady, "Connect to the internet for video")
         var body: SessionObject = ["jsonrpc": "2.0", "method": method]
         if let params, !(params is NSNull) { body["params"] = params }
-        return try await request(peer: peer, body: body, kind: kind, timeout: min(180, max(0.1, timeout)))
+        return try await request(peer: peer, body: body, kind: kind, timeout: min(900, max(0.1, timeout)))
     }
     public func pair(token: String) async throws -> SessionObject {
         let parts = token.split(separator: ".")

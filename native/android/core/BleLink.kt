@@ -194,7 +194,7 @@ class BleLink(private val context: Context, private val receive: (String) -> Uni
                 phase("hello")
                 send(JSONObject().put("type", "hello").put("v", 1).put("maxFrameBytes", mtuBytes).toString(), true)
                 val response = withTimeout(10000) { hello.await() }
-                check(response.getInt("v") == 1 && response.getString("publicKey") == peer && response.getString("deviceType").lowercase() in setOf("asius-v0", "tici", "tizi", "mici")) { "Invalid Bluetooth device identity" }
+                check(response.getInt("v") == 1 && response.getString("publicKey") == peer && response.getString("deviceType").lowercase() == "asius-v0") { "Invalid Bluetooth device identity" }
                 check(revision == serviceRevision.get()) { "Bluetooth services changed" }
                 name = response.optString("name", "Asius v0")
                 frameBytes = minOf(mtuBytes, response.getInt("maxFrameBytes")).also { require(it >= 7) }

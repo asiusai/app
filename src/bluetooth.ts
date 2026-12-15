@@ -5,7 +5,7 @@ import { BluetoothConnectionError, bluetoothError } from './bluetooth-errors.ts'
 import { decodeBleMessage, encodeBleMessage } from './bluetooth-wire.ts'
 
 const textDecoder = new TextDecoder()
-const ASIUS_DEVICE_TYPES = new Set(['asius-v0', 'tici', 'tizi', 'mici'])
+const ASIUS_DEVICE_TYPES = new Set(['asius-v0'])
 const HELLO_TIMEOUT_MS = 10000
 const HELLO_RETRY_MS = 1500
 const SYSTEM_PAIRING_TIMEOUT_MS = 60000

@@ -54,9 +54,9 @@ Use these instructions in Play Console's Sign in details after uploading the upd
 
 Both demos use normal destination search and driving routes. Their simulated position starts in Tallinn and follows the selected route.
 Internet is required for search, routes, demo videos and logs, and uncached map tiles.
-On the phone, open **Settings > Developer > Parameters**, search **DemoIgnition**, switch it off, and save.
+On the phone, open **Settings > Developer > Parameters**, search **DemoDriving**, switch it off, and save.
 This enables parked operations: software updates, SSH settings, terminal initialization, lighting, and resetting terms and training.
-Turn **DemoIgnition** on to resume simulated driving. Device state persists while switching screens and reconnecting within the app session.
+Turn **DemoDriving** on to resume simulated driving. Device state persists while switching screens and reconnecting within the app session.
 The demo simulates hardware, network configuration, software installation, terminal commands, and recording uploads locally.
 It never controls a physical device or uploads demo recordings to hosted storage.
 Both demos are available to every user. Android Auto also supports the host's `AUTO_DRIVE` review command.

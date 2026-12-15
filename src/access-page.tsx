@@ -66,8 +66,8 @@ export function AccessSettings({
   )
 }
 
-export function AccessSharingPage({ session }: { session: Pick<AppSession, 'setMode' | 'client' | 'to' | 'mode' | 'status' | 'ignitionOff'> }) {
-  const enabled = session.status === 'connected' && session.ignitionOff
+export function AccessSharingPage({ session }: { session: Pick<AppSession, 'setMode' | 'client' | 'to' | 'mode' | 'status' | 'deviceBusy'> }) {
+  const enabled = session.status === 'connected' && !session.deviceBusy
   if (session.mode === 'access-qr') return <ShareAccessQR client={session.client} device={session.to} enabled={enabled} />
   return <ApproveScreen client={session.client} device={session.to} deviceName={peerDisplayName(session.client.peers[session.to])} connected={enabled} onDone={() => session.setMode('access')} />
 }

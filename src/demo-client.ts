@@ -48,8 +48,8 @@ export const createDemoClient = (client: AppClient): AppClient => {
     Object.assign(frame.state.services.driverMonitoringState!, state.services.driverMonitoringState)
     frame.state.isMetric = device.params.IsMetric !== false
     frame.state.alwaysOnDM = !!device.params.AlwaysOnDM
-    frame.state.gpu = state.ignition ? 'active' : 'ready'
-    frame.state.confidence = state.ignition ? 0.9 : null
+    frame.state.gpu = state.gpu
+    frame.state.confidence = state.gpu === 'active' ? 0.9 : null
     frame.state.alert = state.services.selfdriveState.alertSize === 'none' ? null : { ...state.services.selfdriveState, alertType: 'driverDistracted/softDisable', alertHudVisual: 'steerRequired' }
     return frame
   }

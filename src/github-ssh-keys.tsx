@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
 import { SettingsField, SettingsInput } from './settings-fields.tsx'
 import { Button } from './ui.tsx'
+import { busyMessage, deviceErrorMessage } from './device-errors.ts'
 
-export const GithubSshKeys = ({ client, disabled, devicePublicKey, ignitionOff }: { client: AppClient; disabled?: boolean; devicePublicKey?: string; ignitionOff: boolean }) => {
+/** The device refuses SSH changes while busy. */
+export const GithubSshKeys = ({ client, disabled, devicePublicKey, busy }: { client: AppClient; disabled?: boolean; devicePublicKey?: string; busy?: string }) => {
   const [keys, setKeys] = useState<{ username: string; count: number }>()
   const [draft, setDraft] = useState<string>()
   const [saving, setSaving] = useState(false)
@@ -39,7 +41,7 @@ export const GithubSshKeys = ({ client, disabled, devicePublicKey, ignitionOff }
   }, [disabled, read])
 
   const username = draft ?? keys?.username ?? ''
-  const locked = !keys || !devicePublicKey || disabled || !ignitionOff || saving
+  const locked = !keys || !devicePublicKey || disabled || !!busy || saving
   const changed = !!keys && username.trim() !== keys.username
   return (
     <SettingsField label="GitHub SSH keys" htmlFor="github-ssh-username">
@@ -55,7 +57,7 @@ export const GithubSshKeys = ({ client, disabled, devicePublicKey, ignitionOff }
             await read()
             setDraft(undefined)
           } catch (error) {
-            setReadError(error instanceof Error ? error.message : String(error))
+            setReadError(deviceErrorMessage(error))
           } finally {
             setSaving(false)
           }
@@ -71,6 +73,7 @@ export const GithubSshKeys = ({ client, disabled, devicePublicKey, ignitionOff }
           {readError}
         </p>
       )}
+      {busy ? <p className="settings-hint">{busyMessage(busy)}</p> : null}
       {keys?.username && (
         <p className="settings-hint">
           {keys.count} {keys.count === 1 ? 'key' : 'keys'} installed

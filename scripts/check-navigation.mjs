@@ -17,7 +17,7 @@ import '/src/index.css';
 import '/src/device-workspace.css';
 const e = React.createElement;
 let destination, recent = [], publish = true, connected = true, rejectNext = false, calls = [], generation = 0;
-let home = {connected, software: {}, liveState: {receivedAt: Date.now(), params: {}, services: {
+let home = {connected, softwareUpdate: {}, liveState: {receivedAt: Date.now(), params: {}, services: {
   deviceState: {started: true}, gpsLocation: {hasFix: true, latitude: 59.437, longitude: 24.7536, unixTimestampMillis: Date.now()}
 }}};
 const client = {navigationToken: async () => 'test-proof', callMethod: async (device, method, args) => {
@@ -51,7 +51,7 @@ window.navTest = {
   offline() {connected = false; refresh();},
   online() {connected = true; refresh();},
   reject() {rejectNext = true;},
-  ignition(started) {home.liveState.services.deviceState.started = started; refresh();},
+  started(started) {home.liveState.services.deviceState.started = started; refresh();},
   gps(hasFix) {home.liveState.services.gpsLocation.hasFix = hasFix; refresh();},
   position(fraction) {Object.assign(home.liveState.services.gpsLocation, {latitude: 59.437 + (59.43 - 59.437) * fraction, longitude: 24.7536 + (24.765 - 24.7536) * fraction}); refresh();},
   reopen() {generation++; refresh();},
@@ -204,7 +204,7 @@ try {
   assert.equal((await page.evaluate(() => window.navTest.calls())).filter((method) => method === 'setNavDestination').length, 3)
   // A restored parked destination must preview without navd or a new selection.
   await page.evaluate(() => {
-    window.navTest.ignition(false)
+    window.navTest.started(false)
     window.navTest.gps(false)
     localStorage.removeItem('asius-navigation-position:fixture')
     window.navTest.reopen()
@@ -240,7 +240,7 @@ try {
   await page.getByRole('button', {name: 'Retry', exact: true}).click()
   await page.getByTitle('Route preview', {exact: true}).waitFor()
   // Starting the car switches to following and authoritative device guidance.
-  await page.evaluate(() => {window.navTest.ignition(true); window.navTest.guidance()})
+  await page.evaluate(() => {window.navTest.started(true); window.navTest.guidance()})
   await page.getByLabel('Next turn').waitFor()
   assert.match(await page.locator('.navigation-trip-facts').innerText(), /\d{1,2}:\d{2}[\s\S]*4 min[\s\S]*1\.8 km/)
   assert.equal(await map.getAttribute('data-navigating'), 'true')
@@ -264,7 +264,7 @@ try {
   })
   assert(new Set(samples.map(sample => sample.line[0])).size > 8, 'The route line must animate between GPS fixes')
   assert(samples.every(({line, marker}) => Math.abs(line[0] - marker.lng) < 1e-8 && Math.abs(line[1] - marker.lat) < 1e-8), 'The line and arrow must use the same animated position')
-  await page.evaluate(() => window.navTest.ignition(false))
+  await page.evaluate(() => window.navTest.started(false))
   await page.getByTitle('Route preview', {exact: true}).waitFor()
   assert.equal(await page.getByLabel('Next turn').count(), 0, 'Retained turn instructions must hide when ignition switches off')
   // History belongs to the device and survives recreating the app component.

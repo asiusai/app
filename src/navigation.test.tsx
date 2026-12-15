@@ -121,7 +121,7 @@ test('phone clock offsets do not consume the motion prediction window', () => {
 test('guidance clears when disconnected, stale, or ended on another app', () => {
   const home: DeviceHomeInfo = {
     connected: true,
-    software: {},
+    softwareUpdate: {},
     liveState: {
       receivedAt: Date.now(),
       params: { NavDestination: { latitude: 59, longitude: 24 } },

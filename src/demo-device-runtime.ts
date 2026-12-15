@@ -1,13 +1,21 @@
 import { DemoNavigation, type DemoMapRequest } from './demo-navigation.ts'
 import { demoParameters } from './demo-parameters.ts'
 import { DEMO_DEVICE_PUBLIC_KEY, DEMO_INVITATION_PREFIX } from './demo-device.ts'
-import { OPENPILOT_METHODS, type OpenpilotMethod } from './openpilot-methods.ts'
+import { AGENT_METHODS, OPENPILOT_METHODS, type OpenpilotMethod, type SoftwareInfo } from './openpilot-methods.ts'
+import { DEVICE_BUSY, DeviceRpcError, METHOD_NOT_AVAILABLE } from './device-errors.ts'
 import { encodeParameterChunk, decodeParameterChunk } from './parameter-values.ts'
 
-const restricted = new Set(['SshEnabled', 'AdbEnabled', 'PhysicalPasswordLogin', 'JoystickDebugMode', 'LongitudinalManeuverMode', 'LateralManeuverMode', 'UpdaterTargetBranch', 'DoUninstall'])
+// The agent refuses SSH changes while busy. The demo program refuses its test modes while driving.
+const busyLocked = new Set(['SshEnabled', 'PhysicalPasswordLogin'])
+const restricted = new Set(['JoystickDebugMode', 'LongitudinalManeuverMode', 'LateralManeuverMode', 'UpdaterTargetBranch'])
+const AGENT_PARAMS = ['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnabled', 'GithubUsername', 'GithubSshKeys', 'DeviceName', 'ApiHost', 'ApiEnabled']
+const PROGRAM_METHODS = [...Object.keys(OPENPILOT_METHODS).filter((method) => !AGENT_METHODS.has(method)), 'getParams', 'saveParams']
+const OS_VERSION = '18.17'
+export const DEMO_SOFTWARE_URL = 'https://example.com/asius-demo/demo-program.git'
+const demoSoftware = (): SoftwareInfo => ({ url: DEMO_SOFTWARE_URL, branch: 'master', path: '/data/demo-program', installedAt: Math.floor(Date.now() / 1000) })
 const protectedParams = new Set(['DongleId', 'HardwareSerial', 'DeviceName', 'IsOnroad', 'IsOffroad', 'CarDetected', 'HasAcceptedTerms', 'CompletedTrainingVersion', 'GithubUsername', 'GithubSshKeys', 'AppTerminalEnabled', 'NavDestination'])
 const defaults = () => ({
-  DemoIgnition: true,
+  DemoDriving: true,
   OpenpilotEnabledToggle: true,
   IsLdwEnabled: true,
   AlwaysOnDM: false,
@@ -18,7 +26,6 @@ const defaults = () => ({
   RecordAudio: false,
   IsMetric: true,
   SshEnabled: false,
-  AdbEnabled: false,
   PhysicalPasswordLogin: true,
   AppTerminalEnabled: false,
   JoystickDebugMode: false,
@@ -44,10 +51,9 @@ const defaults = () => ({
   LiveDelay: null,
   DoReboot: false,
   DoShutdown: false,
-  DoUninstall: false,
   OnroadCycleRequested: false,
 })
-const defaultSoftware = () => ({ UpdaterState: 'idle', UpdaterProgress: 0, UpdateAvailable: false, UpdaterFetchAvailable: false, UpdateFailedCount: 0, UpdaterAvailableBranches: ['master', 'staging'], LastUpdateException: '' })
+const defaultUpdater = () => ({ UpdaterState: 'idle', UpdaterProgress: 0, UpdateAvailable: false, UpdaterFetchAvailable: false, UpdateFailedCount: 0, UpdaterAvailableBranches: ['master', 'staging'], LastUpdateException: '' })
 type Peer = { publicKey: string; label: string; createdAt: number }
 type StreamParams = { sdp: string; cameras: ('road' | 'wideRoad' | 'driver')[]; bridge_services_out: string[]; enabled?: boolean; inCar?: boolean }
 type Options = {
@@ -58,6 +64,8 @@ type Options = {
   stream: (params: StreamParams) => Promise<unknown>
   fetchMap?: DemoMapRequest
   clock?: () => number
+  /** Simulated repository download time. */
+  installDelay?: number
 }
 
 /** A local virtual device. All mutations belong to this instance, never a real peer or hosted service. */
@@ -77,7 +85,10 @@ export class DemoDevice {
   private branch = 'master'
   private version = '1.0.0-demo'
   private update: { phase: 'checking' | 'downloading'; since: number } | undefined
-  private software: Record<string, unknown> = defaultSoftware()
+  private softwareUpdate: Record<string, unknown> = defaultUpdater()
+  /** The installed program. The demo starts with its demo program installed. */
+  installed: SoftwareInfo | null = demoSoftware()
+  private installing = false
   private wifi = 'Asius Demo Wi-Fi'
   private savedNetworks = new Set(['Asius Demo Wi-Fi'])
   private networks = ['Asius Demo Wi-Fi', 'Garage']
@@ -97,28 +108,40 @@ export class DemoDevice {
     this.parameterMethods = this.makeParameterEditor()
   }
   private makeParameterEditor() {
-    const readOnly = new Set([...protectedParams, ...Object.keys(this.software), 'UpdaterCurrentDescription', 'UpdaterNewDescription', 'UpdaterNewReleaseNotes', 'UpdaterLastFetchTime', 'LastUpdateTime'])
+    // VamOS settings change through their own controls, not the program's parameter catalog.
+    const readOnly = new Set([...protectedParams, ...AGENT_PARAMS, ...Object.keys(this.softwareUpdate), 'UpdaterCurrentDescription', 'UpdaterNewDescription', 'UpdaterNewReleaseNotes', 'UpdaterLastFetchTime', 'LastUpdateTime'])
     return demoParameters(
       () => this.values(),
-      () => !this.ignition,
       (name, value) => {
         const error = this.save(name, value)
         if (error) throw new Error(error)
       },
-      { restricted, protected: readOnly },
+      { protected: readOnly },
     )
   }
   get connected() {
     return !this.poweredOff && this.clock() >= this.offlineUntil && this.peers.has(this.options.publicKey)
   }
-  get ignition() {
-    return this.params.DemoIgnition === true
+  /** The demo program simulates a drive while DemoDriving is on. */
+  get driving() {
+    return !!this.installed && this.params.DemoDriving === true
+  }
+  private calibrated() {
+    return Math.floor(this.calibrationProgress / 300)
+  }
+  /** The demo program engages while driving, like a real program that sets the busy lock. */
+  busy() {
+    return this.driving && this.connected && this.params.OpenpilotEnabledToggle === true && this.setup().complete && this.calibrated() === 100 ? 'engaged' : null
+  }
+  private notBusy() {
+    const busy = this.busy()
+    if (busy) throw new DeviceRpcError(`Device is busy: ${busy}`, DEVICE_BUSY)
   }
   addPeer(publicKey: string, label = 'Demo app') {
     this.peers.set(publicKey, { publicKey, label, createdAt: Date.now() / 1000 })
   }
   private parked() {
-    if (this.ignition) throw new Error('Turn DemoIgnition off in Settings > Developer > Parameters first.')
+    if (this.driving) throw new Error('Turn DemoDriving off in Settings > Developer > Parameters first.')
   }
   private setup() {
     const termsAccepted = this.params.HasAcceptedTerms === 'demo',
@@ -127,13 +150,13 @@ export class DemoDevice {
   }
   private advance() {
     const now = this.clock()
-    if (this.ignition && this.connected) this.calibrationProgress = Math.min(30000, this.calibrationProgress + Math.max(0, now - this.calibrationTick))
+    if (this.driving && this.connected) this.calibrationProgress = Math.min(30000, this.calibrationProgress + Math.max(0, now - this.calibrationTick))
     this.calibrationTick = now
     if (this.calibrationProgress === 30000 && this.params.CalibrationParams === null) this.params.CalibrationParams = 'demo-calibration'
     if (!this.update) return
     const elapsed = (this.clock() - this.update.since) / 1000
     if (this.update.phase === 'checking' && elapsed >= 1) {
-      Object.assign(this.software, {
+      Object.assign(this.softwareUpdate, {
         UpdaterState: 'idle',
         UpdaterFetchAvailable: true,
         UpdaterLastFetchTime: Date.now() / 1000,
@@ -142,9 +165,9 @@ export class DemoDevice {
       })
       this.update = undefined
     } else if (this.update.phase === 'downloading') {
-      this.software.UpdaterProgress = Math.min(100, Math.floor(elapsed * 20))
+      this.softwareUpdate.UpdaterProgress = Math.min(100, Math.floor(elapsed * 20))
       if (elapsed >= 5) {
-        Object.assign(this.software, { UpdaterState: 'idle', UpdateAvailable: true, UpdaterFetchAvailable: false })
+        Object.assign(this.softwareUpdate, { UpdaterState: 'idle', UpdateAvailable: true, UpdaterFetchAvailable: false })
         this.update = undefined
       }
     }
@@ -153,54 +176,66 @@ export class DemoDevice {
     this.advance()
     return {
       ...this.params,
-      ...this.software,
+      ...this.softwareUpdate,
       DongleId: DEMO_DEVICE_PUBLIC_KEY,
       HardwareSerial: 'ASIUS-DEMO-V1',
       DeviceName: this.name,
-      IsOnroad: this.ignition,
-      IsOffroad: !this.ignition,
+      IsOnroad: this.driving,
+      IsOffroad: !this.driving,
       CarDetected: true,
       NavDestination: this.navigation.destination ?? null,
       UpdaterTargetBranch: this.branch,
       UpdaterCurrentDescription: `${this.version} / ${this.branch} / demo001 / Asius demo`,
     }
   }
-  snapshot() {
+  /** Agent part of the live state. Program keys exist only while the demo program is installed. */
+  snapshot(): Record<string, any> {
     this.advance()
     const now = this.clock()
     const sampledAt = (now - this.bootAt) / 1000
-    const elapsed = Math.max(0, (now - this.startedAt) / 1000)
-    const ignition = this.ignition && this.connected
-    const nav = this.navigation.tick(ignition)
-    const warning = ignition && elapsed % 60 >= 35 && elapsed % 60 < 39
-    const speed = !ignition ? 0 : this.navigation.destination ? nav.gps.speed : 24.2 + 1.4 * Math.sin(elapsed / 9) + 0.4 * Math.sin(elapsed / 3)
-    const power = 8.7 + 0.5 * Math.sin(elapsed / 3) + 0.2 * Math.sin(elapsed / 1.2)
-    const voltage = (ignition ? 13.8 : 12.4) + 0.15 * Math.sin(elapsed / 7)
-    const temperature = 49 + 2 * Math.sin(elapsed / 23)
-    const calibrated = Math.floor(this.calibrationProgress / 300)
-    const calibration = { calStatus: calibrated >= 100 ? 'calibrated' : 'uncalibrated', calPerc: calibrated, rpyCalib: [0.01, -0.02, 0.015], height: [1.22] }
-    const enabled = ignition && this.params.OpenpilotEnabledToggle === true && this.setup().complete && calibrated === 100
-    return {
+    const agent = {
       ts: Date.now() / 1000,
-      ignition,
-      gpu: ignition ? 'active' : 'ready',
-      dongleId: DEMO_DEVICE_PUBLIC_KEY,
-      serial: 'ASIUS-DEMO-V1',
-      deviceName: this.name,
       bootId: `demo-${this.bootAt}`,
       sampledAt,
-      version: { fork: 'openpilot', version: this.version, termsVersion: 'demo', trainingVersion: 'demo', branch: this.branch, commit: 'demo001', remote: 'https://github.com/asiusai/openpilot', os: '18.17' },
+      deviceName: this.name,
+      os: { version: OS_VERSION },
+      osUpdate: null,
+      software: this.installed,
+      program: this.installed ? { name: 'Demo program', version: this.version } : null,
+      busy: this.busy(),
+      authorizedPeers: [...this.peers.keys()],
+    }
+    if (!this.installed) return { ...agent, params: Object.fromEntries(['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnabled'].map((key) => [key, this.params[key]])) }
+    return { ...this.programSnapshot(now, sampledAt), ...agent }
+  }
+  private programSnapshot(now: number, sampledAt: number) {
+    const elapsed = Math.max(0, (now - this.startedAt) / 1000)
+    const driving = this.driving && this.connected
+    const nav = this.navigation.tick(driving)
+    const warning = driving && elapsed % 60 >= 35 && elapsed % 60 < 39
+    const speed = !driving ? 0 : this.navigation.destination ? nav.gps.speed : 24.2 + 1.4 * Math.sin(elapsed / 9) + 0.4 * Math.sin(elapsed / 3)
+    const power = 8.7 + 0.5 * Math.sin(elapsed / 3) + 0.2 * Math.sin(elapsed / 1.2)
+    const voltage = (driving ? 13.8 : 12.4) + 0.15 * Math.sin(elapsed / 7)
+    const temperature = 49 + 2 * Math.sin(elapsed / 23)
+    const calibrated = this.calibrated()
+    const calibration = { calStatus: calibrated >= 100 ? 'calibrated' : 'uncalibrated', calPerc: calibrated, rpyCalib: [0.01, -0.02, 0.015], height: [1.22] }
+    const enabled = driving && this.params.OpenpilotEnabledToggle === true && this.setup().complete && calibrated === 100
+    return {
+      gpu: driving ? 'active' : 'ready',
+      dongleId: DEMO_DEVICE_PUBLIC_KEY,
+      serial: 'ASIUS-DEMO-V1',
+      version: { fork: 'openpilot', version: this.version, branch: this.branch, commit: 'demo001', remote: DEMO_SOFTWARE_URL },
       params: this.values(),
-      software: this.values(),
+      softwareUpdate: { ...this.softwareUpdate, UpdaterTargetBranch: this.branch, UpdaterCurrentDescription: `${this.version} / ${this.branch} / demo001 / Asius demo` },
       onboarding: this.setup(),
       navigation: this.navigation.state(),
-      savedCalibration: !ignition && calibrated === 100 ? calibration : null,
+      savedCalibration: !driving && calibrated === 100 ? calibration : null,
       car: { brand: 'toyota', fingerprint: 'TOYOTA RAV4 2019' },
       services: {
         gpsLocation: { ...nav.gps, unixTimestampMillis: Date.now(), sampleMonoTime: sampledAt, connected: true, hasFix: true, horizontalAccuracy: 5.5 + 1.5 * Math.sin(Math.floor(elapsed) / 9), source: 'external' },
         navInstruction: nav.instruction,
         deviceState: {
-          started: ignition,
+          started: driving,
           chestnutPresent: true,
           usbState: { connected: true },
           deviceType: 'asius-v0',
@@ -228,14 +263,14 @@ export class DemoDevice {
           alertSize: warning ? 'mid' : 'none',
         },
         driverMonitoringState: {
-          activePolicy: ignition ? 'vision' : 'inactive',
+          activePolicy: driving ? 'vision' : 'inactive',
           isRHD: false,
           visionPolicyState: { faceDetected: true, isDistracted: warning, awarenessPercent: warning ? 85 : 100, pose: { pitch: -0.08, yaw: Math.sin(elapsed / 3) * 0.12 } },
         },
         carState: {
           vEgo: speed,
           vEgoCluster: speed > 0 ? speed + 0.3 : 0,
-          gearShifter: ignition ? 'drive' : 'park',
+          gearShifter: driving ? 'drive' : 'park',
           canValid: true,
           cruiseState: { enabled, speed: 25 },
           vCruiseCluster: 90,
@@ -243,12 +278,11 @@ export class DemoDevice {
           carFingerprint: 'TOYOTA RAV4 2019',
         },
         carParams: { carName: 'toyota', carFingerprint: 'TOYOTA RAV4 2019', notCar: false },
-        extrinsicsCalibration: ignition ? calibration : undefined,
+        extrinsicsCalibration: driving ? calibration : undefined,
         onroadEvents: [],
         managerState: { processes: [{ name: 'ui', running: true, shouldBeRunning: true }] },
       },
       offroadAlerts: [],
-      authorizedPeers: [...this.peers.keys()],
     }
   }
   private network() {
@@ -270,6 +304,14 @@ export class DemoDevice {
       operation: this.networkOperation,
     }
   }
+  /** Removes the program and its state, like the agent's uninstallSoftware. */
+  private uninstall() {
+    this.installed = null
+    this.softwareUpdate = defaultUpdater()
+    this.update = undefined
+    this.upload = undefined
+    this.navigation.reset()
+  }
   private reboot() {
     this.uptimeOffset = 0
     this.bootAt = this.clock()
@@ -285,12 +327,14 @@ export class DemoDevice {
   private save(name: string, value: unknown): string | undefined {
     if (!Object.hasOwn(this.params, name) && name !== 'UpdaterTargetBranch') return 'Unknown or managed parameter'
     if (protectedParams.has(name) || /^(AppAuthorized|StorageUploadState|AsiusIdentity)/.test(name)) return 'This parameter is protected'
-    if (restricted.has(name) && this.ignition) return 'Turn demo ignition off before changing this parameter'
+    if (busyLocked.has(name) && this.busy()) return `Device is busy: ${this.busy()}`
+    if (!this.installed && !AGENT_PARAMS.includes(name)) return 'No program provides this parameter'
+    if (restricted.has(name) && this.driving) return 'Turn DemoDriving off before changing this parameter'
     if (name === 'LongitudinalPersonality' && value !== null && ![0, 1, 2].includes(value as number)) return 'Invalid driving personality'
     const initial = defaults() as Record<string, unknown>
     if (value !== null && typeof initial[name] === 'boolean' && typeof value !== 'boolean') return 'Expected a boolean'
     this.advance()
-    if (name === 'DemoIgnition') this.navigation.tick(this.ignition)
+    if (name === 'DemoDriving') this.navigation.tick(this.driving)
     this.params[name] = value === null ? (initial[name] ?? null) : value
     if (name === 'CalibrationParams' && value === null) {
       this.params.CalibrationParams = null
@@ -302,11 +346,6 @@ export class DemoDevice {
       this.poweredOff = true
       this.params.DoShutdown = false
     }
-    if (name === 'DoUninstall' && value === true) {
-      this.params.OpenpilotEnabledToggle = false
-      this.params.DoUninstall = false
-      this.reboot()
-    }
     this.options.changed()
   }
   resume() {
@@ -317,7 +356,8 @@ export class DemoDevice {
   }
   async call(method: string, raw?: unknown): Promise<unknown> {
     if (!this.connected) throw new Error('Demo device is offline. Reconnect to power it on.')
-    if (!Object.hasOwn(OPENPILOT_METHODS, method)) throw new Error(`Unknown OpenPilot method: ${method}`)
+    if (!Object.hasOwn(OPENPILOT_METHODS, method)) throw new Error(`Unknown device method: ${method}`)
+    if (!AGENT_METHODS.has(method) && !this.installed) throw new DeviceRpcError('Method not available: no program provides it', METHOD_NOT_AVAILABLE)
     const schema = OPENPILOT_METHODS[method as OpenpilotMethod]
     const params = schema.params.parse(raw)
     const result = await this.dispatch(method as OpenpilotMethod, params as any)
@@ -328,10 +368,42 @@ export class DemoDevice {
       case 'echo':
         return p.s
       case 'getVersion':
-        return this.snapshot().version
+        return this.installed ? { os: OS_VERSION, ...this.snapshot().version } : { os: OS_VERSION }
+      case 'getCapabilities':
+        return { os: { version: OS_VERSION }, program: this.installed ? { name: 'Demo program', version: this.version, methods: PROGRAM_METHODS } : null, software: this.installed }
+      case 'getSoftware':
+        return this.installed
+      case 'installSoftware': {
+        if (this.installed) throw new Error('Software is already installed. Uninstall it first.')
+        if (this.installing) throw new Error('An installation is already running')
+        const url = new URL(p.url)
+        if (url.protocol !== 'https:') throw new Error('Use an https:// repository URL in the demo')
+        this.installing = true
+        try {
+          await new Promise((resolve) => setTimeout(resolve, this.options.installDelay ?? 2000))
+        } finally {
+          this.installing = false
+        }
+        if (/no-launch/i.test(p.url)) throw new Error('The repository has no launch.sh in its root folder')
+        this.installed = { url: p.url, branch: p.branch ?? null, path: '/data/demo-program', installedAt: Math.floor(Date.now() / 1000) }
+        this.options.changed()
+        return this.installed
+      }
+      case 'uninstallSoftware':
+        this.notBusy()
+        if (!this.installed) throw new Error('No software is installed')
+        this.uninstall()
+        this.options.changed()
+        return { success: 1 }
+      case 'checkOsUpdate':
+        if (!this.wifi) throw new Error('Connect the demo device to Wi-Fi first')
+        return { version: OS_VERSION, update: null }
+      case 'installOsUpdate':
+        this.notBusy()
+        throw new Error('No VamOS update is available')
       case 'getParams': {
         const values = this.values() as Record<string, unknown>
-        return Object.fromEntries(p.names.map((name: string) => [name, values[name] ?? null]))
+        return Object.fromEntries(p.names.filter((name: string) => this.installed || AGENT_PARAMS.includes(name)).map((name: string) => [name, values[name] ?? null]))
       }
       case 'getParamCatalog':
       case 'readParamValue':
@@ -398,7 +470,7 @@ export class DemoDevice {
         this.tailscale = !p?.disconnect
         return null
       case 'setGithubUsername': {
-        this.parked()
+        this.notBusy()
         if (p.username && !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(p.username)) throw new Error('Invalid GitHub username')
         this.params.GithubUsername = p.username
         this.params.GithubSshKeys = p.username ? 'Demo SSH key configured. No real device access.' : ''
@@ -413,7 +485,7 @@ export class DemoDevice {
         return { removed }
       }
       case 'getPairingUrl': {
-        this.parked()
+        this.notBusy()
         // This namespace opens another local demo only. It is never accepted as real device authorization.
         const invitation = DEMO_INVITATION_PREFIX + btoa(JSON.stringify({ device: DEMO_DEVICE_PUBLIC_KEY, expires: Date.now() + 300000, nonce: crypto.randomUUID() }))
         return `https://app.asius.ai/pair#token=${encodeURIComponent(invitation)}`
@@ -466,15 +538,14 @@ export class DemoDevice {
         }
         const phase = method === 'downloadSoftwareUpdate' ? 'downloading' : 'checking'
         this.update = { phase, since: this.clock() }
-        this.software.UpdaterState = phase
-        this.software.UpdaterProgress = 0
+        this.softwareUpdate.UpdaterState = phase
+        this.softwareUpdate.UpdaterProgress = 0
         this.options.changed()
         return { success: 1 }
       }
       case 'factoryReset':
-        this.parked()
-        this.software = defaultSoftware()
-        this.update = undefined
+        this.notBusy()
+        this.uninstall()
         this.networkOperation = undefined
         this.tailscale = false
         this.metered = false
@@ -482,9 +553,10 @@ export class DemoDevice {
         this.navigation.recent = []
         this.parameterMethods = this.makeParameterEditor()
         this.peers.clear()
-        Object.assign(this.params, defaults(), { DemoIgnition: false, HasAcceptedTerms: '0', CompletedTrainingVersion: '0', CalibrationParams: null })
+        Object.assign(this.params, defaults(), { DemoDriving: false, HasAcceptedTerms: '0', CompletedTrainingVersion: '0', CalibrationParams: null })
         this.calibrationProgress = 0
         this.name = 'Asius v0'
+        this.installed = null
         this.wifi = ''
         this.savedNetworks.clear()
         this.uploaded.clear()
@@ -494,9 +566,9 @@ export class DemoDevice {
       case 'installSoftwareUpdate':
         this.parked()
         this.advance()
-        if (!this.software.UpdateAvailable) throw new Error('Download the update first')
+        if (!this.softwareUpdate.UpdateAvailable) throw new Error('Download the update first')
         this.version = '1.0.1-demo'
-        Object.assign(this.software, { UpdateAvailable: false, LastUpdateTime: Date.now() / 1000 })
+        Object.assign(this.softwareUpdate, { UpdateAvailable: false, LastUpdateTime: Date.now() / 1000 })
         this.reboot()
         this.options.changed()
         return { success: 1 }
@@ -565,7 +637,7 @@ export class DemoDevice {
     const send = (action: string, extra: object = {}) => this.options.emit('terminal', { action, sessionId: p.sessionId, ...extra })
     if (!/^[\w-]{1,64}$/.test(p.sessionId)) throw new Error('Invalid terminal session')
     if (p.action === 'open') {
-      if (!this.params.AppTerminalEnabled) this.parked()
+      if (!this.params.AppTerminalEnabled) this.notBusy()
       this.params.AppTerminalEnabled = true
       this.terminal = { id: p.sessionId, input: '' }
       send('opened')

@@ -8,7 +8,9 @@ import { Button } from './ui.tsx'
 import type { AthenaCamera } from './webrtc.ts'
 import './device-workspace.css'
 import { SetupPages } from './onboarding.tsx'
-import { OnboardingStatus, OPENPILOT_METHODS } from './openpilot-methods.ts'
+import { OnboardingStatus } from './openpilot-methods.ts'
+import { ChooseSoftware } from './software-install.tsx'
+import { deviceErrorMessage } from './device-errors.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 import type { DeviceRegistrationState } from './use-device-registration.ts'
 import { serverUrls, usesHostedServices } from './server-urls.ts'
@@ -32,7 +34,8 @@ type Props = {
   client: AppClient
   device: string
   registration: DeviceRegistrationState
-  ignitionOff: boolean
+  /** Busy reason the device reports. Restricted actions wait until it clears. */
+  busy?: string
   networkConnected: boolean
   home: DeviceHomeInfo
   routePreview: ReactNode
@@ -40,54 +43,28 @@ type Props = {
   onRoute: (route?: string) => void
   onSettings: (section?: 'software' | 'network') => void
   onShare: () => void
+  /** Called after software was installed or removed. */
+  onSoftwareChange: () => void
+  /** getCapabilities failed, so program features stay hidden. */
+  capabilitiesError?: string
   personality: { value?: number; disabled: boolean; onChange: (value: number) => void }
   activeTab: DeviceTab
   onTab: (tab: DeviceTab) => void
 }
 
-export function DeviceWorkspace({ enabled, children, header, client, device, registration, networkConnected, ignitionOff, home, routePreview, routeSelection, onRoute, onSettings, onShare, personality, activeTab, onTab }: Props) {
-  const [setup, setSetup] = useState<OnboardingStatus>()
+export function DeviceWorkspace({ enabled, children, header, client, device, registration, networkConnected, busy, home, routePreview, routeSelection, onRoute, onSettings, onShare, onSoftwareChange, capabilitiesError, personality, activeTab, onTab }: Props) {
+  const features = home.features
+  // The program reports terms and training in its live state. A reply to a setup action applies until a newer snapshot arrives.
+  const [setupReply, setSetupReply] = useState<{ status: OnboardingStatus; at: number }>()
+  const reportedSetup = OnboardingStatus.safeParse(home.liveState?.onboarding)
+  const reportedAt = home.liveState?.receivedAt ?? 0
+  const setup = !features?.onboarding ? undefined : setupReply && setupReply.at >= reportedAt ? setupReply.status : reportedSetup.success ? reportedSetup.data : undefined
   const { registered, error: registrationError } = registration
-  const setupRevision = useRef(0)
-  const applySetup = (value: OnboardingStatus) => {
-    setupRevision.current++
-    setSetup(value)
-  }
+  const applySetup = (status: OnboardingStatus) => setSetupReply({ status, at: Date.now() })
   const [setupError, setSetupError] = useState('')
   const [resetBusy, setResetBusy] = useState(false)
-  const setupRequired = enabled && home.connected && setup?.complete === false
-  useEffect(() => {
-    if (!enabled || !home.connected) return
-    let stopped = false
-    let versions: { termsVersion: string; trainingVersion: string } | undefined
-    let timer: ReturnType<typeof setTimeout>
-    const poll = async () => {
-      const revision = setupRevision.current
-      try {
-        const [required, params] = await Promise.all([
-          versions ?? client.callMethod(device, 'getVersion').then((result) => OPENPILOT_METHODS.getVersion.result.parse(result)),
-          client.callMethod(device, 'getParams', { names: ['HasAcceptedTerms', 'CompletedTrainingVersion'] }),
-        ])
-        versions = required
-        const values = params as Record<string, unknown>
-        const termsAccepted = values.HasAcceptedTerms === required.termsVersion
-        const trainingCompleted = values.CompletedTrainingVersion === required.trainingVersion
-        const result = { termsVersion: required.termsVersion, trainingVersion: required.trainingVersion, termsAccepted, trainingCompleted, complete: termsAccepted && trainingCompleted }
-        if (!stopped && revision === setupRevision.current) {
-          setSetup(result)
-          setSetupError('')
-        }
-      } catch (error) {
-        if (!stopped) setSetupError(String(error))
-      }
-      if (!stopped) timer = setTimeout(poll, 3000)
-    }
-    void poll()
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [client, device, enabled, home.connected])
+  const softwareMissing = enabled && home.software === null
+  const setupRequired = enabled && home.connected && !softwareMissing && setup?.complete === false
   useEffect(() => {
     if (setupRequired && setup && activeTab !== 'home') onTab('home')
   }, [setupRequired, setup, activeTab, onTab])
@@ -98,7 +75,7 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
       applySetup(OnboardingStatus.parse(await client.callMethod(device, 'resetOnboarding')))
       onTab('home')
     } catch (error) {
-      setSetupError(String(error))
+      setSetupError(deviceErrorMessage(error))
     } finally {
       setResetBusy(false)
     }
@@ -137,12 +114,13 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
   const [sidebarElement, setSidebarElement] = useState<HTMLElement | null>(null)
   const [headerHeight, setHeaderHeight] = useState(76)
   const showHome = setupRequired || activeTab === 'home'
-  const registrationRequired = home.connected && !!setup && enabled && device !== DEMO_DEVICE_PUBLIC_KEY && usesHostedServices(serverUrls) && registered !== true
+  const registrationRequired = home.connected && !!setup && enabled && !!features?.registration && device !== DEMO_DEVICE_PUBLIC_KEY && usesHostedServices(serverUrls) && registered !== true
   const [homeOpened, setHomeOpened] = useState(showHome)
   useEffect(() => {
     if (showHome || sidebar) setHomeOpened(true)
   }, [showHome, sidebar])
-  const showLive = !setupRequired && showHome && view === 'camera'
+  const drivingHome = !softwareMissing && !!features?.drivingHome
+  const showLive = !setupRequired && showHome && view === 'camera' && drivingHome && !!features?.live
   const showRoute = activeTab === 'routes' && !!routePreview
   const [landscape, setLandscape] = useState(() => matchMedia('(orientation: landscape) and (pointer: coarse)').matches)
   useEffect(() => {
@@ -176,9 +154,9 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
   }, [showRoute, routeSelection])
 
   const content = children({
-    resetOnboarding: (
+    resetOnboarding: !features?.onboarding ? null : (
       <div className="settings-footer">
-        <Button variant="secondary" className="w-full" disabled={!home.connected || resetBusy || !ignitionOff} onClick={() => void resetSetup()}>
+        <Button variant="secondary" className="w-full" disabled={!home.connected || resetBusy || !!busy} onClick={() => void resetSetup()}>
           {resetBusy ? 'Resetting…' : 'Reset terms and training'}
         </Button>
         {setupError ? (
@@ -190,19 +168,35 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
     ),
   })
   if (!enabled) return <div className="flex min-h-0 flex-1 flex-col">{content}</div>
-  const viewSwitch = showHome && !setupRequired && !registrationRequired ? (
+  const viewSwitch = showHome && drivingHome && features?.live && !setupRequired && !registrationRequired ? (
     <ViewSwitch view={view} label="Top view" onMap={() => setView('map')} onCamera={() => (view === 'camera' ? cycleCamera() : setView('camera'))} />
   ) : null
   return (
     <div
-      className={`device-workspace ${showHome && landscape && !sidebar ? 'workspace-landscape' : ''} ${sidebar ? 'workspace-sidebar' : ''} workspace-${layout} ${showLive ? 'workspace-playing' : 'workspace-home'}`}
+      className={`device-workspace ${showHome && landscape && !sidebar ? 'workspace-landscape' : ''} ${sidebar && drivingHome ? 'workspace-sidebar' : ''} workspace-${layout} ${showLive ? 'workspace-playing' : 'workspace-home'}`}
       style={{ '--device-header-height': `${headerHeight}px` } as CSSProperties}
     >
       <div ref={area} className="device-page-area">
         <header ref={headerRef} className="device-original-header px-4 pt-[calc(.75rem+var(--safe-area-inset-top,env(safe-area-inset-top)))] pb-2">
           {header(sidebar ? null : viewSwitch)}
         </header>
-        {!setupRequired && !registrationRequired && homeOpened ? (
+        {softwareMissing && showHome ? (
+          <div className="device-page" role="region" aria-label="Choose software">
+            <ChooseSoftware
+              key={device}
+              connected={home.connected}
+              busy={busy}
+              progress={home.softwareInstall}
+              install={(url, branch) => client.callMethod(device, 'installSoftware', { url, ...(branch ? { branch } : {}) }, 900_000)}
+              onInstalled={onSoftwareChange}
+            />
+          </div>
+        ) : !softwareMissing && !drivingHome && showHome && !setupRequired && !registrationRequired ? (
+          <div className="device-page" role="region" aria-label="Home">
+            <DeviceHome info={home} onControls={onSettings} onRoutes={onRoute} onShare={onShare} personality={personality} />
+          </div>
+        ) : null}
+        {drivingHome && !setupRequired && !registrationRequired && homeOpened ? (
           <NavigationHome
             key={device}
             client={client}
@@ -229,6 +223,11 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
           >
             <DeviceHome info={home} onControls={onSettings} onRoutes={onRoute} onShare={onShare} personality={personality} />
           </NavigationHome>
+        ) : null}
+        {capabilitiesError && !features?.known && showHome ? (
+          <p className="px-5 py-3 text-sm text-[var(--sheet-muted)]" role="alert">
+            {capabilitiesError}
+          </p>
         ) : null}
         {registrationError && showHome ? (
           <p className="px-5 py-3 text-sm text-[var(--sheet-muted)]" role="status">
@@ -266,7 +265,7 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
           </div>
         )}
       </div>
-      {sidebar && !setupRequired && !registrationRequired ? <aside ref={setSidebarElement} className="device-sidebar" aria-label="Device sidebar" /> : null}
+      {sidebar && drivingHome && !setupRequired && !registrationRequired ? <aside ref={setSidebarElement} className="device-sidebar" aria-label="Device sidebar" /> : null}
     </div>
   )
 }

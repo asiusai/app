@@ -1,4 +1,5 @@
 import { type AppClient } from './app-client.ts'
+import type { DeviceCapabilities, OnboardingStatus, SoftwareInfo, SoftwareInstall } from './openpilot-methods.ts'
 import { saveClientState } from './client-storage.ts'
 import { pairingTokenFromUrl } from './screen-pairing.ts'
 import { relayUrl, serverUrls } from './server-urls.ts'
@@ -12,17 +13,26 @@ export const ATHENA_DEVICE_TIMEOUT_MS = 12_000
 
 export const saveClient = (client: AppClient) => void saveClientState(client).catch((error) => console.error('Failed to save app identity', error))
 
+export type OsUpdateState = { state?: string; phase?: string; progress?: number; version?: string; error?: string; [key: string]: unknown }
+
+/** Agent keys come from VamOS. The other keys come from the installed program and exist only while it runs. */
 export type LiveState = {
-  ignition?: boolean | null
+  busy?: string | null
+  os?: { version?: string | null }
+  osUpdate?: OsUpdateState | null
+  program?: { name: string; version?: string | null } | null
+  software?: SoftwareInfo | null
+  softwareInstall?: SoftwareInstall | null
+  softwareUpdate?: SoftwareUpdateState
+  onboarding?: OnboardingStatus
   gpu?: string
   ts?: number
   receivedAt?: number
   dongleId?: string
   deviceName?: string
   serial?: string
-  version?: { fork?: string; version?: string; branch?: string; commit?: string; remote?: string; os?: string }
+  version?: { fork?: string; version?: string; branch?: string; commit?: string; remote?: string }
   params?: Record<string, unknown>
-  software?: SoftwareState
   services?: Record<string, any>
   savedCalibration?: Record<string, unknown> | null
   car?: { brand?: string; fingerprint?: string } | null
@@ -73,7 +83,8 @@ export type TailscaleState = {
   error?: string
 }
 
-export type SoftwareState = Record<string, unknown>
+/** Update state of the installed program (openpilot updater params). */
+export type SoftwareUpdateState = Record<string, unknown>
 
 export type BlePairingState = {
   status: 'idle' | 'connecting' | 'waiting' | 'paired' | 'error'
@@ -87,8 +98,9 @@ export type BlePairingState = {
 export type CachedDeviceData = {
   liveState?: LiveState
   networkState?: NetworkState
-  softwareState?: SoftwareState
+  softwareUpdateState?: SoftwareUpdateState
   tailscaleState?: TailscaleState
+  capabilities?: DeviceCapabilities
   cachedAt: number
 }
 

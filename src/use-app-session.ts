@@ -5,6 +5,9 @@ import { parseRouteLocation, routePath } from './route-location.ts'
 import { clearNavigationPosition } from './navigation-position.ts'
 import { App as CapacitorApp } from '@capacitor/app'
 import { getFork } from './forks.ts'
+import { deviceFeatures } from './device-capabilities.ts'
+import { methodUnavailable } from './device-errors.ts'
+import { DeviceCapabilities } from './openpilot-methods.ts'
 import { Capacitor } from '@capacitor/core'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
@@ -21,6 +24,8 @@ import { LAST_DEVICE_STORAGE_KEY, RELAY_WS_URL, ATHENA_DEVICE_TIMEOUT_MS, saveCl
 import { applyPageTheme } from './app-preferences.ts'
 import { devicePagePath, Mode, modeFromPath } from './app-routing.ts'
 export type AppSession = ReturnType<typeof useAppSession>
+// Installing software clones a repository and can take minutes.
+const LONG_METHODS: Record<string, number> = { factoryReset: 180_000, startStream: 40_000, installSoftware: 900_000, uninstallSoftware: 120_000, checkOsUpdate: 60_000, installOsUpdate: 120_000 }
 export function useAppSession({ client, onIdentityReset }: { client: AppClient; onIdentityReset: (client: AppClient) => void }) {
   const location = useLocation()
   const navigate = useNavigate()
@@ -46,6 +51,9 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   const [accessVersion, setAccessVersion] = useState(0)
   const [liveState, setLiveState] = useState<LiveState | undefined>(initialDeviceCache?.liveState)
   const [deviceDataFresh, setDeviceDataFresh] = useState(false)
+  const [capabilities, setCapabilities] = useState<DeviceCapabilities | undefined>(initialDeviceCache?.capabilities)
+  const [capabilitiesError, setCapabilitiesError] = useState('')
+  const features = deviceFeatures(capabilities)
 
   useEffect(() => {
     if (to) localStorage.setItem(LAST_DEVICE_STORAGE_KEY, to)
@@ -84,13 +92,13 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     async (method: string, params?: unknown) => {
       if (status !== 'connected') throw new Error('not connected')
       if (!to) throw new Error('no paired device selected')
-      return client.callMethod(to, method, params, method === 'factoryReset' ? 180_000 : method === 'startStream' ? 40_000 : undefined)
+      return client.callMethod(to, method, params, LONG_METHODS[method])
     },
     [client, status, to],
   )
 
-  const settings = useDeviceSettings({ client, to, mode, status, selectedPeerKey, initialDeviceCache, liveState, setLiveState, rerender, callMethod, append })
-  const { networkState, softwareState, tailscaleState, software, resetDeviceSettings } = settings
+  const settings = useDeviceSettings({ client, to, mode, status, selectedPeerKey, initialDeviceCache, liveState, setLiveState, rerender, callMethod, append, programUpdates: features.updates })
+  const { networkState, softwareUpdateState, tailscaleState, softwareUpdate, resetDeviceSettings } = settings
   const selectPeer = useCallback(
     (publicKey: string) => {
       const changed = selectedPeerKey.current !== publicKey
@@ -102,6 +110,8 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
         const cached = loadDeviceCache(publicKey)
         setLiveState(cached?.liveState)
         setDeviceDataFresh(false)
+        setCapabilities(cached?.capabilities)
+        setCapabilitiesError('')
         resetDeviceSettings(cached)
       }
     },
@@ -109,10 +119,31 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   )
 
   useEffect(() => {
-    if (!to || (!liveState && !networkState && !softwareState && !tailscaleState)) return
-    const timer = window.setTimeout(() => saveDeviceCache(to, { liveState, networkState, softwareState, tailscaleState }), 500)
+    if (!to || (!liveState && !networkState && !softwareUpdateState && !tailscaleState && !capabilities)) return
+    const timer = window.setTimeout(() => saveDeviceCache(to, { liveState, networkState, softwareUpdateState, tailscaleState, capabilities }), 500)
     return () => window.clearTimeout(timer)
-  }, [liveState, networkState, softwareState, tailscaleState, to])
+  }, [liveState, networkState, softwareUpdateState, tailscaleState, capabilities, to])
+
+  const refreshCapabilities = useCallback(async () => {
+    const device = selectedPeerKey.current
+    try {
+      const result = DeviceCapabilities.parse(await callMethod('getCapabilities'))
+      if (!isSelectedPeer(selectedPeerKey.current, device)) return
+      setCapabilities(result)
+      setCapabilitiesError('')
+      return result
+    } catch (error) {
+      if (!isSelectedPeer(selectedPeerKey.current, device)) return
+      setCapabilitiesError(methodUnavailable(error) ? 'This device runs an unsupported system. Update VamOS to use it with this app.' : error instanceof Error ? error.message : String(error))
+    }
+  }, [callMethod])
+  // A changed program or installed software can change the available methods.
+  const programKey = deviceDataFresh && liveState ? JSON.stringify([liveState.program?.name, liveState.program?.version, liveState.software?.url, liveState.software?.branch, liveState.software?.installedAt]) : ''
+  // biome-ignore lint/correctness/useExhaustiveDependencies: programKey is the trigger for a fresh capability list
+  useEffect(() => {
+    if (status !== 'connected' || !to) return
+    void refreshCapabilities()
+  }, [refreshCapabilities, status, to, programKey])
 
   useEffect(() => {
     const routeDevice = location.pathname.split('/').filter(Boolean)[0]
@@ -353,12 +384,13 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
 
   const params = settings.shownParams
   const fork = getFork(liveState?.version)
-  const ignitionOff = deviceDataFresh && liveState?.ignition === false
-  const ignitionRestricted = deviceControlsDisabled || !ignitionOff
+  /** The busy reason the device reports, for example "engaged". The device refuses restricted actions while busy. */
+  const deviceBusy = deviceDataFresh && typeof liveState?.busy === 'string' && liveState.busy ? liveState.busy : undefined
+  const busyRestricted = deviceControlsDisabled || !!deviceBusy
   const missingDeviceState = !liveState?.services?.deviceState
   const missingPeripheralState = !liveState?.services?.peripheralState
   useEffect(() => {
-    if (status !== 'connected' || !to || (!missingDeviceState && !missingPeripheralState)) return
+    if (status !== 'connected' || !to || !features.telemetry || (!missingDeviceState && !missingPeripheralState)) return
     let cancelled = false
     const services = [missingDeviceState ? 'deviceState' : undefined, missingPeripheralState ? 'peripheralState' : undefined].filter(Boolean) as string[]
     void Promise.all(
@@ -378,7 +410,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     return () => {
       cancelled = true
     }
-  }, [append, callMethod, missingDeviceState, missingPeripheralState, status, to])
+  }, [append, callMethod, features.telemetry, missingDeviceState, missingPeripheralState, status, to])
 
   const forgetDevice = async (publicKey: string) => {
     const peer = client.peers[publicKey]
@@ -463,10 +495,16 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     connectionLabel: athenaDeviceConnected && bluetoothConnected ? 'Internet + Bluetooth' : athenaDeviceConnected ? 'Internet' : bluetoothConnected ? 'Bluetooth' : undefined,
     connected: status === 'connected',
     liveState: deviceDataFresh ? liveState : undefined,
-    software,
+    softwareUpdate,
+    software: liveState?.software !== undefined ? liveState.software : capabilities?.software,
+    softwareInstall: deviceDataFresh ? liveState?.softwareInstall : undefined,
+    program: liveState?.program !== undefined ? liveState.program : capabilities?.program,
+    busy: deviceBusy,
+    features,
     version: liveState?.version?.version,
     branch: liveState?.version?.branch,
-    osVersion: liveState?.version?.os,
+    osVersion: liveState?.os?.version ?? capabilities?.os.version ?? undefined,
+    osUpdate: liveState?.osUpdate,
     wifiName: settings.networkStateError ? undefined : settings.connectedWifiName,
     deviceType: selectedPeer?.deviceType ?? liveState?.services?.deviceState?.deviceType,
     car: identifiedCar(liveState?.car?.brand, liveState?.car?.fingerprint) ?? (lastReadCar?.device === to && legacyCarReport ? lastReadCar.car : savedCar(to)),
@@ -520,8 +558,12 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     identityResetBusy,
     identityResetConfirming,
     identityResetError,
-    ignitionOff,
-    ignitionRestricted,
+    busyRestricted,
+    capabilities,
+    capabilitiesError,
+    deviceBusy,
+    features,
+    refreshCapabilities,
     liveState,
     location,
     mode,

@@ -9,7 +9,7 @@ import { parseScreenPairingUrl } from './screen-pairing.ts'
 import { peerDisplayName } from './app-state.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 
-export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing' | 'connectBluetooth' | 'client' | 'pairPage' | 'location' | 'selectPeer' | 'navigate' | 'to' | 'status' | 'ignitionOff'> }) {
+export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing' | 'connectBluetooth' | 'client' | 'pairPage' | 'location' | 'selectPeer' | 'navigate' | 'to' | 'status' | 'deviceBusy'> }) {
   const { blePairing, connectBluetooth } = session
   const onPaired = (peer: { publicKey: string }) => {
     session.selectPeer(peer.publicKey)
@@ -77,7 +77,7 @@ export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing
             device={selected.publicKey}
             deviceName={peerDisplayName(selected)}
             initialRequest={request}
-            connected={session.status === 'connected' && session.ignitionOff}
+            connected={session.status === 'connected' && !session.deviceBusy}
             onDone={() => session.navigate(`/${selected.publicKey}/access`)}
           />
         ) : null}

@@ -21,7 +21,7 @@ export const Landing = ({ pairing, onBluetooth, onQR, onDemo }: LandingProps) =>
       </figure>
       <section className="landing-panel">
         <h1>{pairing ? 'Pair new device' : 'Welcome to Asius'}</h1>
-        <p>{pairing && !onBluetooth ? 'Scan or show a QR code with an app that already has device access.' : 'Connect your Asius or comma device to see your drives and manage settings.'}</p>
+        <p>{pairing && !onBluetooth ? 'Scan or show a QR code with an app that already has device access.' : 'Pair your Asius device to manage its settings and software.'}</p>
         <div className="landing-actions">
           {onBluetooth && (
             <Button className="landing-action is-primary" onClick={onBluetooth}>
