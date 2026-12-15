@@ -128,7 +128,7 @@ class DeviceSessionPlugin : Plugin() {
             withTimeout(5000) { while (device.bondState == BluetoothDevice.BOND_NONE) delay(100) }
             while (device.bondState == BluetoothDevice.BOND_BONDING) delay(200)
         }
-        check(device.bondState == BluetoothDevice.BOND_BONDED) { "Bluetooth pairing did not finish. Match the six digits on your phone, then hold the device button for three seconds." }
+        check(device.bondState == BluetoothDevice.BOND_BONDED) { "Bluetooth pairing did not finish. Tap Pair when the phone shows the code. Then hold the device button for 3 seconds." }
     }
     @SuppressLint("MissingPermission")
     private fun pick(call: PluginCall) {
@@ -160,7 +160,7 @@ class DeviceSessionPlugin : Plugin() {
         dialog.show()
         try { scanner.startScan(services.map { ScanFilter.Builder().setServiceUuid(ParcelUuid(it)).build() }, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback) }
         catch (error: Exception) { resolved = true; dialog.dismiss(); throw error }
-        handler.postDelayed({ stopScan?.invoke(); if (addresses.isEmpty()) dialog.setTitle(if (pairing) "No device in pairing mode. Enable pairing and try again." else "No saved device found. Check device power.") }, 20000)
+        handler.postDelayed({ stopScan?.invoke(); if (addresses.isEmpty()) dialog.setTitle(if (pairing) "No device in pairing mode. Hold the device button for 3 seconds and try again." else "No saved device found. Check device power.") }, 20000)
     }
     /**
      * Pairing selects the device in the companion device picker. The association lets Android 15+

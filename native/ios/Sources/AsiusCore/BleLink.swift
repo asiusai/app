@@ -99,7 +99,7 @@ import Foundation
             peer = try status.string("publicKey")
             try require((try? SessionCrypto.unbase58(peer)) != nil, "Device identity is unavailable. Check device setup before pairing.")
             if let expectedPeer, !expectedPeer.isEmpty { try require(peer == expectedPeer, "Selected Bluetooth device does not match this device") }
-            try require(knownPeers.contains(peer) || (pairing && status["pairingMode"] as? Bool == true), "Enable Bluetooth pairing with the Asius button or the comma device settings")
+            try require(knownPeers.contains(peer) || (pairing && status["pairingMode"] as? Bool == true), "Device pairing mode is off. Hold the device button for 3 seconds until the lights blink blue.")
             let secured = try await Self.readSecureStatus({
                 try await self.perform("secureRead", timeout: 60) { peripheral.readValue(for: try self.characteristic(Self.rx)) }
             }, connected: { self.generation == revision && peripheral.state == .connected })

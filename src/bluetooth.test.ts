@@ -171,7 +171,7 @@ describe('AsiusBluetoothTransport', () => {
       writes++
     }
     const transport = new AsiusBluetoothTransport(() => {}, harness.dependencies, { isKnownPeer: () => false })
-    await expect(transport.pick()).rejects.toThrow('Device pairing mode is off. Hold the Asius Panda button for three seconds')
+    await expect(transport.pick()).rejects.toThrow('Device pairing mode is off. Hold the device button for 3 seconds')
     expect(writes).toBe(0)
     expect(transport.connected).toBe(false)
   })
@@ -196,7 +196,7 @@ describe('AsiusBluetoothTransport', () => {
     const transport = new AsiusBluetoothTransport(() => {}, harness.dependencies)
     const error = await transport.pick().catch((error) => error)
     expect(error.message).toContain('System Bluetooth pairing was not completed')
-    expect(error.message).toContain('Confirm matching digits on both devices')
+    expect(error.message).toContain('hold the device button for 3 seconds within 30 seconds')
     expect(error.message).toContain('within 30 seconds')
     expect(error.detail).toBe('sending the Bluetooth handshake: GATT Error: Not paired.')
   })
@@ -319,7 +319,7 @@ describe('AsiusBluetoothTransport', () => {
     const transport = new AsiusBluetoothTransport(() => {}, harness.dependencies)
 
     const failure = await transport.reconnect('device-1').catch((error) => error)
-    expect(failure.message).toContain('Confirm matching digits on both devices')
+    expect(failure.message).toContain('hold the device button for 3 seconds within 30 seconds')
     expect(failure.detail).toBe('sending the Bluetooth handshake: GATT write failed')
     expect(transport.connected).toBe(false)
     await transport.reconnect('device-1')

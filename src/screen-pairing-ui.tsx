@@ -1,11 +1,10 @@
-import { Check, LoaderCircle } from 'lucide-react'
+import { LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { AppClient, AppPeer } from './app-client.ts'
 import { PairingQRCode, QRScanner } from './pairing-qr.tsx'
 import { approveScreenPairing, parseScreenPairingUrl, ScreenPairingSession, type ScreenPairingRequest, type ScreenPairingState, screenPairingUrl } from './screen-pairing.ts'
+import { SetupSteps, StepError, StepStatus } from './setup-steps.tsx'
 import { Button } from './ui.tsx'
-
-const primary = 'w-full'
 
 export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPaired: (peer: AppPeer) => void }) => {
   const [generation, setGeneration] = useState(0)
@@ -20,44 +19,45 @@ export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPa
     setRequest(session.request)
     return () => session.close()
   }, [client, generation])
+  const { phase } = state
+  const failed = phase === 'expired' || phase === 'error'
   return (
-    <section className="grid gap-5 px-2 py-4 text-center sm:grid-cols-2 sm:items-center sm:text-left">
-      <div className="sm:col-start-1 sm:row-start-1">
-        <h2 className="text-xl font-semibold">Scan with your paired app</h2>
-        <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[var(--sheet-muted)]">In your paired app, open Access &gt; Scan QR and scan this QR code.</p>
-      </div>
-      {request && (state.phase === 'waiting' || state.phase === 'connecting') ? (
-        <div className="sm:col-start-2 sm:row-span-3 sm:row-start-1">
-          <PairingQRCode url={screenPairingUrl(request)} />
+    <div className="setup-page">
+      <SetupSteps
+        label="QR pairing steps"
+        steps={[
+          { title: 'Open Scan QR in the paired app', detail: 'Use a phone that already has access. Open Settings > Access > Scan QR.', state: phase === 'connecting' ? 'done' : phase === 'waiting' ? 'active' : 'todo' },
+          {
+            title: 'Scan this code',
+            detail: 'Hold the paired phone over the code.',
+            state: failed ? 'error' : phase === 'connecting' ? 'done' : phase === 'waiting' ? 'active' : 'todo',
+            children:
+              phase === 'opening' ? (
+                <StepStatus busy>Connecting to the internet</StepStatus>
+              ) : failed ? (
+                <StepError message={state.error ?? (phase === 'expired' ? 'This QR code has expired.' : 'Could not connect.')} />
+              ) : request && phase === 'waiting' ? (
+                <div className="setup-step-media">
+                  <PairingQRCode url={screenPairingUrl(request)} />
+                </div>
+              ) : null,
+          },
+          {
+            title: 'Allow access',
+            detail: 'Tap Allow access in the paired app. This app then opens the device.',
+            state: phase === 'connecting' ? 'active' : 'todo',
+            children: phase === 'connecting' ? <StepStatus busy>Waiting for the device</StepStatus> : null,
+          },
+        ]}
+      />
+      {failed ? (
+        <div className="setup-page-actions">
+          <Button variant="primary" className="w-full" onClick={() => setGeneration((value) => value + 1)}>
+            Show a new QR code
+          </Button>
         </div>
       ) : null}
-      <p role="status" className="flex items-center justify-center gap-2 text-sm text-[var(--sheet-muted)] sm:col-start-1 sm:row-start-2 sm:justify-start">
-        {state.phase === 'opening' ? (
-          'Connecting to the internet...'
-        ) : state.phase === 'error' ? (
-          'Could not connect.'
-        ) : state.phase === 'expired' ? (
-          'This QR code has expired.'
-        ) : state.phase === 'connecting' ? (
-          <>
-            <LoaderCircle size={18} className="animate-spin" />
-            Waiting for the device...
-          </>
-        ) : (
-          'Waiting for your paired app'
-        )}
-      </p>
-      {state.error ? (
-        <p role="alert" className="text-sm text-red-400 sm:col-start-1">
-          {state.error}
-        </p>
-      ) : null}
-      {state.phase === 'expired' || state.phase === 'error' ? (
-        <Button variant="primary" className={`${primary} sm:col-start-1`} onClick={() => setGeneration((value) => value + 1)}>
-          Show a new QR code
-        </Button>
-      ) : null}
-    </section>
+    </div>
   )
 }
 
@@ -83,61 +83,69 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
       if (!controller.signal.aborted) setBusy(false)
     }
   }
-  if (done)
-    return (
-      <div className="grid justify-items-center gap-4 py-6 text-center">
-        <Check size={40} className="text-emerald-400" />
-        <h2 className="text-xl font-semibold">App connected</h2>
-        <p className="text-sm text-[var(--sheet-muted)]">The other app now has access to {deviceName}.</p>
-        <Button variant="primary" className={primary} onClick={onDone}>
-          Done
-        </Button>
-      </div>
-    )
+  const scanned = !!request
   return (
-    <div className="grid gap-4">
-      <div>
-        <h2 className="text-xl font-semibold">{request ? 'Give this app access?' : 'Scan a QR code from another app'}</h2>
-        <p className="mt-2 text-sm leading-6 text-[var(--sheet-muted)]">
-          {request ? `It will be able to view cameras, recordings and change settings on ${deviceName}. You can remove it under Access.` : 'In the other app, choose Show QR. Then scan its QR code.'}
-        </p>
-      </div>
-      {!request ? (
-        <QRScanner
-          caption="Scan a QR code from another app"
-          onUrl={(url) => {
-            const next = parseScreenPairingUrl(url)
-            if (!next) return false
-            if (next.publicKey === client.publicKey) {
-              setError('In the other app, choose Show QR. Then scan that code.')
-              return false
-            }
-            setRequest(next)
-            setError('')
-            return true
-          }}
-        />
-      ) : null}
-      {!connected ? <p className="text-sm text-[var(--sheet-muted)]">Connect to {deviceName} to approve access. The device must not be busy.</p> : null}
-      {error ? (
-        <p role="alert" className="text-sm text-red-400">
-          {error}
-        </p>
-      ) : null}
-      {request ? (
-        <>
-          <Button variant="primary" className={primary} disabled={busy || !connected} onClick={() => void approve()}>
-            {busy ? (
+    <div className="setup-page">
+      <SetupSteps
+        label="Access sharing steps"
+        steps={[
+          { title: 'Show a code in the other app', detail: 'In the other app, open With QR code > Show QR.', state: scanned ? 'done' : 'active' },
+          {
+            title: 'Scan the code',
+            detail: 'Point this phone at the code.',
+            state: scanned ? 'done' : error ? 'error' : 'active',
+            children: !scanned ? (
               <>
-                <LoaderCircle size={18} className="animate-spin" />
-                Waiting for the other app...
+                <div className="setup-step-media">
+                  <QRScanner
+                    caption="Scan a QR code from another app"
+                    onUrl={(url) => {
+                      const next = parseScreenPairingUrl(url)
+                      if (!next) return false
+                      if (next.publicKey === client.publicKey) {
+                        setError('This is the code of this app. In the other app, choose Show QR. Then scan that code.')
+                        return false
+                      }
+                      setRequest(next)
+                      setError('')
+                      return true
+                    }}
+                  />
+                </div>
+                {error ? <StepError message={error} /> : null}
               </>
+            ) : null,
+          },
+          {
+            title: done ? 'App connected' : 'Allow access',
+            detail: done ? undefined : `The other app can view cameras and recordings and change settings on ${deviceName}. You can remove it in Access.`,
+            state: done ? 'done' : !scanned ? 'todo' : scanned && error ? 'error' : 'active',
+            children: done ? (
+              <StepStatus tone="success">The other app now has access to {deviceName}.</StepStatus>
             ) : (
-              'Allow access'
-            )}
+              <>
+                {busy ? <StepStatus busy>Waiting for the other app</StepStatus> : !connected ? <StepStatus tone="warning">Connect to {deviceName} to allow access. The device must not be busy.</StepStatus> : null}
+                {scanned && error ? <StepError message={error} /> : null}
+              </>
+            ),
+          },
+        ]}
+      />
+      {done ? (
+        <div className="setup-page-actions">
+          <Button variant="primary" className="w-full" onClick={onDone}>
+            Done
+          </Button>
+        </div>
+      ) : scanned ? (
+        <div className="setup-page-actions">
+          <Button variant="primary" className="w-full" disabled={busy || !connected} onClick={() => void approve()}>
+            {busy ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : null}
+            {busy ? 'Waiting…' : 'Allow access'}
           </Button>
           <Button
-            className="min-h-11 text-sm text-[var(--sheet-muted)]"
+            variant="secondary"
+            className="w-full"
             disabled={busy}
             onClick={() => {
               setRequest(undefined)
@@ -146,7 +154,7 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
           >
             Scan another QR code
           </Button>
-        </>
+        </div>
       ) : null}
     </div>
   )

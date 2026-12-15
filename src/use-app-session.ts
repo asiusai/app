@@ -228,7 +228,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
       } catch (error) {
         if (options.startPairing) {
           const failure = bluetoothError(error)
-          setBlePairing({ status: 'error', error: failure.message, errorDetail: failure.detail })
+          setBlePairing({ status: 'error', error: failure.message, errorDetail: failure.detail, errorStage: failure.stage })
         }
         throw error
       }
@@ -282,7 +282,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
       const failure = bluetoothError(new Error(error.error))
       setBlePairing((pairing) =>
         pairing.peer === error.from && pairing.requestId === error.requestId && (pairing.status === 'waiting' || pairing.status === 'connecting')
-          ? { status: 'error', peer: error.from, requestId: error.requestId, error: failure.message, errorDetail: failure.detail }
+          ? { status: 'error', peer: error.from, requestId: error.requestId, error: failure.message, errorDetail: failure.detail, errorStage: failure.stage ?? 'confirm' }
           : pairing,
       )
     }
@@ -357,7 +357,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   useEffect(() => {
     if (blePairing.status !== 'waiting' || !blePairing.expiresAt) return
     const timeout = window.setTimeout(
-      () => setBlePairing((pairing) => (pairing.status === 'waiting' ? { ...pairing, status: 'error', error: 'The device did not confirm pairing. Keep it nearby, hold its button for 3 seconds, and try again.' } : pairing)),
+      () => setBlePairing((pairing) => (pairing.status === 'waiting' ? { ...pairing, status: 'error', error: 'The device did not confirm pairing. Keep it nearby, hold its button for 3 seconds, and try again.', errorStage: 'confirm' } : pairing)),
       Math.max(0, blePairing.expiresAt * 1000 - Date.now()),
     )
     return () => clearTimeout(timeout)

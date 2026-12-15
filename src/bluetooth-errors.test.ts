@@ -20,3 +20,18 @@ describe('Bluetooth recovery messages', () => {
     expect(bluetoothError(error)).toBe(error)
   })
 })
+
+describe('Bluetooth pairing stages', () => {
+  it('ties each failure to the pairing step that failed', () => {
+    expect(bluetoothError(new Error('pairing mode is not active')).stage).toBe('mode')
+    expect(bluetoothError(new Error('User cancelled the requestDevice() chooser.')).stage).toBe('select')
+    expect(bluetoothError(new Error('Bluetooth selection cancelled')).message).toContain('No Bluetooth device was selected')
+    expect(bluetoothError(new Error('Bluetooth pairing did not finish. Tap Pair when the phone shows the code.')).stage).toBe('code')
+    expect(bluetoothError(new Error('GATT Error Unknown.')).stage).toBe('confirm')
+    expect(bluetoothError(new Error('Something else')).stage).toBeUndefined()
+  })
+
+  it('names no comma device settings', () => {
+    expect(bluetoothError(new Error('pairing mode is off')).message).not.toMatch(/comma|Panda/i)
+  })
+})

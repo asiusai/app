@@ -3,6 +3,8 @@ import type { DeviceCapabilities, OnboardingStatus, SoftwareInfo, SoftwareInstal
 import { saveClientState } from './client-storage.ts'
 import { pairingTokenFromUrl } from './screen-pairing.ts'
 import { relayUrl, serverUrls } from './server-urls.ts'
+import type { PairingStage } from './bluetooth-errors.ts'
+
 export const BLE_DEVICES_STORAGE_KEY = 'asius-bluetooth-devices'
 
 export const LAST_DEVICE_STORAGE_KEY = 'asius-last-device'
@@ -93,6 +95,8 @@ export type BlePairingState = {
   expiresAt?: number
   error?: string
   errorDetail?: string
+  /** The pairing step that failed. */
+  errorStage?: PairingStage
 }
 
 export type CachedDeviceData = {

@@ -100,7 +100,7 @@ public final class DeviceSessionPlugin: CAPPlugin, CAPBridgedPlugin {
                     }
                     try await Task.sleep(nanoseconds: 20_000_000_000)
                     bluetooth.stopScan()
-                    status.text = pairing ? "No device in pairing mode. Enable pairing and try again." : "No saved device found. Check device power."
+                    status.text = pairing ? "No device in pairing mode. Hold the device button for 3 seconds and try again." : "No saved device found. Check device power."
                 } catch is CancellationError { /* Picker was closed. */ }
                 catch { finish(.failure(error)) }
             }

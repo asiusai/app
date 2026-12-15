@@ -1,12 +1,14 @@
-import { Bluetooth, QrCode, ScanLine } from 'lucide-react'
+import { Bluetooth, LoaderCircle, QrCode, ScanLine } from 'lucide-react'
 import { Navigate } from 'react-router'
-import { Button } from './ui.tsx'
-import { BluetoothErrorMessage } from './app-layout.tsx'
+import { SettingsField } from './settings-fields.tsx'
+import { Button, Select } from './ui.tsx'
 import type { AppSession } from './use-app-session.ts'
 import { ReceiveAccessQR } from './access-qr.tsx'
 import { ApproveScreen, ConnectWithPhone } from './screen-pairing-ui.tsx'
 import { parseScreenPairingUrl } from './screen-pairing.ts'
-import { peerDisplayName } from './app-state.ts'
+import { type BlePairingState, peerDisplayName } from './app-state.ts'
+import type { PairingStage } from './bluetooth-errors.ts'
+import { DeviceLights, SetupSteps, type StepState, StepError, StepStatus } from './setup-steps.tsx'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 
 export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing' | 'connectBluetooth' | 'client' | 'pairPage' | 'location' | 'selectPeer' | 'navigate' | 'to' | 'status' | 'deviceBusy'> }) {
@@ -18,7 +20,7 @@ export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing
   if (session.pairPage === 'qr' || session.pairPage === 'phone') {
     const scan = session.pairPage === 'qr'
     return (
-      <div className="mx-auto grid w-full max-w-2xl gap-5">
+      <div className="setup-page">
         <div role="group" aria-label="QR pairing method" className="mx-auto grid w-full max-w-xs grid-cols-2 gap-1 rounded-[14px] bg-[var(--sheet-panel)] p-[3px]">
           {(
             [
@@ -50,26 +52,31 @@ export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing
   if (session.pairPage === 'approve') {
     const request = parseScreenPairingUrl(`https://app.asius.ai${session.location.pathname}${session.location.search}${session.location.hash}`)
     const devices = Object.values(session.client.peers).filter((peer) => peer.publicKey !== DEMO_DEVICE_PUBLIC_KEY)
-    if (!request) return <p role="alert">This QR code is invalid. Ask the other app to show a new code.</p>
-    if (!devices.length) return <p>Open this link in an app that already has device access.</p>
+    if (!request)
+      return (
+        <div className="setup-page">
+          <p role="alert" className="app-notice is-error">
+            This QR code is invalid. Ask the other app to show a new code.
+          </p>
+        </div>
+      )
+    if (!devices.length)
+      return (
+        <div className="setup-page">
+          <p className="app-notice">Open this link in an app that already has device access.</p>
+        </div>
+      )
     const selected = devices.find((peer) => peer.publicKey === session.to)
     return (
-      <section className="grid gap-5">
-        <label className="grid gap-2 text-sm">
-          Device to share
-          <select aria-label="Device to share" className="app-select rounded-[14px] p-3" value={selected?.publicKey ?? ''} onChange={(event) => session.selectPeer(event.target.value)}>
-            {!selected ? (
-              <option value="" disabled>
-                Select a device
-              </option>
-            ) : null}
-            {devices.map((peer) => (
-              <option key={peer.publicKey} value={peer.publicKey}>
-                {peerDisplayName(peer)}
-              </option>
-            ))}
-          </select>
-        </label>
+      <section className="setup-page">
+        <SettingsField label="Device to share">
+          <Select
+            ariaLabel="Device to share"
+            value={selected?.publicKey ?? ''}
+            onChange={(value) => session.selectPeer(value)}
+            options={[...(selected ? [] : [{ value: '', label: 'Select a device', disabled: true }]), ...devices.map((peer) => ({ value: peer.publicKey, label: peerDisplayName(peer) }))]}
+          />
+        </SettingsField>
         {selected ? (
           <ApproveScreen
             key={`${selected.publicKey}:${request.requestId}`}
@@ -86,40 +93,71 @@ export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing
   }
   if (session.pairPage === 'demo' || (!session.pairPage && session.location.hash.startsWith('#share='))) return null
   if (!session.client.native || session.pairPage !== 'bluetooth') return <Navigate to="/pair" replace />
+  return <BluetoothPairing pairing={blePairing} onSelect={() => void connectBluetooth({ pick: true, startPairing: true }).catch(() => {})} />
+}
+
+const STAGES: PairingStage[] = ['mode', 'select', 'code', 'confirm']
+
+/** Step states for Bluetooth pairing. The system dialogs cover steps 2 and 3, so a running attempt shows steps 3 and 4 as current. */
+export const bluetoothStepStates = (pairing: Pick<BlePairingState, 'status' | 'errorStage'>): StepState[] => {
+  if (pairing.status === 'error') {
+    const failed = STAGES.indexOf(pairing.errorStage ?? 'select')
+    return STAGES.map((_, index) => (index < failed ? 'done' : index === failed ? 'error' : 'todo'))
+  }
+  if (pairing.status === 'connecting' || pairing.status === 'waiting') return ['done', 'done', 'active', 'active']
+  if (pairing.status === 'paired') return ['done', 'done', 'done', 'done']
+  return ['active', 'todo', 'todo', 'todo']
+}
+
+export function BluetoothPairing({ pairing, onSelect }: { pairing: BlePairingState; onSelect: () => void }) {
+  const states = bluetoothStepStates(pairing)
+  const busy = pairing.status === 'connecting' || pairing.status === 'waiting'
+  const error = (stage: PairingStage) => (pairing.status === 'error' && (pairing.errorStage ?? 'select') === stage ? <StepError message={pairing.error ?? 'Bluetooth pairing failed.'} detail={pairing.errorDetail} /> : null)
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-lg flex-col gap-5">
-      <section className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-col items-center px-4 pt-8 text-center">
-          <div className="relative grid size-28 place-items-center">
-            <span className="absolute inset-0 rounded-full border border-blue-400/10 bg-blue-500/[0.03]" />
-            <span className="absolute inset-4 rounded-full border border-blue-400/20 bg-blue-500/[0.05]" />
-            <span className="grid size-16 place-items-center rounded-full bg-blue-500 text-white shadow-2xl shadow-blue-500/25">
-              <Bluetooth size={30} />
-            </span>
-          </div>
-          <h2 className="mt-5 text-xl font-semibold">Pair over Bluetooth</h2>
-          <p className="mt-2 max-w-xs text-sm leading-6 text-[var(--sheet-muted)]">Hold the device button for 3 seconds to start.</p>
-          <p className="mt-3 max-w-xs text-sm leading-6 text-[var(--sheet-muted)]">Match the spoken code with your phone. Confirm within 30 seconds.</p>
-          <p className="mt-4 max-w-xs text-sm leading-6 text-[var(--sheet-text)]">Hold the device button for 3 seconds to confirm. Press briefly to cancel.</p>
-          <p className="mt-3 text-xs text-[var(--sheet-muted)]">Comma devices: use Bluetooth Pairing in Settings.</p>
-        </div>
-
-        {blePairing.status === 'error' ? (
-          <div className="mx-3 mt-6 rounded-xl bg-red-500/10 p-3">
-            <BluetoothErrorMessage message={blePairing.error ?? 'Bluetooth pairing failed.'} detail={blePairing.errorDetail} />
-          </div>
-        ) : blePairing.status === 'connecting' ? (
-          <div role="status" className="app-card mx-3 mt-6 text-center text-sm text-[var(--sheet-muted)]">
-            Connecting... Check the spoken code and the system Bluetooth prompt. Hold to confirm; press briefly to cancel.
-          </div>
-        ) : blePairing.status === 'waiting' ? (
-          <div className="app-card mx-3 mt-6 text-center text-sm text-[var(--sheet-muted)]">Authorizing this app…</div>
-        ) : null}
-
-        <Button variant="primary" className="mb-1 mt-auto w-full" onClick={() => void connectBluetooth({ pick: true, startPairing: true }).catch(() => {})} disabled={blePairing.status === 'connecting' || blePairing.status === 'waiting'}>
-          <Bluetooth size={18} /> {blePairing.status === 'connecting' || blePairing.status === 'waiting' ? 'Pairing…' : 'Select device'}
+    <div className="setup-page">
+      <header className="setup-page-header">
+        <span className="setup-page-mark" aria-hidden="true">
+          <Bluetooth size={22} />
+        </span>
+        <h2>Pair over Bluetooth</h2>
+        <p>Keep the device powered on and near this phone.</p>
+      </header>
+      <SetupSteps
+        label="Bluetooth pairing steps"
+        steps={[
+          {
+            title: 'Start pairing mode',
+            detail: 'Hold the device button for 3 seconds. The lights blink blue for 2 minutes.',
+            state: states[0],
+            children: (
+              <>
+                <DeviceLights pattern="blink-blue" label="Lights blink blue" />
+                {error('mode')}
+              </>
+            ),
+          },
+          { title: 'Select the device', detail: 'Tap Select device. Choose your Asius device in the list.', state: states[1], children: error('select') },
+          { title: 'Check the code', detail: 'The phone shows a six-digit code. Tap Pair. The device speaks the code too.', state: states[2], children: error('code') },
+          {
+            title: 'Confirm on the device',
+            detail: 'The lights pulse amber while the device waits. Within 30 seconds, hold the device button for 3 seconds. A short press cancels.',
+            state: states[3],
+            children: (
+              <>
+                <DeviceLights pattern="pulse-amber" label="Lights pulse amber twice every 2 seconds" />
+                {busy ? <StepStatus busy>Waiting for the device</StepStatus> : null}
+                {error('confirm')}
+              </>
+            ),
+          },
+        ]}
+      />
+      <div className="setup-page-actions">
+        <Button variant="primary" className="w-full" onClick={onSelect} disabled={busy}>
+          {busy ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : <Bluetooth size={18} aria-hidden="true" />}
+          {busy ? 'Pairing…' : 'Select device'}
         </Button>
-      </section>
+      </div>
     </div>
   )
 }
