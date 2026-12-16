@@ -15,6 +15,7 @@ const LIVE_SETTINGS = ['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnable
 const AGENT_METHODS = Object.keys(AGENT_METHOD_SCHEMAS)
 const PROGRAM_METHODS = Object.keys(PROGRAM_METHOD_SCHEMAS)
 const OS_VERSION = '18.17'
+const DEMO_SCREEN_PUBLIC_KEY = 'DemoCarScreen1111111111111111111111111111111'
 export const DEMO_SOFTWARE_URL = 'https://github.com/asiusai/openpilot'
 const DEMO_PROGRAM = 'openpilot'
 const demoSoftware = (): SoftwareInfo => ({ url: DEMO_SOFTWARE_URL, branch: 'master', path: '/data/openpilot', installedAt: Math.floor(Date.now() / 1000) })
@@ -203,6 +204,8 @@ export class DemoDevice {
     this.startedAt = this.bootAt = this.calibrationTick = this.clock()
     this.navigation = new DemoNavigation(options.fetchMap, this.clock)
     this.addPeer(options.publicKey, options.label)
+    // A car screen with the read role shows the roles in Access.
+    this.peers.set(DEMO_SCREEN_PUBLIC_KEY, { publicKey: DEMO_SCREEN_PUBLIC_KEY, label: 'Car screen', createdAt: Date.now() / 1000, role: 'read' })
     this.parameterMethods = this.makeParameterEditor()
   }
   private makeParameterEditor() {
