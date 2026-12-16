@@ -239,9 +239,8 @@ export const OPENPILOT_METHODS = {
       cameras: z.array(z.enum(['road', 'wideRoad', 'driver'])).length(1),
       bridge_services_out: z.array(z.string()).max(0),
       inCar: z.boolean(),
-      privateLive: z.enum(['h264', 'jpeg']),
     }),
-    z.object({ sdp: z.string(), type: z.string(), liveKeys: z.string(), time: z.number().optional() }),
+    z.object({ sdp: z.string(), type: z.literal('answer'), time: z.number().optional() }),
   ),
   startStream: req(
     z.object({
@@ -250,9 +249,8 @@ export const OPENPILOT_METHODS = {
       bridge_services_out: z.array(z.string()),
       enabled: z.boolean().optional(),
       inCar: z.boolean().optional(),
-      privateLive: z.enum(['h264', 'jpeg']).optional(),
     }),
-    z.object({ sdp: z.string(), type: z.string(), liveKeys: z.string().optional(), time: z.number().optional() }),
+    z.object({ sdp: z.string(), type: z.literal('answer'), time: z.number().optional() }),
   ),
   getRouteUploadProgress: req(z.object({}), z.object({ path: z.string(), sent: z.number().nonnegative(), total: z.number().nonnegative(), updated: z.number() }).nullable()),
   requestRouteUpload: req(z.object({ paths: z.array(z.string()).min(1).max(256) }), z.object({ queued: z.array(z.string()), uploaded: z.array(z.string()) })),

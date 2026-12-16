@@ -75,14 +75,14 @@ export class LocalVideoConnection {
     return this.closed
   }
 
-  async startStream(request: LocalStreamRequest): Promise<RTCSessionDescriptionInit & { liveKeys?: string }> {
+  async startStream(request: LocalStreamRequest): Promise<RTCSessionDescriptionInit> {
     if (this.failure) throw this.failure
     if (this.closed || !this.lease) throw new Error('Device Wi-Fi closed')
     const answer = OPENPILOT_METHODS.startLocalStream.result.parse(await this.client.callMethod(this.device, 'startLocalStream', { lease: this.lease, ...request }, 45000))
     if (this.closed || !this.lease) throw new Error('Device Wi-Fi closed')
     // The native plugin carries the stream over the device network; the app's internet stays on the phone's other network.
     const routed = await this.nativeWifi.routeAnswer({ session: this.lease, sdp: answer.sdp })
-    return { type: 'answer', sdp: routed.sdp, liveKeys: answer.liveKeys }
+    return { type: 'answer', sdp: routed.sdp }
   }
 
   async release() {

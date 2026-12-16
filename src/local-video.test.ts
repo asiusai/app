@@ -3,7 +3,7 @@ import type { AppClient } from './app-client.ts'
 import { LocalVideoConnection } from './local-video.ts'
 
 const details = { ssid: 'Asius-Live-test', password: 'test-password-only', lease: 'a'.repeat(48), address: '192.168.43.1' }
-const request = { sdp: 'offer', cameras: ['road' as const], bridge_services_out: [], inCar: true, privateLive: 'h264' as const }
+const request = { sdp: 'offer', cameras: ['road' as const], bridge_services_out: [], inCar: true }
 
 function setup() {
   const calls: [string, unknown][] = []
@@ -13,7 +13,7 @@ function setup() {
     callMethod: async (_device: string, method: string, params: unknown) => {
       calls.push([method, params])
       if (method === 'startLocalVideo') return details
-      if (method === 'startLocalStream') return { sdp: 'answer 192.168.43.1', type: 'answer', liveKeys: 'keys' }
+      if (method === 'startLocalStream') return { sdp: 'answer 192.168.43.1', type: 'answer' }
       return { success: 1 }
     },
   } as unknown as AppClient
@@ -39,7 +39,7 @@ test('device Wi-Fi joins once, signals over the device session, routes the answe
   await link.connect()
   expect(joins).toEqual([{ ssid: details.ssid, password: details.password, session: details.lease }])
   const answer = await link.startStream(request)
-  expect(answer).toEqual({ type: 'answer', sdp: 'answer 127.0.0.1', liveKeys: 'keys' })
+  expect(answer).toEqual({ type: 'answer', sdp: 'answer 127.0.0.1' })
   expect(calls[1]).toEqual(['startLocalStream', { lease: details.lease, ...request }])
   await link.release()
   expect(link.released).toBe(true)
