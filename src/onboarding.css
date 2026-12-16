@@ -156,6 +156,14 @@
 }
 .setup-actions > button {
   flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+/* Back is a square icon button, so the main action keeps its label on one line. */
+.setup-actions > .setup-back {
+  flex: none;
+  width: 52px;
+  padding: 0;
 }
 .setup-skip {
   align-self: center;

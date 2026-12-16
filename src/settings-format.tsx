@@ -92,4 +92,4 @@ export const TailscaleIcon = ({ size = 20 }: { size?: number }) => (
 )
 
 /** ShareDrivingData: Asius may decrypt uploaded recordings for debugging. */
-export const SHARE_DATA_DESCRIPTION = 'Lets Asius read your uploaded recordings to debug problems. Off by default.'
+export const SHARE_DATA_DESCRIPTION = 'Lets Asius read your uploaded recordings.'

@@ -49,6 +49,8 @@ export function compareCanMessages(a: RouteCanMessage, b: RouteCanMessage, dbc: 
 
 export const RouteCanTable = memo(function RouteCanTable({ messages, dbc, selected, onSelect, time, ready }: { messages: RouteCanMessage[]; dbc?: RouteDbc; selected: string; onSelect: (key: string) => void; time: number; ready: boolean }) {
   const [filters, setFilters] = useState<CanFilters>({ Name: '', Bus: '', ID: '', Freq: '', Bytes: '' })
+  // Narrow screens show one search field instead of the five column filters.
+  const [query, setQuery] = useState('')
   const [sort, setSort] = useState<{ column: Exclude<Column, 'Bytes'>; descending: boolean }>({ column: 'Name', descending: false })
   const timelines = useRef(new WeakMap<RouteCanMessage['samples'], CanByteTimeline>()).current
   const timeline = (message: RouteCanMessage) => {
@@ -69,7 +71,15 @@ export const RouteCanTable = memo(function RouteCanTable({ messages, dbc, select
     Bytes || Freq
       ? rows.filter((message) => filterCanMessage(message, dbc, { Name: '', Bus: '', ID: '', Freq, Bytes }, ready ? (message.samples[canSampleIndex(message.samples, time)]?.hex ?? '') : '', ready ? canFrequency(message.samples, time) : 0))
       : rows
-  const visible = sort.column === 'Freq' ? [...filtered].sort((a, b) => compareCanMessages(a, b, dbc, 'Freq', sort.descending, ready ? time : -Infinity)) : filtered
+  const search = query.trim().toLowerCase()
+  const matching = search
+    ? filtered.filter((message) => {
+        const definition = dbc?.messages.get(message.address)
+        const hex = ready ? (message.samples[canSampleIndex(message.samples, time)]?.hex ?? '') : ''
+        return contains(definition?.name ?? '', search) || !!definition?.signals.some((signal) => contains(signal.name, search)) || contains(canAddress(message.address), search) || contains(hex, search.replace(/\s/g, '')) || String(message.bus) === search
+      })
+    : filtered
+  const visible = sort.column === 'Freq' ? [...matching].sort((a, b) => compareCanMessages(a, b, dbc, 'Freq', sort.descending, ready ? time : -Infinity)) : matching
   return (
     <table className="route-can-table" aria-label="CAN messages">
       <colgroup>
@@ -94,7 +104,12 @@ export const RouteCanTable = memo(function RouteCanTable({ messages, dbc, select
             </th>
           ))}
         </tr>
-        <tr>
+        <tr className="route-can-search-row">
+          <td colSpan={5}>
+            <input aria-label="Filter messages" placeholder="Filter by name, ID, or bytes" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </td>
+        </tr>
+        <tr className="route-can-filter-row">
           {columns.map((column) => (
             <td key={column}>
               <input
@@ -124,7 +139,10 @@ export const RouteCanTable = memo(function RouteCanTable({ messages, dbc, select
                 }
               }}
             >
-              <td title={definition?.name}>{definition?.name ?? '-'}</td>
+              <td title={definition?.name}>
+                <span className="route-can-name">{definition?.name ?? '-'}</span>
+                <small className="route-can-name-id">{canAddress(message.address)}</small>
+              </td>
               <td>{message.bus}</td>
               <td>{canAddress(message.address)}</td>
               <td title="Messages per second">{ready && canSampleIndex(message.samples, time) >= 0 ? Math.round(canFrequency(message.samples, time)) : '-'}</td>

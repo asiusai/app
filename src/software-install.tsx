@@ -219,9 +219,8 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
             <div className="setup-footer">
               <div className="setup-actions">
                 {onNetwork ? (
-                  <Button variant="secondary" onClick={onNetwork}>
-                    <ArrowLeft size={18} aria-hidden="true" />
-                    Back to Wi-Fi
+                  <Button variant="secondary" className="setup-back" aria-label="Back to Wi-Fi" title="Back to Wi-Fi" onClick={onNetwork}>
+                    <ArrowLeft size={20} aria-hidden="true" />
                   </Button>
                 ) : null}
                 <Button variant="primary" disabled={!connected || !!busy || !result || !branch} onClick={() => result && branch && void run({ url: result.url, branch })}>

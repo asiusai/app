@@ -7,6 +7,9 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { randomBytes } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import QRCode from 'qrcode'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const appDir = resolve(here, '..')
@@ -17,16 +20,20 @@ const VIEWPORT = { width: 390, height: 844 }
 const SCALE = 2
 
 const SHOTS = [
-  // Pairing & initial setup
-  { id: 'welcome', section: 'Pairing & setup', title: 'Welcome', description: 'Start screen with Bluetooth pairing, QR code sharing, and an interactive demo device.' },
-  { id: 'pair-bluetooth', section: 'Pairing & setup', title: 'Pair over Bluetooth', description: 'Four-step Bluetooth LE pairing with LED status guide and button confirmation on the device.' },
-  { id: 'pair-qr', section: 'Pairing & setup', title: 'Pair with QR code', description: 'Show or scan a QR code to share encrypted device access with another phone or browser.' },
-  { id: 'setup-wifi', section: 'Pairing & setup', title: 'Connect to Wi-Fi', description: 'First-run step on a fresh device to join a Wi-Fi network before downloading software.' },
-  { id: 'setup-software', section: 'Pairing & setup', title: 'Choose software', description: 'Pick openpilot or any other Git repository and branch to install onto the device.' },
-  { id: 'setup-terms', section: 'Pairing & setup', title: 'Software terms', description: 'Review and accept the installed program terms before first use.' },
-  { id: 'setup-lights', section: 'Pairing & setup', title: 'Device lights', description: 'Visual guide showing what each front light bar color and blink pattern means.' },
-  { id: 'setup-cabin-check', section: 'Pairing & setup', title: 'Driver monitoring check', description: 'Verifies that the cabin camera sees the driver clearly before finishing setup.' },
-  { id: 'setup-cabin-data', section: 'Pairing & setup', title: 'Cabin camera data', description: 'Optional privacy toggles for cabin video recording and sharing data with Asius.' },
+  // Pairing
+  { id: 'welcome', section: 'Pairing', title: 'Welcome', description: 'Start screen with Bluetooth pairing, QR code sharing, and an interactive demo device.' },
+  { id: 'pair-bluetooth', section: 'Pairing', title: 'Pair over Bluetooth', description: 'Four-step Bluetooth LE pairing with LED status guide and button confirmation on the device.' },
+  { id: 'pair-qr', section: 'Pairing', title: 'Show QR code', description: 'A new app shows this code. An app that already has device access scans it to share access.' },
+  { id: 'pair-scan', section: 'Pairing', title: 'Scan QR code', description: 'Scan the code that another app shows to receive device access.' },
+  { id: 'access-approve', section: 'Pairing', title: 'Allow access', description: 'After the scan, the app that has device access asks before it shares access with the other app.' },
+
+  // Setup
+  { id: 'setup-wifi', section: 'Setup', title: 'Connect to Wi-Fi', description: 'First-run step on a fresh device to join a Wi-Fi network before downloading software.' },
+  { id: 'setup-software', section: 'Setup', title: 'Choose software', description: 'Pick openpilot or any other Git repository and branch to install onto the device.' },
+  { id: 'setup-terms', section: 'Setup', title: 'Software terms', description: 'Review and accept the installed program terms before first use.' },
+  { id: 'setup-lights', section: 'Setup', title: 'Device lights', description: 'Visual guide showing what each front light bar color and blink pattern means.' },
+  { id: 'setup-cabin-check', section: 'Setup', title: 'Driver monitoring check', description: 'Verifies that the cabin camera sees the driver clearly before finishing setup.' },
+  { id: 'setup-cabin-data', section: 'Setup', title: 'Cabin camera data', description: 'Optional privacy toggles for cabin video recording and sharing data with Asius.' },
 
   // Driving & navigation
   { id: 'home-map', section: 'Driving & navigation', title: 'Home (Map)', description: 'Main driving screen with live map, speed limit, driver monitoring, search, personality, and device info.' },
@@ -60,6 +67,38 @@ function encodeWebp(pngBuffer, destPath) {
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   if (result.status !== 0) throw new Error(`ffmpeg webp failed for ${destPath}: ${result.stderr.toString()}`)
+}
+
+/** A one-frame Y4M video of a screen-pairing QR code (https://app.asius.ai/pair/approve#screen=<key>.<request>). */
+async function qrCameraFile(blank = false) {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+  const bytes = randomBytes(32)
+  let value = BigInt(`0x${bytes.toString('hex')}`)
+  let key = ''
+  while (value > 0n) {
+    key = alphabet[Number(value % 58n)] + key
+    value /= 58n
+  }
+  const url = `https://app.asius.ai/pair/approve#screen=${key}.${randomBytes(32).toString('hex')}`
+  const { modules } = QRCode.create(url, { errorCorrectionLevel: 'M' })
+  const width = 640
+  const height = 480
+  const scale = Math.floor(400 / (modules.size + 8))
+  const side = (modules.size + 8) * scale
+  const left = Math.floor((width - side) / 2)
+  const top = Math.floor((height - side) / 2)
+  const luma = Buffer.alloc(width * height, 60)
+  for (let y = 0; y < side; y++)
+    for (let x = 0; x < side; x++) {
+      const row = Math.floor(y / scale) - 4
+      const column = Math.floor(x / scale) - 4
+      const dark = !blank && row >= 0 && column >= 0 && row < modules.size && column < modules.size && modules.get(row, column)
+      luma[(top + y) * width + left + x] = blank ? 60 : dark ? 16 : 235
+    }
+  const chroma = Buffer.alloc((width / 2) * (height / 2) * 2, 128)
+  const path = resolve(tmpdir(), `asius-${blank ? 'blank' : 'qr'}-camera-${process.pid}.y4m`)
+  await writeFile(path, Buffer.concat([Buffer.from(`YUV4MPEG2 W${width} H${height} F30:1 Ip A1:1 C420jpeg\nFRAME\n`), luma, chroma]))
+  return path
 }
 
 async function saveShot(page, id) {
@@ -144,14 +183,26 @@ async function installRoutes(page) {
 
 await mkdir(outDir, { recursive: true })
 const server = await ensureDevServer()
-const browser = await chromium.launch({
-  headless: true,
-  args: ['--disable-features=WebRtcHideLocalIpsWithMdns', '--use-gl=angle', '--use-angle=swiftshader'],
-})
+// The device app's fake camera shows a screen-pairing QR code, as another phone would show it.
+// The new app's camera shows no code yet, so its scan page waits.
+const launch = async (video) =>
+  chromium.launch({
+    headless: true,
+    args: [
+      '--disable-features=WebRtcHideLocalIpsWithMdns',
+      '--use-gl=angle',
+      '--use-angle=swiftshader',
+      '--use-fake-ui-for-media-stream',
+      '--use-fake-device-for-media-stream',
+      `--use-file-for-fake-video-capture=${video}`,
+    ],
+  })
+const browser = await launch(await qrCameraFile())
+const pairingBrowser = await launch(await qrCameraFile(true))
 
 try {
   // 1. Unpaired native screens: Welcome, Pair over Bluetooth, Pair with QR code.
-  const pairingContext = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: SCALE, serviceWorkers: 'block', colorScheme: 'dark', reducedMotion: 'reduce' })
+  const pairingContext = await pairingBrowser.newContext({ viewport: VIEWPORT, deviceScaleFactor: SCALE, serviceWorkers: 'block', colorScheme: 'dark', reducedMotion: 'reduce' })
   const pairingPage = await pairingContext.newPage()
   await installRoutes(pairingPage)
   await pairingPage.goto(`${server.url}/`)
@@ -168,7 +219,15 @@ try {
   await pairingPage.locator('img[src^="data:image/"], canvas').first().waitFor({ timeout: 10000 }).catch(() => {})
   await pairingPage.waitForTimeout(300)
   await saveShot(pairingPage, 'pair-qr')
+
+  // A new app scans a code: the camera shows no code yet.
+  await pairingContext.grantPermissions(['camera'])
+  await pairingPage.goto(`${server.url}/pair/qr`)
+  await pairingPage.locator('video').first().waitFor({ timeout: 10000 }).catch(() => {})
+  await pairingPage.waitForTimeout(1500)
+  await saveShot(pairingPage, 'pair-scan')
   await pairingContext.close()
+  await pairingBrowser.close()
 
   // 2. Demo device screens: Home, Camera, Navigation, Drives, Playback, Settings, Developer, Setup flows.
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: SCALE, serviceWorkers: 'block', colorScheme: 'dark', reducedMotion: 'reduce' })
@@ -242,6 +301,8 @@ try {
   await openSetting('Controls', () => page.getByLabel('Device name').waitFor(), 'controls')
   await openSetting('Network', () => page.getByRole('region', { name: 'Wi-Fi' }).waitFor(), 'network')
   await openSetting('Access', () => page.getByRole('button', { name: /Show QR/ }).waitFor(), 'access')
+
+
   await openSetting('App settings', () => page.getByRole('heading', { name: 'App settings' }).waitFor(), 'app-settings')
   await openSetting('Parameters', () => page.getByRole('searchbox', { name: 'Search parameters' }).waitFor(), 'parameters', 800)
   await openSetting(
@@ -259,6 +320,17 @@ try {
     await window.demoClient.callMethod(id, 'saveParams', { params: { DemoDriving: false } })
   }, demoId)
   await page.waitForTimeout(400)
+
+  // The app with device access scans the other app's code and asks before it shares access.
+  await context.grantPermissions(['camera'])
+  await page.getByRole('button', { name: 'Access', exact: true }).click()
+  await page.getByRole('button', { name: /Scan QR/ }).click()
+  await page.getByRole('button', { name: 'Allow access' }).waitFor({ timeout: 20000 })
+  await page.waitForTimeout(300)
+  await saveShot(page, 'access-approve')
+  await page.goBack()
+  await page.goBack()
+  await page.getByRole('button', { name: 'Controls', exact: true }).waitFor()
 
   await openSetting('Software', () => page.getByRole('region', { name: 'Installed software' }).waitFor(), 'software')
   await openSetting('Developer settings', () => page.getByLabel('GitHub SSH keys', { exact: true }).waitFor(), 'developer')

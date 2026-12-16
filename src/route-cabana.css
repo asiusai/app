@@ -552,3 +552,62 @@
 .theme-light .route-can-byte-hex {
   background: var(--byte-fill-light);
 }
+
+.route-can-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.route-can-name-id,
+.route-can-search-row {
+  display: none;
+}
+/* Narrow screens: one search field, the ID under the name, and room for the bytes. */
+@container live-cabana (max-width: 520px) {
+  .route-can-filter-row {
+    display: none;
+  }
+  /* The ID column keeps its cells (fixed table layout) but takes no width. */
+  .route-can-id-col {
+    width: 0;
+  }
+  .route-can-table th:nth-child(3),
+  .route-can-message td:nth-child(3) {
+    padding: 0;
+    font-size: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+  .route-can-table th:nth-child(3) > * {
+    display: none;
+  }
+  .route-can-search-row {
+    display: table-row;
+  }
+  .route-can-search-row td {
+    padding: 10px;
+  }
+  .route-can-search-row input {
+    padding: 9px 12px;
+    font-size: 14px;
+  }
+  .route-can-name-id {
+    display: block;
+    color: var(--can-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .route-can-message td {
+    height: 44px;
+    vertical-align: middle;
+  }
+  .route-can-bus-col {
+    width: 44px;
+  }
+  .route-can-freq-col {
+    width: 36px;
+  }
+  .route-can-bytes-col {
+    width: 150px;
+  }
+}

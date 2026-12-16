@@ -58,7 +58,7 @@ test('setup renders program pages in order without fixed program text', () => {
   const data = render({ termsAccepted: true, page: 2 })
   expect(data).toContain('Record cabin camera video')
   expect(data).toContain('Share data with Asius')
-  expect(data).toContain('Lets Asius read your uploaded recordings to debug problems. Off by default.')
+  expect(data).toContain('Lets Asius read your uploaded recordings.')
   expect(data).toMatch(/role="switch" aria-checked="false"[^>]*>.*?Share data with Asius/s)
   expect(data).toContain('Finish setup')
   expect(data).toContain('>Back<')
