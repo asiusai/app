@@ -37,19 +37,35 @@
   font-size: 13px;
   color: var(--sheet-muted);
 }
-.wifi-usage,
+.wifi-usage {
+  border-top: 1px solid var(--sheet-border);
+  padding-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.wifi-usage-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sheet-muted);
+}
+.wifi-usage .app-segmented {
+  width: auto;
+  padding: 2px;
+  border-radius: 10px;
+  gap: 2px;
+}
+.wifi-usage .app-segment {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+}
 .wifi-networks {
   border-top: 1px solid var(--sheet-border);
   padding-top: 14px;
-}
-.wifi-usage .settings-label,
-.wifi-usage button {
-  font-size: 13px;
-}
-.wifi-usage .settings-field-control {
-  max-width: 22rem;
-}
-.wifi-networks {
   display: grid;
   gap: 12px;
 }
@@ -113,10 +129,4 @@
   gap: 10px;
   padding: 4px 14px 14px;
   max-width: 30rem;
-}
-@container settings (min-width: 36rem) {
-  .wifi-usage .settings-field {
-    grid-template-columns: minmax(0, 1fr) minmax(16rem, 19rem);
-    align-items: center;
-  }
 }

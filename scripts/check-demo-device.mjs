@@ -70,7 +70,7 @@ try {
   await page.getByRole('button', { name: 'End route', exact: true }).click()
   await page.getByRole('navigation', { name: 'Device shortcuts' }).getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Network', exact: true }).click()
-  const current = page.getByRole('region', { name: 'Current connection' })
+  const current = page.getByRole('region', { name: 'Wi-Fi' })
   await page.getByRole('button', { name: 'Connect to Garage', exact: true }).click()
   await page.getByLabel('Wi-Fi password', { exact: true }).fill('sample-password')
   await page.getByRole('button', { name: 'Connect', exact: true }).click()

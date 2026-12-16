@@ -121,23 +121,23 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
           </div>
           {active && !setup && (
             <div className="wifi-usage">
-              <SettingsField label="Network usage">
-                <SegmentedControl
-                  value={meteredChoice ?? metered}
-                  disabled={locked}
-                  onChange={(value) => {
-                    setMeteredChoice(value as NetworkMetered)
-                    void networkAction(`metered-${value}`, 'setNetworkMetered', { metered: value }).then((accepted) => {
-                      if (!accepted) setMeteredChoice(undefined)
-                    })
-                  }}
-                  options={[
-                    { value: 'default', label: 'Default' },
-                    { value: 'metered', label: 'Metered' },
-                    { value: 'unmetered', label: 'Unmetered' },
-                  ]}
-                />
-              </SettingsField>
+              <span className="wifi-usage-label">Network usage</span>
+              <SegmentedControl
+                ariaLabel="Network usage"
+                value={meteredChoice ?? metered}
+                disabled={locked}
+                onChange={(value) => {
+                  setMeteredChoice(value as NetworkMetered)
+                  void networkAction(`metered-${value}`, 'setNetworkMetered', { metered: value }).then((accepted) => {
+                    if (!accepted) setMeteredChoice(undefined)
+                  })
+                }}
+                options={[
+                  { value: 'default', label: 'Default' },
+                  { value: 'metered', label: 'Metered' },
+                  { value: 'unmetered', label: 'Unmetered' },
+                ]}
+              />
             </div>
           )}
           <div aria-label="Wi-Fi networks" className="wifi-networks">
