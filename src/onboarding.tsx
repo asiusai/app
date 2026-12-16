@@ -6,8 +6,25 @@ import { DeviceView } from './device-view.tsx'
 import { deviceErrorMessage } from './device-errors.ts'
 import { OnboardingStatus, ProgramOnboarding, type OnboardingPage } from './device-methods.ts'
 import { SHARE_DATA_DESCRIPTION } from './settings-format.tsx'
+import { DeviceLights } from './setup-steps.tsx'
 import { Button, ToggleRow } from './ui.tsx'
 import './onboarding.css'
+
+/** Light patterns shown in the initial tutorial so users know what each v0 indicator means. */
+export const DEVICE_LIGHTS_PAGE: OnboardingPage = {
+  id: 'device-lights',
+  kind: 'info',
+  title: 'Device lights',
+  items: [],
+  lights: [
+    { pattern: 'green', title: 'Engaged', description: 'openpilot is actively assisting with steering and speed.' },
+    { pattern: 'blue', title: 'Ready', description: 'Standing by or ready to engage when driving.' },
+    { pattern: 'cyan', title: 'Calibrating', description: 'Drive normally while the cameras calibrate. The lights fill up as it progresses.' },
+    { pattern: 'blink-orange', title: 'Pay attention', description: 'Driver monitoring alert. Look back at the road.' },
+    { pattern: 'blink-red', title: 'Take over or fault', description: 'Take manual control immediately, or check the app.' },
+    { pattern: 'purple', title: 'Setup required', description: 'Finish setup in the Asius app before engaging.' },
+  ],
+}
 
 /** Fresh face detection from the program's driver monitoring, or undefined when unknown. */
 export const faceDetected = (home: DeviceHomeInfo, now = Date.now()) => {
@@ -121,7 +138,15 @@ export function SetupFlow({
   const [shareData, setShareData] = useState(false)
   const [faceSeen, setFaceSeen] = useState(false)
   const [skipped, setSkipped] = useState(false)
-  const pages = content?.training.pages ?? []
+  const rawPages = content?.training.pages ?? []
+  const programName = home.program?.name
+  // Include the Asius v0 light guide for openpilot before the cabin check when the installed build does not supply one.
+  const pages = (() => {
+    if (programName !== 'openpilot' || !rawPages.length || rawPages.some((item) => item.lights?.length)) return rawPages
+    const cabinIndex = rawPages.findIndex((item) => item.kind === 'cabin-check')
+    if (cabinIndex < 0) return rawPages
+    return [...rawPages.slice(0, cabinIndex), DEVICE_LIGHTS_PAGE, ...rawPages.slice(cabinIndex)]
+  })()
   const showTerms = !status.termsAccepted
   const current: OnboardingPage | undefined = showTerms ? undefined : pages[Math.min(page, pages.length - 1)]
   const cabin = current?.kind === 'cabin-check'
@@ -152,7 +177,6 @@ export function SetupFlow({
       setBusy(false)
     }
   }
-  const programName = home.program?.name
   const eyebrow = programName ? `Set up ${programName}` : 'Set up the installed software'
   const disabled = busy || !connected
   const total = pages.length + 1
@@ -209,6 +233,19 @@ export function SetupFlow({
       <>
         <h1>{current.title}</h1>
         <Items items={current.items} />
+        {current.lights?.length ? (
+          <ul className="setup-lights" aria-label="Device light guide">
+            {current.lights.map((light) => (
+              <li key={light.pattern}>
+                <DeviceLights pattern={light.pattern} label={light.title} />
+                <div>
+                  <strong>{light.title}</strong>
+                  <small>{light.description}</small>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {current.kind === 'cabin-check' ? <CabinCheck client={client} device={device} home={home} video={!!home.features?.live && networkConnected} networkConnected={networkConnected} face={face} /> : null}
         {current.kind === 'record-front' ? (
           <div className="app-list">

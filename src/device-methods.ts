@@ -105,11 +105,17 @@ export type OnboardingStatus = z.infer<typeof OnboardingStatus>
 
 const OnboardingText = z.string().trim().min(1).max(1000)
 const OnboardingLink = z.object({ label: z.string().trim().min(1).max(200), url: z.url({ protocol: /^https$/ }) })
+export const OnboardingLight = z.object({
+  pattern: z.enum(['blue', 'green', 'cyan', 'blink-orange', 'red', 'blink-red', 'purple', 'blink-blue', 'pulse-amber']),
+  title: OnboardingText,
+  description: OnboardingText,
+})
 export const OnboardingPage = z.object({
   id: z.string().min(1).max(64),
   kind: z.enum(['info', 'cabin-check', 'record-front']),
   title: z.string().trim().min(1).max(200),
   items: z.array(OnboardingText).max(20),
+  lights: z.array(OnboardingLight).max(10).optional(),
   link: OnboardingLink.optional(),
 })
 export type OnboardingPage = z.infer<typeof OnboardingPage>

@@ -59,11 +59,19 @@ export const StepError = ({ message, detail }: { message: ReactNode; detail?: st
   </div>
 )
 
-/** The 8 device lights in a row, for the light pattern a step describes. */
-export const DeviceLights = ({ pattern, label }: { pattern: 'blink-blue' | 'pulse-amber'; label: string }) => (
+export type DeviceLightPattern = 'blue' | 'green' | 'cyan' | 'blink-orange' | 'red' | 'blink-red' | 'purple' | 'blink-blue' | 'pulse-amber'
+
+/** Minimal front-face view of the Asius device: two light bars flanking the center cabin camera lens. */
+export const DeviceLights = ({ pattern, label }: { pattern: DeviceLightPattern; label: string }) => (
   <span className={`device-lights is-${pattern}`} role="img" aria-label={label}>
-    {Array.from({ length: 8 }, (_, index) => (
-      <span key={index} />
-    ))}
+    <svg className="device-lights-face" viewBox="0 0 112 40" aria-hidden="true">
+      <rect className="device-lights-body" x="1" y="1" width="110" height="38" rx="10" />
+      <rect className="device-light-bar" x="11" y="14.5" width="24" height="11" rx="5.5" />
+      <rect className="device-light-bar" x="77" y="14.5" width="24" height="11" rx="5.5" />
+      <circle className="device-light-bezel" cx="56" cy="20" r="13" />
+      <circle className="device-light-lens" cx="56" cy="20" r="10.5" />
+      <circle className="device-light-glint" cx="53" cy="16.5" r="1.8" />
+      <circle className="device-light-glint is-soft" cx="59.5" cy="23.5" r="1.1" />
+    </svg>
   </span>
 )

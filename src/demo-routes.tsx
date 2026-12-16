@@ -1,7 +1,7 @@
 import { RouteDetails } from './route-details.tsx'
 import { RouteActions } from './route-actions.tsx'
 import { BackButton } from './page-back.tsx'
-import { Play, Star, Trash2 } from 'lucide-react'
+import { ChevronRight, Star, Trash2 } from 'lucide-react'
 import { useDemoRoutePreservation } from './demo-route-preservation.ts'
 import { RouteStorageIndicator } from './route-storage.tsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -9,12 +9,42 @@ import { useRouteLocation } from './route-location.ts'
 import type { RoutesProps } from './hosted-routes.tsx'
 import { RoutePlayer, type RouteVideoSelection } from './route-player.tsx'
 import { RouteFiles, routeFileLabel, type RouteBrowserFile } from './route-files.tsx'
+import { RouteTimelineEvents } from './route-timeline.tsx'
+import { RouteTown, RouteTrip } from './route-town.tsx'
 import { readDemoLog } from './demo-log.ts'
 import { fetchDemoAsset } from './demo-asset.ts'
 import { useRouteLogLoader } from './route-log-loader.ts'
+import type { RouteSummary } from './storage/schema.ts'
+import { formatRouteDateTime, formatRouteDay, formatTime } from './time-format.ts'
 import { Button, IconButton, SegmentedControl } from './ui.tsx'
 import { DEVICE_METHODS } from './device-methods.ts'
 
+const DEMO_ROUTE_START_MS = 1796832004200
+const DEMO_ROUTE_DATE = new Date(DEMO_ROUTE_START_MS)
+const DEMO_ROUTE_SUMMARY: RouteSummary = {
+  routeId: 'demo-drive',
+  program: 'openpilot',
+  status: 'complete',
+  startTime: DEMO_ROUTE_START_MS,
+  durationSeconds: 60,
+  distanceMeters: 453,
+  engagedSeconds: 51,
+  startLocation: { latitude: 58.364145, longitude: 26.740504 },
+  endLocation: { latitude: 58.368026, longitude: 26.741666 },
+  events: [
+    { start: 0.2, end: 50.9, state: 'engaged' },
+    { start: 50.9, end: 59.9, state: 'disengaged' },
+  ],
+  info: {
+    openpilotVersion: '1.0.0-demo',
+    gitBranch: 'master',
+    gitCommit: 'demo001',
+    gitRemote: 'https://github.com/asiusai/openpilot',
+    deviceType: 'asius-v0',
+    carFingerprint: 'TESLA_MODEL_3',
+    carBrand: 'tesla',
+  },
+}
 const footage: Record<string, string> = { 'qcamera.mp4': '/demo-road.mp4', 'fcamera.mp4': '/demo-road.mp4', 'ecamera.mp4': '/demo-wide-road.mp4', 'dcamera.mp4': '/demo-driver.mp4', 'rlog.zst': '/demo-route-rlog.zst' }
 export function DemoRoutes({ appClient, owner, uploads, onBack, children }: RoutesProps) {
   const routeLocation = useRouteLocation(owner!)
@@ -148,18 +178,27 @@ export function DemoRoutes({ appClient, owner, uploads, onBack, children }: Rout
         />
         {deleted ? (
           <p className="route-empty">
-            No routes. <Button onClick={() => setDeleted(false)}>Restore sample drive</Button>
+            No routes. <Button onClick={() => setDeleted(false)}>Restore route</Button>
           </p>
         ) : !preservedOnly || preservation.ids.includes('demo-drive') ? (
-          <div className="route-selector-list">
-            <Button aria-pressed={selected} onClick={choose}>
-              <strong>
-                {preservation.ids.includes('demo-drive') ? <Star size={15} className="route-preserved-mark" fill="currentColor" aria-label="Preserved" /> : <Play size={16} />}
-                Sample drive
-              </strong>
-              <small>Road, wide and driver recordings</small>
-            </Button>
-          </div>
+          <section>
+            <h3>{formatRouteDay(DEMO_ROUTE_DATE)}</h3>
+            <div className="route-selector-list">
+              <Button aria-pressed={selected} onClick={choose}>
+                <strong>
+                  {preservation.ids.includes('demo-drive') ? <Star size={15} className="route-preserved-mark" fill="currentColor" aria-label="Preserved" /> : null}
+                  <time dateTime={DEMO_ROUTE_DATE.toISOString()}>{formatTime(DEMO_ROUTE_DATE)}</time>
+                  {DEMO_ROUTE_SUMMARY.startLocation ? <RouteTown client={appClient} {...DEMO_ROUTE_SUMMARY.startLocation} /> : null}
+                </strong>
+                <small>
+                  {(DEMO_ROUTE_SUMMARY.distanceMeters! / 1000).toFixed(1)} km · {Math.round(DEMO_ROUTE_SUMMARY.durationSeconds! / 60)} min ·{' '}
+                  {Math.round((100 * DEMO_ROUTE_SUMMARY.engagedSeconds!) / DEMO_ROUTE_SUMMARY.durationSeconds!)}% engaged
+                </small>
+                <ChevronRight className="route-card-chevron" size={17} aria-hidden="true" />
+                <RouteTimelineEvents className="route-card-timeline" duration={DEMO_ROUTE_SUMMARY.durationSeconds ?? 60} intervals={DEMO_ROUTE_SUMMARY.events ?? []} />
+              </Button>
+            </div>
+          </section>
         ) : (
           <p className="route-empty">No preserved routes yet. Star a route to keep it here.</p>
         )}
@@ -171,8 +210,8 @@ export function DemoRoutes({ appClient, owner, uploads, onBack, children }: Rout
         <div className="route-viewer-heading">
           <BackButton label="Close route preview" onClick={routeLocation.close} />
           <div>
-            <h2>Sample drive</h2>
-            {routeLocation.cabana && dbcName ? <p className="route-dbc-name">{dbcName}.dbc</p> : null}
+            <h2>{formatRouteDateTime(DEMO_ROUTE_DATE)}</h2>
+            {routeLocation.cabana ? dbcName ? <p className="route-dbc-name">{dbcName}.dbc</p> : null : <RouteTrip client={appClient} start={DEMO_ROUTE_SUMMARY.startLocation} end={DEMO_ROUTE_SUMMARY.endLocation} />}
           </div>
           <RouteActions
             owner={owner!}
@@ -204,6 +243,7 @@ export function DemoRoutes({ appClient, owner, uploads, onBack, children }: Rout
           onDbc={setDbcName}
           cabana={routeLocation.cabana ? { files: files.filter((file) => file.name === 'rlog.zst'), cache: logs.cache, loading: !files.length } : undefined}
           demo
+          summary={DEMO_ROUTE_SUMMARY}
           loadLog={logs.loadLog}
           selection={selection}
           initialTime={routeLocation.clip.start ?? 0}
@@ -213,7 +253,7 @@ export function DemoRoutes({ appClient, owner, uploads, onBack, children }: Rout
         >
           {(playback) =>
             !routeLocation.cabana ? (
-              <RouteDetails {...playback} logs={logs} clip={routeLocation.clip}>
+              <RouteDetails {...playback} logs={logs} summary={DEMO_ROUTE_SUMMARY} clip={routeLocation.clip}>
                 <RouteFiles
                   embedded
                   cabinRecorded={playback.cabinRecorded}

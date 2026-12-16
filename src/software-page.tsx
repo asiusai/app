@@ -236,13 +236,15 @@ function ProgramCard({ session }: { session: Session }) {
   )
 }
 
-/** VamOS version and system update. */
+/** VamOS version, system update, and factory reset. */
 function SystemUpdate({ session }: { session: Session }) {
   const { deviceHome, busyRestricted, deviceControlsDisabled } = session
   const osUpdate = deviceHome.osUpdate ?? undefined
   const [busy, setBusy] = useState('')
   const [result, setResult] = useState('')
   const [error, setError] = useState('')
+  const [resetState, setResetState] = useState('')
+  const [resetError, setResetError] = useState('')
   const progress = typeof osUpdate?.progress === 'number' && ['writing', 'verified', 'ready'].includes(osUpdate.state ?? '') ? Math.round(osUpdate.progress) : undefined
   const [found, setFound] = useState(false)
   const installable = found || osUpdate?.state === 'verified'
@@ -263,6 +265,25 @@ function SystemUpdate({ session }: { session: Session }) {
       setError(methodUnavailable(failure) ? 'This device cannot update VamOS from the app.' : deviceErrorMessage(failure))
     } finally {
       setBusy('')
+    }
+  }
+  async function factoryReset() {
+    const device = session.to
+    if (!window.confirm('Factory reset this device? This erases installed software, local recordings, settings, saved networks and SSH keys. All apps lose device access. Pair again after it restarts.')) return
+    setResetState('Resetting…')
+    setResetError('')
+    try {
+      await session.callMethod('factoryReset')
+      setResetState('Reset requested. Pair again after the device restarts.')
+    } catch (failure) {
+      setResetState('')
+      setResetError(deviceErrorMessage(failure))
+      return
+    }
+    try {
+      await session.forgetDevice(device)
+    } catch {
+      setResetError('The reset was requested. Remove the saved device from this app before pairing again.')
     }
   }
   return (
@@ -309,46 +330,31 @@ function SystemUpdate({ session }: { session: Session }) {
           {error}
         </p>
       ) : null}
+      <Button variant="danger" className="w-full" onClick={() => void factoryReset()} disabled={busyRestricted || !!resetState}>
+        {resetState || 'Factory reset'}
+      </Button>
+      {resetState ? (
+        <p role="status" className="text-sm text-[var(--sheet-muted)]">
+          {resetState}
+        </p>
+      ) : null}
+      {resetError ? (
+        <p className="app-notice is-error" role="alert">
+          {resetError}
+        </p>
+      ) : null}
     </section>
   )
 }
 
 export function SoftwareSettings({ session }: { session: Session }) {
-  const { busyRestricted, deviceBusy } = session
-  const [resetState, setResetState] = useState('')
-  const [resetError, setResetError] = useState('')
-  async function factoryReset() {
-    const device = session.to
-    if (!window.confirm('Factory reset this device? This erases installed software, local recordings, settings, saved networks and SSH keys. All apps lose device access. Pair again after it restarts.')) return
-    setResetState('Resetting…')
-    setResetError('')
-    try {
-      await session.callMethod('factoryReset')
-      setResetState('Reset requested. Pair again after the device restarts.')
-    } catch (error) {
-      setResetState('')
-      setResetError(deviceErrorMessage(error))
-      return
-    }
-    try {
-      await session.forgetDevice(device)
-    } catch {
-      setResetError('The reset was requested. Remove the saved device from this app before pairing again.')
-    }
-  }
+  const { deviceBusy } = session
   return (
     <section className="device-settings-section" aria-label="Software settings">
       <div className="settings-page">
         {deviceBusy ? <p className="settings-hint">{busyMessage(deviceBusy)}</p> : null}
         <ProgramCard session={session} />
         <SystemUpdate session={session} />
-        <section className="settings-footer">
-          <Button variant="danger" className="w-full" onClick={() => void factoryReset()} disabled={busyRestricted || !!resetState}>
-            Factory reset
-          </Button>
-          {resetState && <p role="status">{resetState}</p>}
-          {resetError && <p role="alert">{resetError}</p>}
-        </section>
       </div>
     </section>
   )

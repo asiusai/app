@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, Check, Copy, EthernetPort, ExternalLink, LoaderCircle, LockKeyhole, Plus, RefreshCw, Trash2, Unplug, Wifi, WifiHigh, WifiLow, X } from 'lucide-react'
 import type { NetworkMetered, WifiNetwork } from './device-methods.ts'
 import { SettingsField, SettingsInput } from './settings-fields.tsx'
-import { Button, IconButton, SegmentedControl } from './ui.tsx'
+import { Button, IconButton, Select } from './ui.tsx'
 import { TailscaleIcon } from './settings-format.tsx'
 import type { AppSession } from './use-app-session.ts'
 import './network-page.css'
@@ -113,17 +113,10 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
                 </Button>
               )}
             </div>
-            {active && (
-              <IconButton label={`Disconnect from ${active.ssid}`} disabled={locked} onClick={() => void networkAction(`disconnect-${active.ssid}`, 'disconnectNetwork', { ssid: active.ssid })}>
-                <Unplug size={17} />
-              </IconButton>
-            )}
-          </div>
-          {active && !setup && (
-            <div className="wifi-usage">
-              <span className="wifi-usage-label">Network usage</span>
-              <SegmentedControl
+            {active && !setup && (
+              <Select
                 ariaLabel="Network usage"
+                className="wifi-usage-select"
                 value={meteredChoice ?? metered}
                 disabled={locked}
                 onChange={(value) => {
@@ -138,8 +131,13 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
                   { value: 'unmetered', label: 'Unmetered' },
                 ]}
               />
-            </div>
-          )}
+            )}
+            {active && (
+              <IconButton label={`Disconnect from ${active.ssid}`} disabled={locked} onClick={() => void networkAction(`disconnect-${active.ssid}`, 'disconnectNetwork', { ssid: active.ssid })}>
+                <Unplug size={17} />
+              </IconButton>
+            )}
+          </div>
           <div aria-label="Wi-Fi networks" className="wifi-networks">
             <div className="wifi-list-heading">
               <h3 className="settings-label">Wi-Fi networks</h3>
@@ -170,13 +168,13 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
             )}
             {saved.length > 0 && (
               <div className="wifi-group">
-                <h4>Saved</h4>
+                {available.length > 0 && <h4>Saved</h4>}
                 <div className="wifi-list">{networkRows(saved)}</div>
               </div>
             )}
             {available.length > 0 && (
               <div className="wifi-group">
-                <h4>Available</h4>
+                {saved.length > 0 && <h4>Available</h4>}
                 <div className="wifi-list">{networkRows(showAll ? available : available.slice(0, 5))}</div>
                 {available.length > 5 && (
                   <Button

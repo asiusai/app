@@ -328,7 +328,7 @@ test('demo runs openpilot and serves its onboarding pages with a driver view fac
   expect(((await call('getCapabilities')) as { program: { name: string; methods: string[] } }).program.methods).toContain('getOnboarding')
   const onboarding = (await call('getOnboarding')) as { terms: { title: string; url: string }; training: { pages: { kind: string; title: string }[] } }
   expect(onboarding.terms).toMatchObject({ title: 'openpilot terms', url: 'https://asius.ai/terms-of-service' })
-  expect(onboarding.training.pages.map((page) => page.kind)).toEqual(['info', 'info', 'info', 'info', 'cabin-check', 'record-front'])
+  expect(onboarding.training.pages.map((page) => page.kind)).toEqual(['info', 'info', 'info', 'info', 'info', 'cabin-check', 'record-front'])
   expect(onboarding.training.pages[0].title).toBe('Welcome to openpilot')
   await save({ DemoDriving: false })
   expect(device.snapshot().services.driverMonitoringState).toBeUndefined()

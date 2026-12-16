@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, MapPin } from 'lucide-react'
+import { MapPin } from 'lucide-react'
 import { z } from 'zod'
 import type { AppClient } from './app-client.ts'
 import { publicMapboxFetch } from './mapbox.ts'
@@ -58,21 +58,14 @@ export function RouteTown({ client, latitude, longitude }: { client: AppClient; 
   ) : null
 }
 
-/** Start and end towns of a drive. One name when both are the same town. */
+/** Where a drive started (the end town when the start is unknown). One line; long names end with an ellipsis. */
 export function RouteTrip({ client, start, end }: { client: AppClient; start?: { latitude: number; longitude: number } | null; end?: { latitude: number; longitude: number } | null }) {
-  const from = useTown(client, start)
-  const to = useTown(client, end)
-  if (!from && !to) return null
+  const name = useTown(client, start ?? end)
+  if (!name) return null
   return (
-    <small className="route-trip" title="Place names: Mapbox">
+    <small className="route-trip" title={`${name} (place names: Mapbox)`}>
       <MapPin size={12} aria-hidden="true" />
-      {from && to && from !== to ? (
-        <>
-          {from} <ArrowRight size={12} aria-label="to" /> {to}
-        </>
-      ) : (
-        from || to
-      )}
+      <span>{name}</span>
     </small>
   )
 }

@@ -108,6 +108,39 @@
   border-radius: 50%;
   background: var(--sheet-muted);
 }
+.setup-lights {
+  display: grid;
+  gap: 10px;
+}
+.setup-lights li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--sheet-panel);
+}
+.setup-lights .device-lights {
+  flex: none;
+}
+.setup-lights .device-lights-face {
+  width: 82px;
+}
+.setup-lights div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.setup-lights strong {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.setup-lights small {
+  color: var(--sheet-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
 .setup-link {
   display: inline-flex;
   align-items: center;

@@ -96,11 +96,12 @@ function ParameterRow({ client, device, parameter, disabled, canEdit, onSaved }:
     <div className="parameter-row" ref={row}>
       <div className="parameter-identity">
         <strong>{name}</strong>
-        <span>
-          {parameterTypes[type] ?? type}
-          {!parameter.isSet && !managed && (original || usesChunks) ? ' · Default' : ''}
-          {reason && <LockKeyhole size={12} aria-label={reason} />}
-        </span>
+        {(!parameter.isSet && !managed && (original || usesChunks)) || reason ? (
+          <span>
+            {!parameter.isSet && !managed && (original || usesChunks) ? 'Default' : ''}
+            {reason && <LockKeyhole size={12} aria-label={reason} />}
+          </span>
+        ) : null}
       </div>
       <div className="parameter-controls">
         {type === 'bool' && !reason && loaded ? (

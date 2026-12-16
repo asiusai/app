@@ -65,19 +65,21 @@
   padding: 10px 12px;
 }
 .parameter-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .parameter-identity strong {
-  display: block;
   font-size: 13px;
   font-weight: 550;
 }
 .parameter-identity span {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 2px;
+  gap: 4px;
   font-size: 12px;
   color: var(--sheet-muted);
 }

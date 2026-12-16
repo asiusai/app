@@ -30,6 +30,7 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
   const fitRef = useRef<FitAddon | undefined>(undefined)
   const termRef = useRef<Terminal | undefined>(undefined)
   const cleanupRef = useRef<(() => void) | undefined>(undefined)
+  const autoConnectedRef = useRef<string | undefined>(undefined)
   const [status, setStatus] = useState('disconnected')
   const [connected, setConnected] = useState(false)
 
@@ -155,6 +156,13 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
       term.writeln(`\r\n${message}`)
     }
   }, [client, devicePublicKey, disabled, disconnect, blocked, busy])
+
+  useEffect(() => {
+    if (!devicePublicKey || disabled || blocked) return
+    if (autoConnectedRef.current === devicePublicKey) return
+    autoConnectedRef.current = devicePublicKey
+    void connect()
+  }, [devicePublicKey, disabled, blocked, connect])
 
   return (
     <section className={`relative -mx-4 -my-4 overflow-hidden bg-[var(--sheet-bg)]`}>

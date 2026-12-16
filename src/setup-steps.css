@@ -129,27 +129,79 @@
   margin-top: 8px;
 }
 
-/* The 8 device lights. */
+/* Minimal front-face view of Asius v0: two light bars flanking the center camera lens. */
 .device-lights {
   display: inline-flex;
   justify-self: start;
-  gap: 5px;
-  padding: 6px 9px;
-  border-radius: 99px;
-  background: var(--sheet-raised);
+  line-height: 0;
+  --light-color: var(--sheet-border-strong);
+  --light-glow: transparent;
 }
-.device-lights > span {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--sheet-border-strong);
+.device-lights-face {
+  display: block;
+  width: 96px;
+  height: auto;
+  overflow: visible;
 }
-.device-lights.is-blink-blue > span {
-  background: #3b82f6;
+.device-lights-body {
+  fill: #1b1d20;
+  stroke: #34383e;
+  stroke-width: 1.25;
+}
+.device-light-bezel {
+  fill: #111316;
+  stroke: #3e4249;
+  stroke-width: 1.25;
+}
+.device-light-lens {
+  fill: #050608;
+}
+.device-light-glint {
+  fill: rgb(255 255 255 / 0.55);
+}
+.device-light-glint.is-soft {
+  fill: rgb(255 255 255 / 0.25);
+}
+.device-light-bar {
+  fill: var(--light-color);
+  filter: drop-shadow(0 0 4px var(--light-glow));
+}
+.device-lights.is-green {
+  --light-color: #4ade80;
+  --light-glow: rgb(74 222 128 / 0.55);
+}
+.device-lights.is-blue,
+.device-lights.is-blink-blue {
+  --light-color: #3b82f6;
+  --light-glow: rgb(59 130 246 / 0.6);
+}
+.device-lights.is-cyan {
+  --light-color: #22d3ee;
+  --light-glow: rgb(34 211 238 / 0.55);
+}
+.device-lights.is-blink-orange {
+  --light-color: #f97316;
+  --light-glow: rgb(249 115 22 / 0.6);
+}
+.device-lights.is-pulse-amber {
+  --light-color: #f59e0b;
+  --light-glow: rgb(245 158 11 / 0.6);
+}
+.device-lights.is-red,
+.device-lights.is-blink-red {
+  --light-color: #ef4444;
+  --light-glow: rgb(239 68 68 / 0.6);
+}
+.device-lights.is-purple {
+  --light-color: #c026d3;
+  --light-glow: rgb(192 38 211 / 0.55);
+}
+.device-lights.is-blink-blue .device-light-bar,
+.device-lights.is-blink-orange .device-light-bar,
+.device-lights.is-blink-red .device-light-bar {
   animation: device-lights-blink 1s steps(1, end) infinite;
 }
-.device-lights.is-pulse-amber > span {
-  background: #f59e0b;
+.device-lights.is-pulse-amber .device-light-bar {
   animation: device-lights-pulse-twice 2s ease-in-out infinite;
 }
 @keyframes device-lights-blink {
@@ -157,25 +209,25 @@
     opacity: 1;
   }
   50% {
-    opacity: 0.15;
+    opacity: 0.18;
   }
 }
 @keyframes device-lights-pulse-twice {
   0%,
-  40%,
-  100% {
-    opacity: 0.15;
-  }
-  10%,
-  30% {
+  20% {
     opacity: 1;
   }
-  20% {
-    opacity: 0.15;
+  10%,
+  35%,
+  90% {
+    opacity: 0.18;
+  }
+  100% {
+    opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .device-lights > span {
+  .device-lights[class*="is-"] .device-light-bar {
     animation: none;
   }
 }

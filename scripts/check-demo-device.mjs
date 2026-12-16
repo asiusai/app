@@ -75,8 +75,8 @@ try {
   await page.getByLabel('Wi-Fi password', { exact: true }).fill('sample-password')
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
   await current.getByRole('heading', { name: 'Garage' }).waitFor()
-  await page.getByRole('button', { name: 'Connect to Asius Demo Wi-Fi' }).click()
-  await current.getByRole('heading', { name: 'Asius Demo Wi-Fi' }).waitFor()
+  await page.getByRole('button', { name: 'Connect to Asius' }).click()
+  await current.getByRole('heading', { name: 'Asius' }).waitFor()
   await page.getByRole('button', { name: 'Connect to Garage', exact: true }).click()
   await current.getByRole('heading', { name: 'Garage' }).waitFor()
   assert.equal(await page.getByLabel('Wi-Fi password', { exact: true }).count(), 0)
@@ -124,8 +124,7 @@ try {
   assert.equal(await readGithub(), null)
   await page.getByRole('button', { name: 'Back to settings', exact: true }).click()
   await page.getByRole('button', { name: 'Terminal', exact: true }).click()
-  await page.getByRole('button', { name: 'Connect', exact: true }).click()
-  await page.getByRole('button', { name: 'Connect', exact: true }).waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: /^(Connect|Connecting…)$/ }).waitFor({ state: 'hidden' })
   await page.locator('.xterm-helper-textarea').pressSequentially('params put IsMetric false')
   await page.locator('.xterm-helper-textarea').press('Enter')
   await page.waitForFunction(async () => (await window.demoClient.callMethod(location.pathname.split('/')[1], 'getParams', { names: ['IsMetric'] })).IsMetric === false)
@@ -145,7 +144,7 @@ try {
     await page.unroute('https://app.asius.ai/demo-*')
     await page.getByRole('button', { name: 'Retry', exact: true }).click()
   }
-  await page.getByRole('button', { name: /Sample drive/ }).click()
+  await page.locator('.route-selector-list button').first().click()
   await page.getByRole('button', { name: 'Upload all segments road.mp4', exact: true }).click()
   await page.getByRole('button', { name: 'Download all segments road.mp4', exact: true }).waitFor()
   const downloaded = page.waitForEvent('download')
@@ -164,14 +163,14 @@ try {
   await page.getByRole('button', { name: 'Stop preserving route', exact: true }).waitFor()
   page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: 'Delete route', exact: true }).click()
-  await page.getByRole('button', { name: 'Restore sample drive', exact: true }).click()
-  await page.getByRole('button', { name: /Sample drive/ }).waitFor()
+  await page.getByRole('button', { name: 'Restore route', exact: true }).click()
+  await page.locator('.route-selector-list button').first().waitFor()
   await page.evaluate(() => window.demoClient.callMethod(location.pathname.split('/')[1], 'resetOnboarding'))
   // The program provides the terms and training pages with getOnboarding.
   await page.getByRole('heading', { name: 'openpilot terms', exact: true }).waitFor()
   await page.getByRole('checkbox', { name: /I accept/ }).check()
   await page.getByRole('button', { name: 'Accept and continue', exact: true }).click()
-  for (const title of ['Welcome to openpilot', 'Engaging openpilot', 'Adaptive cruise control', 'Changing lanes']) {
+  for (const title of ['Welcome to openpilot', 'Engaging openpilot', 'Adaptive cruise control', 'Changing lanes', 'Device lights']) {
     await page.getByRole('heading', { name: title, exact: true }).waitFor()
     await page.getByRole('button', { name: 'Next', exact: true }).click()
   }

@@ -75,6 +75,27 @@ test('cabin check waits for a face, offers Skip, and falls back to the indicator
   expect(detected).toContain('Face detected')
 })
 
+test('openpilot setup includes the Device lights guide before the cabin check', () => {
+  const html = renderToStaticMarkup(
+    <SetupFlow
+      client={{} as AppClient}
+      device="device"
+      status={status(true)}
+      home={{ ...home(false), program: { name: 'openpilot' } }}
+      connected
+      networkConnected={false}
+      onChange={() => {}}
+      content={content}
+      initialPage={1}
+    />,
+  )
+  expect(html).toContain('<h1>Device lights</h1>')
+  expect(html).toContain('device-lights is-green')
+  expect(html).toContain('device-lights is-blink-orange')
+  expect(html).toContain('device-lights is-blink-red')
+  expect(html).toContain('device-lights is-purple')
+})
+
 test('face detection uses only fresh live state', () => {
   expect(faceDetected(home(true))).toBe(true)
   expect(faceDetected(home(false))).toBe(false)

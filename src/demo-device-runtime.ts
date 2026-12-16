@@ -84,6 +84,20 @@ const DEMO_ONBOARDING = {
         ],
       },
       {
+        id: 'device-lights',
+        kind: 'info',
+        title: 'Device lights',
+        items: [],
+        lights: [
+          { pattern: 'green', title: 'Engaged', description: 'openpilot is actively assisting with steering and speed.' },
+          { pattern: 'blue', title: 'Ready', description: 'Standing by or ready to engage when driving.' },
+          { pattern: 'cyan', title: 'Calibrating', description: 'Drive normally while the cameras calibrate. The lights fill up as it progresses.' },
+          { pattern: 'blink-orange', title: 'Pay attention', description: 'Driver monitoring alert. Look back at the road.' },
+          { pattern: 'blink-red', title: 'Take over or fault', description: 'Take manual control immediately, or check the app.' },
+          { pattern: 'purple', title: 'Setup required', description: 'Finish setup in the Asius app before engaging.' },
+        ],
+      },
+      {
         id: 'driver-monitoring',
         kind: 'cabin-check',
         title: 'Driver monitoring check',
@@ -99,11 +113,11 @@ const protectedParams = new Set(['DongleId', 'HardwareSerial', 'DeviceName', 'Is
 const defaults = () => ({
   DemoDriving: true,
   OpenpilotEnabledToggle: true,
-  IsLdwEnabled: true,
+  IsLdwEnabled: false,
   AlwaysOnDM: false,
   InitialCruiseSpeedKph: 40,
   VoiceAlertsEnabled: false,
-  DisengageOnAccelerator: true,
+  DisengageOnAccelerator: false,
   RecordFront: true,
   RecordAudio: false,
   IsDriverViewEnabled: false,
@@ -173,11 +187,11 @@ export class DemoDevice {
   /** The installed program. The demo starts with its demo program installed. */
   installed: SoftwareInfo | null = demoSoftware()
   private installing = false
-  private wifi = 'Asius Demo Wi-Fi'
-  private savedNetworks = new Set(['Asius Demo Wi-Fi'])
-  private networks = ['Asius Demo Wi-Fi', 'Garage']
+  private wifi = 'Asius'
+  private savedNetworks = new Set(['Asius'])
+  private networks = ['Asius', 'Garage']
   private metered = false
-  private tailscale = false
+  private tailscale = true
   private networkOperation: Record<string, unknown> | undefined
   private timeChallenge?: { value: string; expires: number }
   private upload?: { paths: string[]; since: number }
@@ -398,8 +412,8 @@ export class DemoDevice {
         return { ssid, strength: 92 - index * 12, secured: true, saved, connected: this.wifi === ssid, connecting: false, passwordRequired: !saved }
       }),
       operation: this.networkOperation ?? { action: '', ssid: '', state: 'idle', error: '', updatedAt: 0 },
-      localIp: this.wifi ? '192.0.2.42' : '',
-      localIps: this.wifi ? [{ interface: 'wlan0', address: '192.0.2.42' }] : [],
+      localIp: this.wifi ? '192.168.1.42' : '',
+      localIps: this.wifi ? [{ interface: 'wlan0', address: '192.168.1.42' }] : [],
     }
   }
   /** Removes the program and its state, like the agent's uninstallSoftware. */
@@ -589,7 +603,7 @@ export class DemoDevice {
         this.metered = p.metered === 'metered'
         break
       case 'getTailscaleState':
-        return { running: this.tailscale, connected: this.tailscale, online: this.tailscale, hostname: 'asius-demo', user: this.tailscale ? 'demo' : null, ips: this.tailscale ? ['100.64.0.42'] : [], authUrl: null }
+        return { running: this.tailscale, connected: this.tailscale, online: this.tailscale, hostname: 'asius-demo', user: this.tailscale ? 'demo@asius.ai' : null, ips: this.tailscale ? ['100.64.0.42'] : [], authUrl: null }
       case 'configureTailscale':
         this.tailscale = !p?.disconnect
         return null
@@ -765,7 +779,7 @@ export class DemoDevice {
       this.params.AppTerminalEnabled = true
       this.terminal = { id: p.sessionId, input: '' }
       send('opened')
-      send('data', { data: encodeParameterChunk(new TextEncoder().encode('Asius demo terminal. Type help for commands.\r\ncomma@asius-demo:~$ ')) })
+      send('data', { data: encodeParameterChunk(new TextEncoder().encode('Asius demo terminal. Type help for commands.\r\nvamos@asius-demo:~$ ')) })
       this.options.changed()
       return true
     }
@@ -791,9 +805,9 @@ export class DemoDevice {
         }
         let output = ''
         if (line === 'help') output = 'help, pwd, whoami, uname -a, uptime, ls, echo TEXT, cat /data/params/d/NAME, params get NAME, params put NAME JSON, exit'
-        else if (line === 'pwd') output = '/home/comma'
-        else if (line === 'whoami') output = 'comma'
-        else if (line === 'uname -a') output = 'Linux asius-demo 6.1.0 aarch64 GNU/Linux (simulated)'
+        else if (line === 'pwd') output = '/home/vamos'
+        else if (line === 'whoami') output = 'vamos'
+        else if (line === 'uname -a') output = 'Linux asius-demo 7.2.7-vamos aarch64 GNU/Linux'
         else if (line === 'uptime') output = `${Math.floor((this.clock() - this.bootAt) / 1000)} seconds`
         else if (line === 'ls' || line === 'ls /data/params/d') output = Object.keys(this.values()).join('  ')
         else if (line.startsWith('echo ')) output = line.slice(5)
@@ -809,7 +823,7 @@ export class DemoDevice {
             output = String(error)
           }
         } else if (line) output = `${line.split(' ')[0]}: command is unavailable in the simulated terminal`
-        send('data', { data: encodeParameterChunk(new TextEncoder().encode(`\r\n${output}${output ? '\r\n' : ''}comma@asius-demo:~$ `)) })
+        send('data', { data: encodeParameterChunk(new TextEncoder().encode(`\r\n${output}${output ? '\r\n' : ''}vamos@asius-demo:~$ `)) })
       } else if (char === '\x7f' || char === '\b') {
         this.terminal.input = this.terminal.input.slice(0, -1)
         send('data', { data: encodeParameterChunk(new TextEncoder().encode('\b \b')) })

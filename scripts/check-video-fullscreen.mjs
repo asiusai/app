@@ -94,7 +94,7 @@ try {
       }
       await page.getByRole('button', { name: 'Map', exact: true }).click()
       await page.getByRole('button', { name: /^(Routes|Drives)$/ }).first().click()
-      await page.getByRole('button', { name: /Sample drive/ }).click()
+      await page.locator('.route-selector-list button').first().click()
       await page.getByRole('button', { name: 'Fullscreen recording', exact: true }).click()
       await assertFullscreen('.route-player', true)
       await page.waitForTimeout(200)

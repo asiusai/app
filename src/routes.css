@@ -45,6 +45,7 @@
   min-width: 0;
 }
 .route-viewer-heading > div {
+  flex: 1 1 auto;
   min-width: 0;
 }
 .route-viewer-heading h2 {
@@ -61,12 +62,20 @@
   overflow-wrap: anywhere;
 }
 .route-trip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
 }
 .route-trip svg {
   flex: none;
+}
+.route-trip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .route-selector {
   display: grid;

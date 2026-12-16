@@ -24,6 +24,7 @@ const SHOTS = [
   { id: 'setup-wifi', section: 'Pairing & setup', title: 'Connect to Wi-Fi', description: 'First-run step on a fresh device to join a Wi-Fi network before downloading software.' },
   { id: 'setup-software', section: 'Pairing & setup', title: 'Choose software', description: 'Pick openpilot or any other Git repository and branch to install onto the device.' },
   { id: 'setup-terms', section: 'Pairing & setup', title: 'Software terms', description: 'Review and accept the installed program terms before first use.' },
+  { id: 'setup-lights', section: 'Pairing & setup', title: 'Device lights', description: 'Visual guide showing what each front light bar color and blink pattern means.' },
   { id: 'setup-cabin-check', section: 'Pairing & setup', title: 'Driver monitoring check', description: 'Verifies that the cabin camera sees the driver clearly before finishing setup.' },
   { id: 'setup-cabin-data', section: 'Pairing & setup', title: 'Cabin camera data', description: 'Optional privacy toggles for cabin video recording and sharing data with Asius.' },
 
@@ -102,7 +103,7 @@ async function ensureDevServer() {
 }
 
 async function installRoutes(page) {
-  // Forward Mapbox requests with the allowed app.asius.ai Referer so real map tiles render on localhost.
+  // Forward Mapbox requests with the allowed app.asius.ai Referer so real map tiles and road-snapped directions render on localhost.
   await page.route('https://api.mapbox.com/**', async (route) => {
     const req = route.request()
     const headers = { ...req.headers(), referer: 'https://app.asius.ai/' }
@@ -114,43 +115,6 @@ async function installRoutes(page) {
       await route.abort()
     }
   })
-
-  // Deterministic directions for Tallinn so the active navigation screenshot always has a crisp route & turn banner.
-  await page.route('https://api.mapbox.com/directions/v5/mapbox/driving-traffic/**', (route) =>
-    route.fulfill({
-      json: {
-        routes: [
-          {
-            distance: 2800,
-            duration: 360,
-            geometry: {
-              coordinates: [
-                [24.7536, 59.437],
-                [24.7515, 59.4408],
-                [24.7478, 59.4445],
-                [24.743, 59.448],
-                [24.7384, 59.4512],
-              ],
-            },
-            legs: [
-              {
-                steps: [
-                  {
-                    distance: 850,
-                    duration: 110,
-                    maneuver: { type: 'depart', instruction: 'Head north on Mere puiestee' },
-                    bannerInstructions: [{ distanceAlongGeometry: 850, primary: { text: 'Kalaranna tn', type: 'turn', modifier: 'left' } }],
-                  },
-                  { distance: 1950, duration: 250, maneuver: { type: 'turn', modifier: 'left', instruction: 'Turn left onto Kalaranna tn' } },
-                  { distance: 0, duration: 0, maneuver: { type: 'arrive', instruction: 'Arrive at Seaplane Harbour' } },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    }),
-  )
 
   // Enable native Bluetooth UI on PC without changing app source code.
   await page.route(/\/src\/core\/web-client\.ts(?:\?.*)?$/, async (route) => {
@@ -187,7 +151,7 @@ const browser = await chromium.launch({
 
 try {
   // 1. Unpaired native screens: Welcome, Pair over Bluetooth, Pair with QR code.
-  const pairingContext = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: SCALE, serviceWorkers: 'block', colorScheme: 'dark' })
+  const pairingContext = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: SCALE, serviceWorkers: 'block', colorScheme: 'dark', reducedMotion: 'reduce' })
   const pairingPage = await pairingContext.newPage()
   await installRoutes(pairingPage)
   await pairingPage.goto(`${server.url}/`)
@@ -207,7 +171,7 @@ try {
   await pairingContext.close()
 
   // 2. Demo device screens: Home, Camera, Navigation, Drives, Playback, Settings, Developer, Setup flows.
-  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: SCALE, serviceWorkers: 'block', colorScheme: 'dark' })
+  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: SCALE, serviceWorkers: 'block', colorScheme: 'dark', reducedMotion: 'reduce' })
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', (err) => errors.push(err.message))
@@ -244,11 +208,11 @@ try {
 
   // Drives list & Drive playback
   await page.getByRole('navigation', { name: 'Device shortcuts' }).getByRole('button', { name: 'Drives' }).click()
-  await page.getByRole('button', { name: /Sample drive/ }).waitFor({ timeout: 15000 })
-  await page.waitForTimeout(400)
+  await page.locator('.route-selector-list button').first().waitFor({ timeout: 15000 })
+  await page.waitForTimeout(600)
   await saveShot(page, 'drives')
 
-  await page.getByRole('button', { name: /Sample drive/ }).click()
+  await page.locator('.route-selector-list button').first().click()
   await page.waitForFunction(() => {
     const v = document.querySelector('video')
     const c = document.querySelector('.route-viewer canvas, canvas')
@@ -259,7 +223,7 @@ try {
 
   // Return to Home -> Settings menu (in-SPA history back keeps the live demo device active)
   await page.goBack()
-  await page.getByRole('button', { name: /Sample drive/ }).waitFor()
+  await page.locator('.route-selector-list button').first().waitFor()
   await page.goBack()
   await page.getByRole('navigation', { name: 'Device shortcuts' }).getByRole('button', { name: 'Settings' }).waitFor()
   await page.getByRole('navigation', { name: 'Device shortcuts' }).getByRole('button', { name: 'Settings' }).click()
@@ -298,7 +262,16 @@ try {
 
   await openSetting('Software', () => page.getByRole('region', { name: 'Installed software' }).waitFor(), 'software')
   await openSetting('Developer settings', () => page.getByLabel('GitHub SSH keys', { exact: true }).waitFor(), 'developer')
-  await openSetting('Terminal', null, 'terminal', 700)
+  await openSetting(
+    'Terminal',
+    async () => {
+      await page.getByRole('button', { name: /^(Connect|Connecting…)$/ }).waitFor({ state: 'hidden', timeout: 10000 })
+      await page.locator('.xterm-helper-textarea').pressSequentially('uname -a')
+      await page.locator('.xterm-helper-textarea').press('Enter')
+    },
+    'terminal',
+    500,
+  )
 
   // Return to Home for Setup flows on the demo device:
   await page.goBack()
@@ -318,6 +291,9 @@ try {
     await page.getByRole('button', { name: 'Next', exact: true }).click()
     await page.waitForTimeout(200)
   }
+  await page.getByRole('heading', { name: 'Device lights' }).waitFor()
+  await saveShot(page, 'setup-lights')
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
   await page.getByRole('heading', { name: 'Driver monitoring check' }).waitFor()
   await page.getByText('Face detected').waitFor({ timeout: 10000 })
   await page.waitForTimeout(1000)
