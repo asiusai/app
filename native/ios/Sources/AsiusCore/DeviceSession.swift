@@ -207,7 +207,7 @@ import Foundation
         // Use the relay even when Bluetooth works. Device traffic cancels the probe.
         // The watchdog bounds the whole request, including session setup and send.
         Task { _ = try? await request(peer: peer, body: ["jsonrpc": "2.0", "method": "echo",
-            "params": ["s": UUID().uuidString]], kind: "web", timeout: 3) }
+            "params": ["message": UUID().uuidString]], kind: "web", timeout: 3) }
     }
     private func relayLink() async throws -> RelayConnection {
         if let relay { return relay }

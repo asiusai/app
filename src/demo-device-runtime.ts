@@ -480,7 +480,7 @@ export class DemoDevice {
   private async dispatch(method: DeviceMethod, p: any): Promise<unknown> {
     switch (method) {
       case 'echo':
-        return p.s
+        return p.message
       case 'getCapabilities':
         return { role: 'write', os: { version: OS_VERSION, methods: AGENT_METHODS }, program: this.installed ? { name: DEMO_PROGRAM, version: this.version, methods: PROGRAM_METHODS } : null, software: this.installed }
       case 'installSoftware': {

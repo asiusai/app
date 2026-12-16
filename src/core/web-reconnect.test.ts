@@ -89,8 +89,8 @@ async function harness() {
             sessionIds.push(JSON.parse(message.payload).sid)
             await this.deliver({ type: 'event', name: 'deviceStatus', payload: {} })
           } else if (body.method === 'echo') {
-            echoes.push(body.params.s)
-            if (state.answer) await this.deliver({ jsonrpc: '2.0', id: body.id, result: body.params.s })
+            echoes.push(body.params.message)
+            if (state.answer) await this.deliver({ jsonrpc: '2.0', id: body.id, result: body.params.message })
           }
         }
       })
@@ -279,11 +279,11 @@ describe('automatic internet recovery', () => {
     await h.ready(1)
     for (let i = 0; i < 4; i++) {
       await h.advance(4000)
-      expect(await h.callMethod(h.options.peer, 'echo', { s: 'alive' })).toBe('alive')
+      expect(await h.callMethod(h.options.peer, 'echo', { message: 'alive' })).toBe('alive')
     }
     expect(h.sockets).toHaveLength(1)
     h.state.answer = false
-    const pending = h.callMethod(h.options.peer, 'echo', { s: 'pending' }).catch((error) => error)
+    const pending = h.callMethod(h.options.peer, 'echo', { message: 'pending' }).catch((error) => error)
     h.sockets[0].readyState = 3
     h.sockets[0].onclose?.()
     expect(h.app.transportConnected('web')).toBe(false)
@@ -291,7 +291,7 @@ describe('automatic internet recovery', () => {
     await h.advance(5000)
     await h.ready(2)
     h.state.answer = true
-    expect(await h.callMethod(h.options.peer, 'echo', { s: 'recovered' })).toBe('recovered')
+    expect(await h.callMethod(h.options.peer, 'echo', { message: 'recovered' })).toBe('recovered')
   })
 
   it('does not treat relay errors as device activity or interrupt pairing with the recovery check', async () => {

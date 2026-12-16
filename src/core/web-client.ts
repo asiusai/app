@@ -121,7 +121,7 @@ export class WebAppClient {
     // Probe the device through the relay even when Bluetooth is connected.
     // Authenticated traffic cancels the probe; the watchdog also bounds a stalled send.
     void this.getRpc(this.relay, options.peer)
-      .call('echo', { s: crypto.randomUUID() }, WEB_PROBE_TIMEOUT_MS)
+      .call('echo', { message: crypto.randomUUID() }, WEB_PROBE_TIMEOUT_MS)
       .catch(() => {})
   }
 

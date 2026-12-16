@@ -77,10 +77,10 @@ test('snapshot replay does not make old telemetry fresh and forwards native late
 test('device requests use the native bridge and retain result validation', async () => {
   const client = await loadClient()
   bridge.request.mockResolvedValue({ result: 'hello' })
-  expect(await client.callMethod(fixture.recipientPublicKey, 'echo', { s: 'hello' })).toBe('hello')
-  expect(bridge.request).toHaveBeenCalledWith({ identity: fixture.publicKey, peer: fixture.recipientPublicKey, method: 'echo', params: { s: 'hello' }, timeout: 10000 })
+  expect(await client.callMethod(fixture.recipientPublicKey, 'echo', { message: 'hello' })).toBe('hello')
+  expect(bridge.request).toHaveBeenCalledWith({ identity: fixture.publicKey, peer: fixture.recipientPublicKey, method: 'echo', params: { message: 'hello' }, timeout: 10000 })
   bridge.request.mockResolvedValue({ result: 123 })
-  await expect(client.callMethod(fixture.recipientPublicKey, 'echo', { s: 'hello' })).rejects.toThrow()
+  await expect(client.callMethod(fixture.recipientPublicKey, 'echo', { message: 'hello' })).rejects.toThrow()
   client.close()
 })
 

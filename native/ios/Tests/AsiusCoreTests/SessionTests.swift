@@ -133,7 +133,7 @@ final class SessionTests: XCTestCase {
     @MainActor func testOfflineCallsAndNativeTelemetryWithoutUI() async throws {
         let (session, _, device) = try setup()
         _ = try await session.connectBluetooth(deviceId: "test-peripheral", expectedPeer: device.peer, pair: false)
-        let response = try await session.call(peer: device.peer, method: "echo", params: ["s": "offline"])
+        let response = try await session.call(peer: device.peer, method: "echo", params: ["message": "offline"])
         XCTAssertEqual(response as? String, "offline")
         session.listener = nil
         XCTAssertTrue(device.connected)
@@ -163,7 +163,7 @@ final class SessionTests: XCTestCase {
         let (session, _, device) = try setup()
         _ = try await session.connectBluetooth(deviceId: "test-peripheral", expectedPeer: device.peer, pair: false)
         device.answer = false
-        let request = Task { try await session.call(peer: device.peer, method: "echo", params: ["s": "pending"]) }
+        let request = Task { try await session.call(peer: device.peer, method: "echo", params: ["message": "pending"]) }
         try await Task.sleep(nanoseconds: 30_000_000)
         session.close(kind: "bluetooth")
         do { _ = try await request.value; XCTFail("Expected a disconnected request to fail") } catch {}

@@ -270,7 +270,7 @@ class DeviceSession private constructor(private val context: Context) {
         // Use the relay even when Bluetooth works. Device traffic cancels the probe.
         scope.launch { runCatching {
             request(peer, JSONObject().put("jsonrpc", "2.0").put("method", "echo")
-                .put("params", JSONObject().put("s", UUID.randomUUID().toString())), "web", 3000)
+                .put("params", JSONObject().put("message", UUID.randomUUID().toString())), "web", 3000)
         } }
     }
     private fun retryBluetooth() {
@@ -498,7 +498,7 @@ class DeviceSession private constructor(private val context: Context) {
         .put("internet", relayReady && webLastSeen[peer]?.let { SystemClock.elapsedRealtime() - it < 12000 } == true)
     suspend fun probeInternet(peer: String) {
         if (!relayReady || !peers.has(peer)) return
-        request(peer, JSONObject().put("jsonrpc", "2.0").put("method", "echo").put("params", JSONObject().put("s", "car")), "web", 5000)
+        request(peer, JSONObject().put("jsonrpc", "2.0").put("method", "echo").put("params", JSONObject().put("message", "car")), "web", 5000)
     }
     suspend fun pair(token: String): JSONObject {
         val decoded = JSONObject(String(SessionCrypto.unb64(token.split('.')[1])))

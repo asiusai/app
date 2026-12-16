@@ -151,7 +151,7 @@ const StreamAnswer = z.object({ sdp: z.string(), type: z.literal('answer'), time
 
 /** Methods of vamosd (vamos docs/vamosd.md). getCapabilities lists them as os.methods. */
 export const AGENT_METHOD_SCHEMAS = {
-  echo: req(z.object({ s: z.string() }), z.string()),
+  echo: req(z.object({ message: z.string() }), z.string()),
   getCapabilities: req(NoParams, DeviceCapabilities),
   setDeviceName: req(z.object({ name: z.string() }), z.object({ name: z.string() })),
   getSettings: req(z.object({ names: z.array(DeviceSettings.keyof()).optional() }).optional(), DeviceSettings.partial()),

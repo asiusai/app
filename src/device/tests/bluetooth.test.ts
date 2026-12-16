@@ -24,7 +24,7 @@ test('calls device methods through Bluetooth', async () => {
         if (result.reply) deliver(result.reply)
         if (result.text) {
           const request = JSON.parse(result.text)
-          deliver(await session.encrypt(app.publicKey, JSON.stringify({ jsonrpc: '2.0', id: request.id, result: request.params.s })))
+          deliver(await session.encrypt(app.publicKey, JSON.stringify({ jsonrpc: '2.0', id: request.id, result: request.params.message })))
         }
         return true
       },
@@ -36,7 +36,7 @@ test('calls device methods through Bluetooth', async () => {
   })
 
   const api = deviceRpc(client, device.publicKey)
-  expect(await api.call('echo', { s: 'hello' })).toBe('hello')
+  expect(await api.call('echo', { message: 'hello' })).toBe('hello')
   api.close()
   await client.close()
   expect(client.connected).toBe(false)

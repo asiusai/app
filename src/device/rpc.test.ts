@@ -13,8 +13,8 @@ test('separate tabs sharing an identity only accept their own RPC replies', asyn
   } as unknown as TransportClient
   const first = deviceRpc(transport, 'device')
   const second = deviceRpc(transport, 'device')
-  const firstResult = first.call('echo', { s: 'first' })
-  const secondResult = second.call('echo', { s: 'second' })
+  const firstResult = first.call('echo', { message: 'first' })
+  const secondResult = second.call('echo', { message: 'second' })
   expect(sent[0].id).not.toBe(sent[1].id)
   transport.onmessage?.(JSON.stringify({ jsonrpc: '2.0', id: sent[1].id, result: 'second' }), 'device')
   transport.onmessage?.(JSON.stringify({ jsonrpc: '2.0', id: sent[0].id, result: 'first' }), 'device')

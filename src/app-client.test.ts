@@ -90,15 +90,15 @@ describe('Bluetooth authorization and reconnects', () => {
       transport.sendText = async (_peer, text) => {
         const message = JSON.parse(text)
         sends.push(name)
-        transport.onmessage?.(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: message.params.s }), device.publicKey)
+        transport.onmessage?.(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: message.params.message }), device.publicKey)
         return true
       }
     }
     app.attachTransport(first)
-    expect(await app.callMethod(device.publicKey, 'echo', { s: 'before' })).toBe('before')
+    expect(await app.callMethod(device.publicKey, 'echo', { message: 'before' })).toBe('before')
     if (closeFirst) app.close('bluetooth')
     app.attachTransport(next)
-    expect(await app.callMethod(device.publicKey, 'echo', { s: 'after' })).toBe('after')
+    expect(await app.callMethod(device.publicKey, 'echo', { message: 'after' })).toBe('after')
     expect(sends).toEqual(['first', 'next'])
     app.close()
     device.close()
