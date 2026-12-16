@@ -9,7 +9,7 @@ test('route URLs preserve optional start/end and ignore app sections', () => {
   expect(routePath('device', 'route-one', { start: 12.6, end: 13.2 })).toBe('/device/route-one/13/14')
   expect(routePath('device', 'route-one', { start: 0.2 })).toBe('/device/route-one')
   expect(parseRouteLocation('/device/route-one/12.5/64')).toEqual({ owner: 'device', id: 'route-one', start: 12.5, end: 64 })
-  for (const section of ['routes', 'network', 'software', 'params', 'settings', 'access-scan', 'access-qr']) expect(parseRouteLocation(`/device/${section}`)).toBeUndefined()
+  for (const section of ['routes', 'network', 'software', 'params', 'settings', 'access-scan']) expect(parseRouteLocation(`/device/${section}`)).toBeUndefined()
   expect(parseRouteLocation('/pair/demo')).toBeUndefined()
   expect(parseRouteLocation('/device/route-one/10/5')?.end).toBeUndefined()
   expect(parseRouteLocation('/device/route-one/NaN/Infinity')?.start).toBeUndefined()

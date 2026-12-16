@@ -53,11 +53,9 @@ const SHOTS = [
   { id: 'cabana', section: 'Settings & tools', title: 'Cabana', description: 'Live CAN bus signal viewer and DBC decoder streamed from the device.' },
   { id: 'app-settings', section: 'Settings & tools', title: 'App settings', description: 'Theme, distance units, app public key, custom API server URL, and app key reset.' },
   // Access: share the device with more apps. Each app has a role.
-  { id: 'access', section: 'Access', title: 'Access', description: 'Share device access by QR code, set the role of each authorized app, and revoke apps.' },
-  { id: 'access-share-qr', section: 'Access', title: 'Share by QR code', description: 'An app with full access chooses the role, then shows a one-time code for the other app to scan.' },
-  { id: 'access-approve', section: 'Access', title: 'Allow access', description: 'After the scan, the app with full access chooses the role of the other app: full access, view and navigate, or recordings only.' },
+  { id: 'access', section: 'Access', title: 'Access', description: 'Scan the QR code of a new app, set the role of each authorized app, and revoke apps.' },
+  { id: 'access-approve', section: 'Access', title: 'Allow access', description: 'After the scan, choose the access of the other app: Full access, View and navigate, or Recordings only.' },
   { id: 'pair-qr', section: 'Access', title: 'Show QR code', description: 'A new app (for example a car screen) shows this code. An app with full access scans it and chooses the role.' },
-  { id: 'pair-scan', section: 'Access', title: 'Scan QR code', description: 'Scan the code that an app with full access shows. That app chose the role of this app.' },
 ]
 
 const shotById = new Map(SHOTS.map((shot) => [shot.id, shot]))
@@ -222,12 +220,6 @@ try {
   await pairingPage.waitForTimeout(300)
   await saveShot(pairingPage, 'pair-qr')
 
-  // A new app scans a code: the camera shows no code yet.
-  await pairingContext.grantPermissions(['camera'])
-  await pairingPage.goto(`${server.url}/pair/qr`)
-  await pairingPage.locator('video').first().waitFor({ timeout: 10000 }).catch(() => {})
-  await pairingPage.waitForTimeout(1500)
-  await saveShot(pairingPage, 'pair-scan')
   await pairingContext.close()
   await pairingBrowser.close()
 
@@ -302,7 +294,7 @@ try {
 
   await openSetting('Controls', () => page.getByLabel('Device name').waitFor(), 'controls')
   await openSetting('Network', () => page.getByRole('region', { name: 'Wi-Fi' }).waitFor(), 'network')
-  await openSetting('Access', () => page.getByRole('button', { name: /Show QR/ }).waitFor(), 'access')
+  await openSetting('Access', () => page.getByLabel('Access for This app').waitFor(), 'access')
 
 
   await openSetting('App settings', () => page.getByRole('heading', { name: 'App settings' }).waitFor(), 'app-settings')
@@ -334,16 +326,6 @@ try {
   await page.goBack()
   await page.getByRole('button', { name: 'Controls', exact: true }).waitFor()
 
-  // The app with full access chooses a role and shows a one-time code.
-  await page.getByRole('button', { name: 'Access', exact: true }).click()
-  await page.getByRole('button', { name: /Show QR/ }).click()
-  await page.getByLabel('Access', { exact: true }).waitFor()
-  await page.locator('.setup-step-media').first().waitFor({ timeout: 20000 })
-  await page.waitForTimeout(500)
-  await saveShot(page, 'access-share-qr')
-  await page.goBack()
-  await page.goBack()
-  await page.getByRole('button', { name: 'Controls', exact: true }).waitFor()
 
   await openSetting('Software', () => page.getByRole('region', { name: 'Installed software' }).waitFor(), 'software')
   await openSetting('Developer settings', () => page.getByLabel('GitHub SSH keys', { exact: true }).waitFor(), 'developer')

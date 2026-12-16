@@ -3,8 +3,7 @@ import { AuthorizedApps } from './authorized-apps.tsx'
 import { Button } from './ui.tsx'
 import { peerDisplayName } from './app-state.ts'
 import type { AppSession } from './use-app-session.ts'
-import { QrCode, ScanLine } from 'lucide-react'
-import { ShareAccessQR } from './access-qr.tsx'
+import { ScanLine } from 'lucide-react'
 import { ApproveScreen } from './screen-pairing-ui.tsx'
 
 export function AccessSettings({
@@ -18,15 +17,10 @@ export function AccessSettings({
   const { accessVersion, callMethod, client, confirmForgetDevice, forgetDevice, forgetDeviceBusy, forgetDeviceConfirming, forgetDeviceError, setForgetDeviceConfirming, status, to } = session
   return (
     <div className="settings-page">
-      <SettingsField label="Share access">
-        <div className="grid grid-cols-2 gap-3">
-          <Button variant="secondary" onClick={() => session.setMode('access-scan')}>
-            <ScanLine size={18} /> Scan QR
-          </Button>
-          <Button variant="secondary" onClick={() => session.setMode('access-qr')}>
-            <QrCode size={18} /> Show QR
-          </Button>
-        </div>
+      <SettingsField label="Share access" hint="The other app shows a QR code. Scan it and choose its access.">
+        <Button variant="secondary" className="w-full" onClick={() => session.setMode('access-scan')}>
+          <ScanLine size={18} /> Scan QR
+        </Button>
       </SettingsField>
 
       {status === 'connected' ? (
@@ -66,8 +60,7 @@ export function AccessSettings({
   )
 }
 
-export function AccessSharingPage({ session }: { session: Pick<AppSession, 'setMode' | 'client' | 'to' | 'mode' | 'status' | 'deviceBusy'> }) {
+export function AccessSharingPage({ session }: { session: Pick<AppSession, 'setMode' | 'client' | 'to' | 'status' | 'deviceBusy'> }) {
   const enabled = session.status === 'connected' && !session.deviceBusy
-  if (session.mode === 'access-qr') return <ShareAccessQR client={session.client} device={session.to} enabled={enabled} />
   return <ApproveScreen client={session.client} device={session.to} deviceName={peerDisplayName(session.client.peers[session.to])} connected={enabled} onDone={() => session.setMode('access')} />
 }

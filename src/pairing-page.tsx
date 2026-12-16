@@ -1,9 +1,8 @@
-import { Bluetooth, LoaderCircle, QrCode, ScanLine } from 'lucide-react'
+import { Bluetooth, LoaderCircle } from 'lucide-react'
 import { Navigate } from 'react-router'
 import { SettingsField } from './settings-fields.tsx'
 import { Button, Select } from './ui.tsx'
 import type { AppSession } from './use-app-session.ts'
-import { ReceiveAccessQR } from './access-qr.tsx'
 import { ApproveScreen, ConnectWithPhone } from './screen-pairing-ui.tsx'
 import { parseScreenPairingUrl } from './screen-pairing.ts'
 import { type BlePairingState, peerDisplayName } from './app-state.ts'
@@ -17,35 +16,10 @@ export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing
     session.selectPeer(peer.publicKey)
     session.navigate(`/${peer.publicKey}`, { replace: true })
   }
-  if (session.pairPage === 'qr' || session.pairPage === 'phone') {
-    const scan = session.pairPage === 'qr'
+  if (session.pairPage === 'phone') {
     return (
       <div className="setup-page">
-        <div role="group" aria-label="QR pairing method" className="mx-auto grid w-full max-w-xs grid-cols-2 gap-1 rounded-[14px] bg-[var(--sheet-panel)] p-[3px]">
-          {(
-            [
-              { path: 'phone', label: 'Show QR', icon: QrCode },
-              { path: 'qr', label: 'Scan QR', icon: ScanLine },
-            ] as const
-          ).map(({ path, label, icon: Icon }) => (
-            <Button
-              key={path}
-              aria-pressed={session.pairPage === path}
-              className="flex min-h-10 items-center justify-center gap-2 rounded-[11px] text-sm font-semibold text-[var(--sheet-muted)] aria-pressed:bg-[var(--sheet-raised)] aria-pressed:text-[var(--sheet-text)] aria-pressed:shadow-[inset_0_0_0_1px_var(--sheet-border-strong)]"
-              onClick={() => {
-                if (session.pairPage !== path) session.navigate(`/pair/${path}`, { replace: true })
-              }}
-            >
-              <Icon size={16} />
-              <span>{label}</span>
-            </Button>
-          ))}
-        </div>
-        {scan ? (
-          <ReceiveAccessQR key={session.location.hash} client={session.client} initialUrl={session.location.hash ? `https://app.asius.ai/pair${session.location.hash}` : undefined} onPaired={onPaired} />
-        ) : (
-          <ConnectWithPhone client={session.client} onPaired={onPaired} />
-        )}
+        <ConnectWithPhone client={session.client} onPaired={onPaired} />
       </div>
     )
   }
@@ -91,7 +65,7 @@ export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing
       </section>
     )
   }
-  if (session.pairPage === 'demo' || (!session.pairPage && session.location.hash.startsWith('#share='))) return null
+  if (session.pairPage === 'demo') return null
   if (!session.client.native || session.pairPage !== 'bluetooth') return <Navigate to="/pair" replace />
   return <BluetoothPairing pairing={blePairing} onSelect={() => void connectBluetooth({ pick: true, startPairing: true }).catch(() => {})} />
 }

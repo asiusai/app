@@ -35,7 +35,7 @@ function UnavailableFeature() {
 }
 
 /** Pages that need the write role. The device refuses their methods for a read app. */
-const WRITE_MODES = new Set(['controls', 'network', 'software', 'access', 'access-scan', 'access-qr', 'developer', 'params', 'ssh'])
+const WRITE_MODES = new Set(['controls', 'network', 'software', 'access', 'access-scan', 'developer', 'params', 'ssh'])
 
 function NeedsFullAccess() {
   return <p className="app-notice">This app can view this device and set the navigation. Ask the owner for full access to open this page.</p>
@@ -256,8 +256,8 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                     <div className="device-panel-header">
                       {activeTab === 'settings' ? (
                         <BackButton
-                          label={mode === 'access-scan' || mode === 'access-qr' ? 'Back to Access' : mode === 'device-settings' ? 'Back to Home' : 'Back to settings'}
-                          onClick={() => setMode(mode === 'access-scan' || mode === 'access-qr' ? 'access' : mode === 'device-settings' ? 'overview' : 'device-settings')}
+                          label={mode === 'access-scan' ? 'Back to Access' : mode === 'device-settings' ? 'Back to Home' : 'Back to settings'}
+                          onClick={() => setMode(mode === 'access-scan' ? 'access' : mode === 'device-settings' ? 'overview' : 'device-settings')}
                         />
                       ) : null}
                       <h1>{pageTitle}</h1>
@@ -280,7 +280,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                       <NetworkSettings key={to} session={session} />
                     ) : mode === 'software' ? (
                       <SoftwareSettings key={to} session={session} />
-                    ) : mode === 'access-scan' || mode === 'access-qr' ? (
+                    ) : mode === 'access-scan' ? (
                       <AccessSharingPage key={`${to}:${mode}`} session={session} />
                     ) : mode === 'access' ? (
                       <AccessSettings session={session} />

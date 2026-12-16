@@ -1,7 +1,7 @@
 import { signIdentityToken } from './device/session.ts'
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { WebAppClient as AppClient } from './core/web-client.ts'
-import { AccessShareSession, accessShareUrl, parseAccessShareUrl, approveScreenPairing, createScreenPairingRequest, pairingTokenFromUrl, parseScreenPairingUrl, SCREEN_PAIRING_EVENT, SCREEN_PAIRING_SECONDS, ScreenPairingSession, screenPairingUrl } from './screen-pairing.ts'
+import { approveScreenPairing, createScreenPairingRequest, pairingTokenFromUrl, parseScreenPairingUrl, SCREEN_PAIRING_EVENT, SCREEN_PAIRING_SECONDS, ScreenPairingSession, screenPairingUrl } from './screen-pairing.ts'
 
 const eventually = async (assertion: () => void) => {
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -201,45 +201,4 @@ it('an old screen session cannot close its replacement after an asynchronous ope
   await Promise.resolve()
   old.close()
   expect((screen.closeRelayRoom as ReturnType<typeof mock>).mock.calls.length).toBe(closes)
-})
-
-
-describe('short access-sharing QR', () => {
-  it('carries only a capability and pairs through the device once', async () => {
-    const { phone, screen, device, session } = await setup()
-    session.close()
-    const ended = mock(), paired = mock(), state = mock()
-    const share = new AccessShareSession(phone, device.publicKey, 'write', ended)
-    cleanup.push(() => share.close())
-    await share.ready
-    const url = accessShareUrl(share.request)
-    expect(url.length).toBeLessThan(200)
-    expect(url).not.toContain('token=')
-    expect(url).not.toContain('ML-DSA')
-    expect(parseAccessShareUrl(url)).toEqual(share.request)
-    const receiver = new ScreenPairingSession(screen, state, paired, share.request)
-    cleanup.push(() => receiver.close())
-    await eventually(() => expect(paired).toHaveBeenCalledTimes(1))
-    expect(paired.mock.calls[0][0].publicKey).toBe(device.publicKey)
-    expect(ended).toHaveBeenCalledWith(true)
-    expect(phone.callMethod).toHaveBeenCalledTimes(1)
-    expect(screen.peers[phone.publicKey]).toBeUndefined()
-    expect(phone.peers[screen.publicKey]).toBeUndefined()
-  })
-  it('rejects a missing capability and never serves after cancellation', async () => {
-    const { phone, screen, device, session } = await setup()
-    session.close()
-    const share = new AccessShareSession(phone, device.publicKey, 'write', mock())
-    cleanup.push(() => share.close())
-    await share.ready
-    const sent = spyOn(phone, 'sendEvent')
-    const fetch = (requestId: string) => screen.sendEvent(phone.publicKey, SCREEN_PAIRING_EVENT, { phase: 'fetch', requestId, device: device.publicKey }, 'web')
-    await fetch('00'.repeat(32))
-    expect(sent).not.toHaveBeenCalled()
-    share.close()
-    await fetch(share.request.requestId)
-    expect(sent).not.toHaveBeenCalled()
-    expect(parseAccessShareUrl(accessShareUrl(share.request).replace('app.asius.ai', 'wrong.example'))).toBeUndefined()
-    expect(parseAccessShareUrl(accessShareUrl(share.request).slice(0, -1))).toBeUndefined()
-  })
 })

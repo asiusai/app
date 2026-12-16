@@ -46,7 +46,7 @@ export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPa
           },
           {
             title: 'Allow access',
-            detail: 'In the paired app, choose the access for this app (Full access, View and navigate, or Recordings only) and tap Allow access.',
+            detail: 'The paired app chooses the access for this app.',
             state: phase === 'connecting' ? 'active' : 'todo',
             children: phase === 'connecting' ? <StepStatus busy>Waiting for the device</StepStatus> : null,
           },
@@ -121,7 +121,7 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
           },
           {
             title: done ? 'App connected' : 'Allow access',
-            detail: done ? undefined : `Choose what the other app can do on ${deviceName}. You can change or remove it in Access.`,
+            detail: done ? undefined : 'Choose the access for the other app.',
             state: done ? 'done' : !scanned ? 'todo' : scanned && error ? 'error' : 'active',
             children: done ? (
               <StepStatus tone="success">The other app now has access to {deviceName}.</StepStatus>

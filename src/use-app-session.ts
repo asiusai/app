@@ -47,7 +47,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   const [bleDevices, setBleDevices] = useState(loadBleDevices)
   const [appActive, setAppActive] = useState(() => !Capacitor.isNativePlatform() && document.visibilityState === 'visible')
   const [blePairing, setBlePairing] = useState<BlePairingState>({ status: 'idle' })
-  const pairingMethod = pairPage === 'phone' ? 'phone' : pairPage === 'qr' ? 'qr' : 'bluetooth'
+  const pairingMethod = pairPage === 'phone' ? 'phone' : 'bluetooth'
   const [accessVersion, setAccessVersion] = useState(0)
   const [liveState, setLiveState] = useState<LiveState | undefined>(initialDeviceCache?.liveState)
   const [deviceDataFresh, setDeviceDataFresh] = useState(false)
@@ -171,15 +171,11 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
 
   useEffect(() => {
     if (mode !== 'pair') return
-    if (!pairPage && location.hash.startsWith('#share=')) {
-      navigate(`/pair/qr${location.hash}`, { replace: true })
-      return
-    }
     if (pairPage === 'demo' && client.peers[DEMO_DEVICE_PUBLIC_KEY]) {
       selectPeer(DEMO_DEVICE_PUBLIC_KEY)
       navigate(`/${DEMO_DEVICE_PUBLIC_KEY}`, { replace: true })
     }
-  }, [client, location.hash, mode, navigate, pairPage, selectPeer])
+  }, [client, mode, navigate, pairPage, selectPeer])
 
   const selectPeerOnCurrentPage = useCallback(
     (publicKey: string) => {
@@ -513,7 +509,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   }
 
   const activeTab: DeviceTab =
-    mode === 'routes' ? 'routes' : ['device-settings', 'controls', 'network', 'access', 'access-scan', 'access-qr', 'software', 'developer', 'params', 'ssh', 'cabana', 'app-settings'].includes(mode) ? 'settings' : 'home'
+    mode === 'routes' ? 'routes' : ['device-settings', 'controls', 'network', 'access', 'access-scan', 'software', 'developer', 'params', 'ssh', 'cabana', 'app-settings'].includes(mode) ? 'settings' : 'home'
   const pageTitle =
     (
       {
@@ -526,10 +522,9 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
         developer: 'Developer settings',
         access: 'Access',
         'access-scan': 'Scan QR',
-        'access-qr': 'Show QR',
         ssh: 'Terminal',
         cabana: 'Cabana',
-        pair: pairPage === 'approve' ? 'Share access' : pairPage === 'qr' || pairPage === 'phone' ? 'With QR code' : '',
+        pair: pairPage === 'approve' ? 'Share access' : pairPage === 'phone' ? 'With QR code' : '',
         'app-settings': 'App settings',
       } as Partial<Record<Mode, string>>
     )[mode] ?? ''
