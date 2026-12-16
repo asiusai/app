@@ -23,9 +23,6 @@ const SHOTS = [
   // Pairing
   { id: 'welcome', section: 'Pairing', title: 'Welcome', description: 'Start screen with Bluetooth pairing, QR code sharing, and an interactive demo device.' },
   { id: 'pair-bluetooth', section: 'Pairing', title: 'Pair over Bluetooth', description: 'Four-step Bluetooth LE pairing with LED status guide and button confirmation on the device.' },
-  { id: 'pair-qr', section: 'Pairing', title: 'Show QR code', description: 'A new app shows this code. An app that already has device access scans it to share access.' },
-  { id: 'pair-scan', section: 'Pairing', title: 'Scan QR code', description: 'Scan the code that another app shows to receive device access.' },
-  { id: 'access-approve', section: 'Pairing', title: 'Allow access', description: 'After the scan, the app with full access chooses the role of the other app: full access, view and navigate, or recordings only.' },
 
   // Setup
   { id: 'setup-wifi', section: 'Setup', title: 'Connect to Wi-Fi', description: 'First-run step on a fresh device to join a Wi-Fi network before downloading software.' },
@@ -49,13 +46,18 @@ const SHOTS = [
   { id: 'settings', section: 'Settings & tools', title: 'Settings', description: 'Central menu for Controls, Network, Access, Software, App settings, and Developer tools.' },
   { id: 'controls', section: 'Settings & tools', title: 'Controls', description: 'Driving personality, device name, openpilot toggles, calibration status, and power actions.' },
   { id: 'network', section: 'Settings & tools', title: 'Network', description: 'Connected Wi-Fi status, compact network usage toggle, nearby networks, and Tailscale.' },
-  { id: 'access', section: 'Settings & tools', title: 'Access', description: 'Share device access by QR code, set the role of each authorized app, and revoke apps.' },
   { id: 'software', section: 'Settings & tools', title: 'Software', description: 'Installed program status, branch selector, software updates, VamOS updates, and factory reset.' },
   { id: 'developer', section: 'Settings & tools', title: 'Developer settings', description: 'Device public key, GitHub SSH keys, USB/UART password toggle, and onboarding reset.' },
   { id: 'parameters', section: 'Settings & tools', title: 'Parameters', description: 'Searchable live parameter editor with inline toggles, text inputs, and read-only values.' },
   { id: 'terminal', section: 'Settings & tools', title: 'Terminal', description: 'In-app SSH terminal connected directly to the device.' },
   { id: 'cabana', section: 'Settings & tools', title: 'Cabana', description: 'Live CAN bus signal viewer and DBC decoder streamed from the device.' },
   { id: 'app-settings', section: 'Settings & tools', title: 'App settings', description: 'Theme, distance units, app public key, custom API server URL, and app key reset.' },
+  // Access: share the device with more apps. Each app has a role.
+  { id: 'access', section: 'Access', title: 'Access', description: 'Share device access by QR code, set the role of each authorized app, and revoke apps.' },
+  { id: 'access-share-qr', section: 'Access', title: 'Share by QR code', description: 'An app with full access chooses the role, then shows a one-time code for the other app to scan.' },
+  { id: 'access-approve', section: 'Access', title: 'Allow access', description: 'After the scan, the app with full access chooses the role of the other app: full access, view and navigate, or recordings only.' },
+  { id: 'pair-qr', section: 'Access', title: 'Show QR code', description: 'A new app (for example a car screen) shows this code. An app with full access scans it and chooses the role.' },
+  { id: 'pair-scan', section: 'Access', title: 'Scan QR code', description: 'Scan the code that an app with full access shows. That app chose the role of this app.' },
 ]
 
 const shotById = new Map(SHOTS.map((shot) => [shot.id, shot]))
@@ -328,6 +330,17 @@ try {
   await page.getByRole('button', { name: 'Allow access' }).waitFor({ timeout: 20000 })
   await page.waitForTimeout(300)
   await saveShot(page, 'access-approve')
+  await page.goBack()
+  await page.goBack()
+  await page.getByRole('button', { name: 'Controls', exact: true }).waitFor()
+
+  // The app with full access chooses a role and shows a one-time code.
+  await page.getByRole('button', { name: 'Access', exact: true }).click()
+  await page.getByRole('button', { name: /Show QR/ }).click()
+  await page.getByLabel('Access', { exact: true }).waitFor()
+  await page.locator('.setup-step-media').first().waitFor({ timeout: 20000 })
+  await page.waitForTimeout(500)
+  await saveShot(page, 'access-share-qr')
   await page.goBack()
   await page.goBack()
   await page.getByRole('button', { name: 'Controls', exact: true }).waitFor()

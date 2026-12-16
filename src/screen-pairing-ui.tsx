@@ -46,7 +46,7 @@ export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPa
           },
           {
             title: 'Allow access',
-            detail: 'Tap Allow access in the paired app. This app then opens the device.',
+            detail: 'In the paired app, choose the access for this app (Full access, View and navigate, or Recordings only) and tap Allow access.',
             state: phase === 'connecting' ? 'active' : 'todo',
             children: phase === 'connecting' ? <StepStatus busy>Waiting for the device</StepStatus> : null,
           },

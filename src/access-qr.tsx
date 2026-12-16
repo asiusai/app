@@ -164,7 +164,7 @@ export function ReceiveAccessQR({ client, initialUrl, onPaired }: { client: AppC
           },
           {
             title: 'Connect',
-            detail: 'Tap Connect. The other app chose what this app can do on the device.',
+            detail: 'Tap Connect. The app that showed the code chose the access for this app: Full access, View and navigate, or Recordings only.',
             state: error && errorStep === 2 ? 'error' : device ? 'active' : 'todo',
             children: device ? (
               <>
