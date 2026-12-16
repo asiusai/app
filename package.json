@@ -10,6 +10,7 @@
     "fix": "biome check --config-path=biome.app.jsonc --write .",
     "test": "bun test",
     "screenshots": "bun tools/screenshots/capture.ts",
+    "screenshots:docs": "node scripts/capture-screenshots.mjs",
     "android:generate": "([ -d android ] || bunx cap add android)",
     "android:sync": "bun run android:generate && bunx cap sync android && bun run scripts/configure-android.ts && bun run android:assets",
     "android:assets": "bun scripts/native-assets.ts android",

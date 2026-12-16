@@ -437,6 +437,8 @@ select.settings-input {
   /* Cards and lists. A list is one card whose rows have hairlines between them. */
   .app-card {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     gap: var(--group-gap, 12px);
     padding: 14px;
     border-radius: 16px;
