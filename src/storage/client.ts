@@ -310,7 +310,7 @@ export class StorageClient {
   /** One download URL. A single file is a batch of one. */
   presignDownload = async (owner: string, request: { path: string; expiresIn?: number }) => (await this.presignDownloadBatch(owner, { paths: [request.path], expiresIn: request.expiresIn }))[0]!
 
-  presignDownloadBatch = async (owner: string, request: DownloadRequest) => DownloadUrls.parse(await this.request('POST', `/v1/${owner}/downloads`, DownloadRequest.parse(request))).urls
+  presignDownloadBatch = async (owner: string, request: DownloadRequest) => DownloadUrls.parse(await this.request('POST', `/v1/${owner}/downloads/presign`, DownloadRequest.parse(request))).urls
 
   downloadRange = async ({ owner, path, offset, length, download, signal }: { owner: string; path: string; offset: number; length: number; download?: PresignedUrl; signal?: AbortSignal }) => {
     const signed = download ?? (await this.presignDownload(owner, { path }))
