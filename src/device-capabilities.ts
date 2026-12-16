@@ -18,7 +18,7 @@ export function deviceFeatures(capabilities?: DeviceCapabilities) {
     live,
     localVideo: live && has('startLocalVideo', 'renewLocalVideo', 'stopLocalVideo', 'startLocalStream'),
     navigation,
-    /** Map, camera and sheet on Home. */
+    /** Live or navigation: a driving program. */
     drivingHome: live || navigation,
     /** Program terms and training pages. Service registration is a device feature. */
     onboarding: has('getOnboarding', 'acceptTerms', 'completeTraining', 'resetOnboarding'),

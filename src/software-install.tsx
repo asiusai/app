@@ -50,10 +50,12 @@ type Props = {
   /** Install progress from the device live state. */
   progress?: SoftwareInstall | null
   onInstalled: () => void
+  /** Device sections that need no program, below the choice. */
+  children?: ReactNode
 }
 
 /** The device has no software. The user chooses a repository and a branch, then installs it. */
-export function ChooseSoftware({ install, branches, connected, busy, progress, onInstalled }: Props) {
+export function ChooseSoftware({ install, branches, connected, busy, progress, onInstalled, children }: Props) {
   const [source, setSource] = useState<'default' | 'other'>('default')
   const [url, setUrl] = useState('')
   const [lookup, setLookup] = useState<Lookup>()
@@ -210,6 +212,7 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
             </Button>
           </>
         )}
+        {children}
       </div>
     </section>
   )

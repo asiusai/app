@@ -43,7 +43,7 @@ const client = { callMethod: (device, method, args) => window.deviceRpc({method,
 async function render() {
   const payload = await window.deviceState();
   root.render(React.createElement('div', {className: 'device-app theme-dark', style: {'--device-header-height': '76px'}}, React.createElement(NavigationHome,
-    {client, device:'fixture', home:{connected:true, softwareUpdate:{}, liveState:{...payload, receivedAt:Date.now()}}, active:true, camera:false, liveCamera:'road', onCycleCamera(){}, onDriverCamera(){}, onNavigate(){}},
+    {client, device:'fixture', home:{connected:true, softwareUpdate:{}, liveState:{...payload, receivedAt:Date.now()}}, active:true, camera:false, search:true, liveCamera:'road', onCycleCamera(){}, onDriverCamera(){}, onNavigate(){}},
     React.createElement('div', {className:'device-home'}))));
 }
 setInterval(render, 200); render();`

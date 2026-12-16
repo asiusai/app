@@ -128,6 +128,8 @@ type Props = {
   active: boolean
   /** Shows the live camera instead of the map in the top view. */
   camera: boolean
+  /** The program provides destination search and routes. */
+  search: boolean
   liveCamera: AthenaCamera
   onSwipeCamera: (step: 1 | -1) => void
   onCycleCamera: () => void
@@ -144,7 +146,7 @@ function HomeSheet({ sidebar, children }: { sidebar?: HTMLElement | null; childr
   return sidebar ? createPortal(sheet, sidebar) : sheet
 }
 
-export default function NavigationHome({ client, device, home, active, camera, liveCamera, onSwipeCamera, onCycleCamera, onDriverCamera, onNavigate, sidebar, viewSwitch, liveView, children }: Props) {
+export default function NavigationHome({ client, device, home, active, camera, search, liveCamera, onSwipeCamera, onCycleCamera, onDriverCamera, onNavigate, sidebar, viewSwitch, liveView, children }: Props) {
   const [now, setNow] = useState(Date.now)
   const swipeTarget = useRef(onSwipeCamera)
   swipeTarget.current = onSwipeCamera
@@ -247,7 +249,7 @@ export default function NavigationHome({ client, device, home, active, camera, l
   }, [searchOpen, busy, draft])
   // biome-ignore lint/correctness/useExhaustiveDependencies: recentAttempt explicitly retries a failed device read
   useEffect(() => {
-    if (!active || !showDestinations || !home.connected) return
+    if (!active || !search || !showDestinations || !home.connected) return
     let cancelled = false
     setRecent({ device })
     void recentDestinations(client, device)
@@ -260,7 +262,7 @@ export default function NavigationHome({ client, device, home, active, camera, l
     return () => {
       cancelled = true
     }
-  }, [client, device, active, showDestinations, home.connected, recentAttempt])
+  }, [client, device, active, search, showDestinations, home.connected, recentAttempt])
   useEffect(() => {
     setResults([])
     setSearched(false)
@@ -603,7 +605,7 @@ export default function NavigationHome({ client, device, home, active, camera, l
               </div>
             </div>
           </div>
-        ) : (
+        ) : !search ? null : (
           <div ref={searchArea} className={`navigation-search-area ${searchOpen ? 'is-open' : ''}`}>
             <div className="navigation-search">
               <Search size={22} />

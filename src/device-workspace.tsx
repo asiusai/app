@@ -121,8 +121,11 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
   useEffect(() => {
     if (showHome || sidebar) setHomeOpened(true)
   }, [showHome, sidebar])
-  const drivingHome = !softwareMissing && !!features?.drivingHome
-  const showLive = !setupRequired && showHome && view === 'camera' && drivingHome && !!features?.live
+  // Home keeps the map and status section whenever software is installed or not yet known.
+  // The camera and destination search appear when the program provides their methods.
+  const drivingHome = !softwareMissing
+  const liveAvailable = drivingHome && !!features?.live
+  const showLive = !setupRequired && showHome && view === 'camera' && liveAvailable
   const showRoute = activeTab === 'routes' && !!routePreview
   const [landscape, setLandscape] = useState(() => matchMedia('(orientation: landscape) and (pointer: coarse)').matches)
   useEffect(() => {
@@ -170,7 +173,7 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
     ),
   })
   if (!enabled) return <div className="flex min-h-0 flex-1 flex-col">{content}</div>
-  const viewSwitch = showHome && drivingHome && features?.live && !setupRequired && !registrationRequired ? (
+  const viewSwitch = showHome && liveAvailable && !setupRequired && !registrationRequired ? (
     <ViewSwitch view={view} label="Top view" onMap={() => setView('map')} onCamera={() => (view === 'camera' ? cycleCamera() : setView('camera'))} />
   ) : null
   return (
@@ -185,6 +188,7 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
         {registrationRequired && showHome ? (
           <ServiceRegistration key={device} client={client} device={device} connected={home.connected} onRegistered={registration.complete} />
         ) : softwareMissing && showHome ? (
+          // Without a program, Home offers software and keeps the device sections that need none.
           <ChooseSoftware
             key={device}
             connected={home.connected}
@@ -193,11 +197,9 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
             branches={async (url) => SoftwareBranches.parse(await client.callMethod(device, 'getSoftwareBranches', { url }, 70_000))}
             install={(url, branch) => client.callMethod(device, 'installSoftware', { url, ...(branch ? { branch } : {}) }, 900_000)}
             onInstalled={onSoftwareChange}
-          />
-        ) : !softwareMissing && !drivingHome && showHome && !setupRequired && !registrationRequired ? (
-          <div className="device-page" role="region" aria-label="Home">
+          >
             <DeviceHome info={home} onControls={onSettings} onRoutes={onRoute} onShare={onShare} personality={personality} />
-          </div>
+          </ChooseSoftware>
         ) : null}
         {drivingHome && !setupRequired && !registrationRequired && homeOpened ? (
           <NavigationHome
@@ -209,6 +211,7 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
             sidebar={sidebar ? sidebarElement : null}
             viewSwitch={sidebar ? viewSwitch : null}
             camera={showLive}
+            search={!!features?.navigation}
             liveCamera={liveCamera}
             onSwipeCamera={swipeCamera}
             onCycleCamera={cycleCamera}

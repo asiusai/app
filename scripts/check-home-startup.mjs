@@ -36,11 +36,12 @@ const client = {
   },
 };
 const root = ReactDOM.createRoot(document.getElementById('root'));
-let state = {device:'startup-device', connected:true, onboarding:undefined, installed:true};
+let state = {device:'startup-device', connected:true, onboarding:undefined, installed:true, program:'running'};
 window.renderWorkspace = (next = {}) => {
   state = {...state, ...next};
-  const {device, connected, onboarding, installed} = state;
-  const features = deviceFeatures(installed ? capabilities : {...capabilities, program:null, software:null});
+  const {device, connected, onboarding, installed, program} = state;
+  // program: 'running' reports its methods, 'stopped' is installed but not connected to the agent, 'unknown' has no capability reply yet.
+  const features = deviceFeatures(!installed ? {...capabilities, program:null, software:null} : program === 'stopped' ? {...capabilities, program:null} : program === 'unknown' ? undefined : capabilities);
   root.render(React.createElement('div', {className:'device-app theme-dark', style:{height:'100dvh', display:'flex', flexDirection:'column'}}, React.createElement(DeviceWorkspace, {
     key:device, enabled:true, client, device, networkConnected:connected,
     home:{connected, softwareUpdate:{}, software:installed ? software : null, features, liveState:{receivedAt:Date.now(), onboarding, services:{deviceState:{started:false}}}},
@@ -78,10 +79,27 @@ try {
   await page.getByRole('textbox', {name:'Search destinations'}).waitFor()
   assert.equal(await page.getByRole('heading', {name:'Terms and services'}).count(), 0)
 
+  // Installed software keeps the Home map and status, also before the capability reply and while the program is stopped.
+  // The camera and destination search need the program methods.
+  for (const program of ['unknown', 'stopped']) {
+    await page.evaluate(program => window.renderWorkspace({device:'program-' + program, connected:true, onboarding:undefined, program}), program)
+    await page.locator('.navigation-map').waitFor()
+    await page.locator('.home-hud').waitFor()
+    await page.getByRole('button', {name:'Drives'}).waitFor()
+    assert.equal(await page.getByRole('textbox', {name:'Search destinations'}).count(), 0, program)
+    assert.equal(await page.getByRole('button', {name:'Camera', exact:true}).count(), 0, program)
+  }
+  await page.evaluate(() => window.renderWorkspace({device:'program-running', program:'running'}))
+  await page.getByRole('textbox', {name:'Search destinations'}).waitFor()
+  await page.getByRole('button', {name:'Camera', exact:true}).waitFor()
+
   // A device without software offers asiusai/openpilot first, reads its branches, and installs the chosen branch.
   await page.evaluate(() => window.renderWorkspace({device:'empty-device', connected:true, onboarding:undefined, installed:false}))
   await page.getByRole('heading', {name:'Choose software'}).waitFor()
   assert.equal(await page.locator('.navigation-map').count(), 0)
+  // Device sections that need no program stay on Home.
+  await page.getByRole('button', {name:'Drives'}).waitFor()
+  await page.getByRole('button', {name:'Settings'}).waitFor()
   assert(await page.getByRole('radio', {name:/openpilot/}).isChecked())
   const branch = page.getByRole('combobox', {name:'Branch'})
   await branch.waitFor()
@@ -107,7 +125,7 @@ try {
   assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.method === 'installSoftware'))).map(call => call.params), [{url:'https://example.com/owner/program.git', branch:'main'}, {url:'https://example.com/owner/program.git', branch:'main'}])
   assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.method === 'getSoftwareBranches'))).map(call => call.params.url), ['asiusai/openpilot', 'owner/missing', 'https://example.com/owner/program.git'])
   assert.deepEqual(errors, [])
-  console.log(JSON.stringify({passed:true, stableMap:true, deviceSwitch:true, requiredSetup:true, disconnected:true, chooseSoftware:true}))
+  console.log(JSON.stringify({passed:true, stableMap:true, deviceSwitch:true, requiredSetup:true, disconnected:true, programStates:true, chooseSoftware:true}))
 } catch (error) {
   await page.screenshot({path:'/tmp/asius-home-startup-failed.png'})
   console.error(errors)

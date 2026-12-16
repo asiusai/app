@@ -36,7 +36,7 @@ const client = {navigationToken: async () => 'test-proof', callMethod: async (de
 const root = ReactDOM.createRoot(document.getElementById('root'));
 function render() {
   root.render(e('div', {className: 'device-app theme-dark', style: {'--device-header-height': '76px'}},
-    e(NavigationHome, {key: generation, client, device: 'fixture', home, active: true, camera: false, liveCamera: 'road', onCycleCamera() {}, onDriverCamera() {}, onNavigate() {}},
+    e(NavigationHome, {key: generation, client, device: 'fixture', home, active: true, camera: false, search: true, liveCamera: 'road', onCycleCamera() {}, onDriverCamera() {}, onNavigate() {}},
       e('div', {className: 'device-home'}, e('strong', null, 'openpilot')))));
 }
 function refresh() {
