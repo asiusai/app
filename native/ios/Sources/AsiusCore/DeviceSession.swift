@@ -410,7 +410,8 @@ import Foundation
     }
     public func call(peer: String, method: String, params: Any? = nil, timeout: Double = 10) async throws -> Any {
         try require(peers[peer] != nil, "Device is not paired")
-        let networkOnly = method == "startStream"
+        let hasLease = (params as? SessionObject)?["lease"] as? String != nil
+        let networkOnly = method == "startStream" && !hasLease
         let kind = !networkOnly && bleAuthorized && ble.peer == peer ? "bluetooth" : "web"
         try require(!networkOnly || relayReady, "Connect to the internet for video")
         var body: SessionObject = ["jsonrpc": "2.0", "method": method]

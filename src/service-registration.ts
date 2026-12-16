@@ -1,5 +1,4 @@
-import { z } from 'zod'
-import { RegistrationStatus, responseErrorCode, type ErrorCode } from '@asiusai/api/schema'
+import { RegistrationStatus } from '@asiusai/api/schema'
 import type { AppClient } from './app-client.ts'
 import { methodUnavailable } from './device-errors.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
@@ -25,33 +24,17 @@ export async function registrationStatus(device: string, signal?: AbortSignal): 
   return RegistrationStatus.parse(await response.json()).registered
 }
 
-/** The device signs its registration request (VamOS agent getServiceRegistration), including its factory certificate. */
-const SignedRegistration = z.object({ authorization: z.string().startsWith('Asius ').max(16384), body: z.string().max(16384) })
-const REGISTRATION_ERRORS: Partial<Record<ErrorCode, string>> = {
-  rate_limited: 'Too many activation attempts. Please retry later.',
-  forbidden: 'Service activation was refused. Try again.',
-  clock_skew: 'The device clock is wrong. Connect the device to the internet and try again.',
-  factory_certificate_required: 'This device has no factory certificate. Contact support@asius.ai.',
-  factory_certificate_invalid: 'The factory certificate of this device is invalid. Contact support@asius.ai.',
-  factory_certificate_mismatch: 'The factory certificate belongs to another device. Contact support@asius.ai.',
-}
-
-export async function registerDevice(client: Pick<AppClient, 'callMethod'>, device: string, signal?: AbortSignal) {
-  const signed = SignedRegistration.safeParse(await callServiceMethod(client, device, 'getServiceRegistration', { terms: serviceTermsVersion }))
-  if (!signed.success) throw new Error('Update VamOS before you enable Asius services.')
-  const response = await fetch(`${registrationOrigin}/v1/devices/${encodeURIComponent(device)}/registration`, {
-    method: 'POST',
-    headers: { authorization: signed.data.authorization, 'content-type': 'application/json' },
-    body: signed.data.body,
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
-  })
-  if (response.ok) return
-  throw new Error(REGISTRATION_ERRORS[await responseErrorCode(response)] ?? 'Cannot enable services. Please retry.')
-}
-
-export async function configureServices(client: Pick<AppClient, 'callMethod'>, device: string, values: ServerUrls) {
+export async function configureServices(client: Pick<AppClient, 'callMethod'>, device: string, values: ServerUrls, terms?: string) {
   const urls = normalizeServerUrls(values)
-  await callServiceMethod(client, device, 'setServiceHosts', urls)
+  await callServiceMethod(client, device, 'setSettings', { settings: { ApiHost: urls.api } })
+  try {
+    await client.callMethod(device, 'setStorageHost', terms ? { storage: urls.storage, terms } : { storage: urls.storage })
+  } catch (error) {
+    if (!methodUnavailable(error) || terms) {
+      if (methodUnavailable(error)) throw new Error('Install or update openpilot before you enable Asius storage services.')
+      throw error
+    }
+  }
   if (device === DEMO_DEVICE_PUBLIC_KEY) return false
   saveServerUrls(urls)
   return urls.api !== serverUrls.api || urls.storage !== serverUrls.storage

@@ -24,6 +24,6 @@ export async function getAsiusSharing(callMethod: CallMethod) {
 
 export async function setAsiusSharing(callMethod: CallMethod, enabled: boolean) {
   const keys = await asiusSharingKeys()
-  if (enabled) await callMethod('addStoragePeer', { publicKey: keys.sharingPublicKey, storagePublicKey: keys.sharingStoragePublicKey, label: ASIUS_SHARING_LABEL })
+  if (enabled) await callMethod('setAuthorizedPeer', { publicKey: keys.sharingPublicKey, role: 'storage', storagePublicKey: keys.sharingStoragePublicKey, label: ASIUS_SHARING_LABEL })
   else await callMethod('removeAuthorizedPeer', { publicKey: keys.sharingPublicKey })
 }

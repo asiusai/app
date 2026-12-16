@@ -9,7 +9,7 @@ type LocalWifi = {
 }
 const wifi = registerPlugin<LocalWifi>('LocalVideoWifi')
 
-export type LocalStreamRequest = Omit<DeviceMethodParams<'startLocalStream'>, 'lease'>
+export type LocalStreamRequest = Omit<DeviceMethodParams<'startStream'>, 'lease'>
 
 /** The device hotspot needs the native Wi-Fi plugin and a session that works without internet. */
 export const canUseLocalVideo = (client: AppClient, device: string) => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('LocalVideoWifi') && client.transportConnected('bluetooth', device)
@@ -78,7 +78,7 @@ export class LocalVideoConnection {
   async startStream(request: LocalStreamRequest): Promise<RTCSessionDescriptionInit> {
     if (this.failure) throw this.failure
     if (this.closed || !this.lease) throw new Error('Device Wi-Fi closed')
-    const answer = DEVICE_METHODS.startLocalStream.result.parse(await this.client.callMethod(this.device, 'startLocalStream', { lease: this.lease, ...request }, 45000))
+    const answer = DEVICE_METHODS.startStream.result.parse(await this.client.callMethod(this.device, 'startStream', { lease: this.lease, ...request }, 45000))
     if (this.closed || !this.lease) throw new Error('Device Wi-Fi closed')
     // The native plugin carries the stream over the device network; the app's internet stays on the phone's other network.
     const routed = await this.nativeWifi.routeAnswer({ session: this.lease, sdp: answer.sdp })

@@ -25,7 +25,7 @@ export function deviceFeatures(capabilities?: DeviceCapabilities) {
     parameters,
     telemetry,
     live,
-    localVideo: live && has('startLocalVideo', 'renewLocalVideo', 'stopLocalVideo', 'startLocalStream'),
+    localVideo: live && has('startLocalVideo', 'renewLocalVideo', 'stopLocalVideo'),
     navigation,
     /** Live or navigation: a driving program. */
     drivingHome: live || navigation,

@@ -412,7 +412,7 @@ export class WebAppClient {
 
   callMethod = (to: string, method: string, params?: unknown, timeout = 10_000) => {
     if (!(method in DEVICE_METHODS)) return Promise.reject(new Error(`Unknown device method: ${method}`))
-    const networkOnly = method === 'startStream'
+    const networkOnly = method === 'startStream' && !(typeof params === 'object' && params !== null && 'lease' in params && typeof (params as { lease?: unknown }).lease === 'string')
     if (networkOnly && !this.transportConnected('web')) return Promise.reject(new Error('Connect to the internet to watch live video.'))
     const transport = !networkOnly && this.bluetooth.get(to)?.connected ? this.bluetooth.get(to)! : this.relay
     const api = this.getRpc(transport, to)

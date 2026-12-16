@@ -60,14 +60,15 @@ test('preview transfers alternatives without starting navigation and rejects tam
         expect(args).toEqual(destination)
         return { revision: corrupt ? '0'.repeat(64) : revision, origin: { latitude: 59, longitude: 24 }, lastKnown: true }
       }
-      expect(method).toBe('getNavigationPreview')
+      expect(method).toBe('getNavigationRoute')
+      expect(args.preview).toBe(true)
       return { revision: args.revision, offset: 0, total: packed.length, chunk: packed.toString('base64'), nextOffset: packed.length, done: true }
     },
   } as unknown as AppClient
   const result = await readDevicePreview(client, 'device', destination, new AbortController().signal)
   expect(result.routes).toHaveLength(2)
   expect(result.routes[1].duration).toBe(40)
-  expect(calls).toEqual(['previewNavigation', 'getNavigationPreview'])
+  expect(calls).toEqual(['previewNavigation', 'getNavigationRoute'])
   corrupt = true
   await expect(readDevicePreview(client, 'device', destination, new AbortController().signal)).rejects.toThrow('integrity')
   calls.length = 0

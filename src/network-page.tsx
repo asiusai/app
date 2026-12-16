@@ -143,7 +143,7 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
             <div className="wifi-list-heading">
               <h3 className="settings-label">Wi-Fi networks</h3>
               {/* Spins while the first network list loads and while a scan runs. */}
-              <IconButton className="wifi-scan" label={scanning ? 'Scanning for Wi-Fi networks' : 'Scan for Wi-Fi networks'} onClick={() => void networkAction('refresh', 'refreshNetworks')} disabled={locked || scanning}>
+              <IconButton className="wifi-scan" label={scanning ? 'Scanning for Wi-Fi networks' : 'Scan for Wi-Fi networks'} onClick={() => void networkAction('refresh', 'getNetworkState', { scan: true })} disabled={locked || scanning}>
                 <RefreshCw size={17} className={scanning ? 'animate-spin' : ''} aria-hidden="true" />
               </IconButton>
             </div>

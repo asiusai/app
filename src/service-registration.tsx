@@ -5,7 +5,7 @@ import { deviceErrorMessage } from './device-errors.ts'
 import { hostedServerUrls, normalizeServerUrls, serverUrls, usesHostedServices } from './server-urls.ts'
 import { SettingsField, SettingsInput } from './settings-fields.tsx'
 import { Button } from './ui.tsx'
-import { configureServices, registerDevice, registrationOrigin, serviceTermsUrl, serviceTermsVersion } from './service-registration.ts'
+import { configureServices, registrationOrigin, serviceTermsUrl, serviceTermsVersion } from './service-registration.ts'
 import './onboarding.css'
 
 type Mode = 'hosted' | 'local' | 'custom'
@@ -51,8 +51,8 @@ export function ServiceRegistration({ client, device, connected, onRegistered }:
     setError('')
     try {
       const selected = normalizeServerUrls(selectedUrls)
-      reload.current = await configureServices(client, device, selected)
       if (!usesHostedServices(selected)) {
+        reload.current = await configureServices(client, device, selected)
         if (reload.current) window.location.reload()
         return
       }
@@ -61,7 +61,7 @@ export function ServiceRegistration({ client, device, connected, onRegistered }:
       const config = await response.json()
       if (!config.configured) throw new Error('Service sign-up is not configured. Try again or choose Bluetooth only.')
       if (config.terms !== serviceTermsVersion) throw new Error('Asius services use other terms than this app. Update the app or try again later.')
-      await registerDevice(client, device)
+      reload.current = await configureServices(client, device, selected, serviceTermsVersion)
       if (alive.current) complete.current()
     } catch (failure) {
       if (alive.current) setError(deviceErrorMessage(failure) || 'Cannot enable services. Try again.')

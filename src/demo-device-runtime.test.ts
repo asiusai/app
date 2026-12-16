@@ -134,7 +134,7 @@ test('demo Wi-Fi, updates, reboot, calibration and setup have confirmed state tr
   expect(await call('connectNetwork', { ssid: 'Garage', password: 'demo-password' })).toBeNull()
   await call('setNetworkMetered', { metered: 'metered' })
   await expect(call('setNetworkMetered', { metered: 1 })).rejects.toThrow()
-  expect(await call('refreshNetworks')).toMatchObject({ networkType: 'wifi', wifi: { ssid: 'Garage', status: 'connected' }, metered: 'metered' })
+  expect(await call('getNetworkState', { scan: true })).toMatchObject({ networkType: 'wifi', wifi: { ssid: 'Garage', status: 'connected' }, metered: 'metered' })
   await call('disconnectNetwork')
   expect(await call('getNetworkState')).toMatchObject({ networkType: 'none', wifi: { ssid: null, status: 'disconnected' } })
   await call('connectNetwork', { ssid: 'Garage' })
@@ -150,7 +150,7 @@ test('demo Wi-Fi, updates, reboot, calibration and setup have confirmed state tr
   await call('installSoftwareUpdate')
   expect(device.connected).toBe(false)
   advance(1500)
-  expect(await call('getVersion')).toMatchObject({ version: '1.0.1-demo' })
+  expect(device.snapshot().version).toMatchObject({ version: '1.0.1-demo' })
   await call('resetOnboarding')
   expect(device.snapshot().onboarding.complete).toBe(false)
   await call('acceptTerms', { version: 'demo' })
@@ -177,10 +177,9 @@ test('factory reset waits for the busy lock and removes software and every paire
   expect(await call('factoryReset')).toBeNull()
   advance(2000)
   expect(device.peers.size).toBe(0)
-  await expect(call('getVersion')).rejects.toThrow('offline')
+  await expect(call('getCapabilities')).rejects.toThrow('offline')
   device.addPeer('app')
-  // getVersion and getParams belong to the program.
-  await expect(call('getVersion')).rejects.toThrow('Method not available')
+  // getParams belongs to the program.
   expect(await call('getCapabilities')).toMatchObject({ os: { version: '18.17' }, program: null, software: null })
   expect(((await call('getCapabilities')) as { os: { methods: string[] } }).os.methods).toContain('getSettings')
   await expect(call('getParams', { names: ['IsMetric'] })).rejects.toThrow('Method not available')
@@ -308,7 +307,6 @@ test('demo starts with its program, uninstalls it, and installs a chosen reposit
   expect(empty.softwareUpdate).toBeUndefined()
   const missing = (await call('startStream', { sdp: '', cameras: [], bridgeServicesOut: [] }).catch((error: unknown) => error)) as DeviceRpcError
   expect(missing.code).toBe(METHOD_NOT_AVAILABLE)
-  expect(await call('getSoftware')).toEqual({ installed: null, install: { state: 'idle' } })
   expect(await call('getSoftwareBranches', { url: 'asiusai/openpilot' })).toEqual({ url: DEMO_SOFTWARE_URL, default: 'master', branches: ['master', 'release'] })
   expect(await call('getSoftwareBranches', { url: `${DEMO_SOFTWARE_URL}.git` })).toMatchObject({ default: 'master' })
   await expect(call('getSoftwareBranches', { url: 'owner/unknown' })).rejects.toThrow('Cannot read the repository')
@@ -318,8 +316,6 @@ test('demo starts with its program, uninstalls it, and installs a chosen reposit
   expect(await call('installSoftware', { url: 'https://example.com/owner/other.git', branch: 'main' })).toMatchObject({ url: 'https://example.com/owner/other.git', branch: 'main' })
   expect(((await call('getCapabilities')) as { software: { url: string } }).software.url).toBe('https://example.com/owner/other.git')
   expect(device.snapshot().version).toMatchObject({ branch: 'main' })
-  expect(await call('checkOsUpdate')).toEqual({ current: '18.17', available: null, state: null })
-  await expect(call('installOsUpdate')).rejects.toThrow('No VamOS update')
 })
 
 test('demo runs openpilot and serves its onboarding pages with a driver view face check', async () => {
@@ -338,5 +334,5 @@ test('demo runs openpilot and serves its onboarding pages with a driver view fac
   expect(device.snapshot().services.driverMonitoringState.visionPolicyState.faceDetected).toBe(true)
   await save({ IsDriverViewEnabled: false })
   expect(device.snapshot().services.driverMonitoringState).toBeUndefined()
-  await expect(call('getServiceRegistration', { terms: '2026-12-15' })).rejects.toThrow('does not register')
+  await expect(call('setStorageHost', { storage: 'https://storage.asius.ai', terms: '2026-12-15' })).rejects.toThrow('does not register')
 })

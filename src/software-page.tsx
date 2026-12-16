@@ -5,9 +5,8 @@ import { SoftwareErrorNotice } from './software-error.tsx'
 import { Button, Select } from './ui.tsx'
 import { displayMinute } from './settings-format.tsx'
 import { softwareName } from './device-home.tsx'
-import { busyMessage, deviceErrorMessage, methodUnavailable } from './device-errors.ts'
+import { busyMessage, deviceErrorMessage } from './device-errors.ts'
 import type { AppSession } from './use-app-session.ts'
-import type { DeviceMethodResult } from './device-methods.ts'
 
 type Session = Pick<AppSession, 'busyRestricted' | 'deviceBusy' | 'deviceControlsDisabled' | 'deviceHome' | 'features' | 'settings' | 'callMethod' | 'forgetDevice' | 'refreshCapabilities' | 'setMode' | 'to'>
 
@@ -236,37 +235,13 @@ function ProgramCard({ session }: { session: Session }) {
   )
 }
 
-/** VamOS version, system update, and factory reset. */
+/** VamOS version, update status, and factory reset. */
 function SystemUpdate({ session }: { session: Session }) {
-  const { deviceHome, busyRestricted, deviceControlsDisabled } = session
+  const { deviceHome, busyRestricted } = session
   const osUpdate = deviceHome.osUpdate ?? undefined
-  const [busy, setBusy] = useState('')
-  const [result, setResult] = useState('')
-  const [error, setError] = useState('')
   const [resetState, setResetState] = useState('')
   const [resetError, setResetError] = useState('')
   const progress = typeof osUpdate?.progress === 'number' && ['writing', 'verified', 'ready'].includes(osUpdate.state ?? '') ? Math.round(osUpdate.progress) : undefined
-  const [found, setFound] = useState(false)
-  const installable = found || osUpdate?.state === 'verified'
-  async function run(action: 'check' | 'install') {
-    setBusy(action)
-    setError('')
-    setResult('')
-    try {
-      if (action === 'check') {
-        const { available } = (await session.callMethod('checkOsUpdate')) as DeviceMethodResult<'checkOsUpdate'>
-        setFound(!!available)
-        setResult(available ? `VamOS ${available.version} is available.` : 'VamOS is up to date.')
-      } else {
-        await session.callMethod('installOsUpdate')
-        setFound(false)
-      }
-    } catch (failure) {
-      setError(methodUnavailable(failure) ? 'This device cannot update VamOS from the app.' : deviceErrorMessage(failure))
-    } finally {
-      setBusy('')
-    }
-  }
   async function factoryReset() {
     const device = session.to
     if (!window.confirm('Factory reset this device? This erases installed software, local recordings, settings, saved networks and SSH keys. All apps lose device access. Pair again after it restarts.')) return
@@ -305,29 +280,9 @@ function SystemUpdate({ session }: { session: Session }) {
           <div className="h-full rounded-full bg-[var(--sheet-green)] transition-[width]" style={{ width: `${progress}%` }} />
         </div>
       ) : null}
-      <div className="flex gap-2">
-        <Button variant="secondary" className="flex-1" onClick={() => void run('check')} disabled={deviceControlsDisabled || !!busy}>
-          <RefreshCw size={16} className={busy === 'check' ? 'animate-spin' : ''} /> {busy === 'check' ? 'Checking…' : 'Check'}
-        </Button>
-        {installable ? (
-          <Button variant="primary" className="flex-[1.5]" onClick={() => void run('install')} disabled={busyRestricted || !!busy}>
-            <Package size={16} /> Install & restart
-          </Button>
-        ) : null}
-      </div>
-      {result ? (
-        <p role="status" className="text-sm text-[var(--sheet-muted)]">
-          {result}
-        </p>
-      ) : null}
       {osUpdate?.state === 'failed' && osUpdate.error ? (
         <p className="app-notice is-error" role="alert">
           {osUpdate.error}
-        </p>
-      ) : null}
-      {error ? (
-        <p className="app-notice is-error" role="alert">
-          {error}
         </p>
       ) : null}
       <Button variant="danger" className="w-full" onClick={() => void factoryReset()} disabled={busyRestricted || !!resetState}>

@@ -487,7 +487,8 @@ class DeviceSession private constructor(private val context: Context) {
         finally { pending.remove(id) }
     }
     suspend fun call(peer: String, method: String, params: Any?, timeout: Long): Any? {
-        val networkOnly = method == "startStream"
+        val hasLease = (params as? JSONObject)?.optString("lease", "").orEmpty().isNotEmpty()
+        val networkOnly = method == "startStream" && !hasLease
         val kind = if (!networkOnly && bleAuthorized && ble?.peer == peer) "bluetooth" else "web"
         check(!networkOnly || relayReady) { "Connect to the internet for video" }
         return request(peer, JSONObject().put("jsonrpc", "2.0").put("method", method).apply { if (params != null && params != JSONObject.NULL) put("params", params) }, kind, timeout.coerceIn(100, 180000))

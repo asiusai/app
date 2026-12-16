@@ -13,7 +13,7 @@ function setup() {
     callMethod: async (_device: string, method: string, params: unknown) => {
       calls.push([method, params])
       if (method === 'startLocalVideo') return details
-      if (method === 'startLocalStream') return { sdp: 'answer 192.168.43.1', type: 'answer' }
+      if (method === 'startStream') return { sdp: 'answer 192.168.43.1', type: 'answer' }
       return { success: 1 }
     },
   } as unknown as AppClient
@@ -40,7 +40,7 @@ test('device Wi-Fi joins once, signals over the device session, routes the answe
   expect(joins).toEqual([{ ssid: details.ssid, password: details.password, session: details.lease }])
   const answer = await link.startStream(request)
   expect(answer).toEqual({ type: 'answer', sdp: 'answer 127.0.0.1' })
-  expect(calls[1]).toEqual(['startLocalStream', { lease: details.lease, ...request }])
+  expect(calls[1]).toEqual(['startStream', { lease: details.lease, ...request }])
   await link.release()
   expect(link.released).toBe(true)
   expect(leaves).toEqual([{ session: details.lease }])

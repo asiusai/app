@@ -1,4 +1,4 @@
-/** JSON-RPC error codes of the VamOS agent (vamos docs/agent.md). Match on codes only: messages are for people. */
+/** JSON-RPC error codes of vamosd (vamos docs/vamosd.md). Match on codes only: messages are for people. */
 export const METHOD_NOT_AVAILABLE = -32601
 export const INVALID_PARAMS = -32602
 export const DEVICE_BUSY = -32001

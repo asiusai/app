@@ -1,4 +1,4 @@
-/** Protocol versions, one constant each. Registry: vamos docs/agent.md. The current numbers are final for 1.0. */
+/** Protocol versions, one constant each. Registry: vamos docs/vamosd.md. The current numbers are final for 1.0. */
 
 /** App session messages (field v): src/device/session.ts. */
 export const SESSION_PROTOCOL = 7

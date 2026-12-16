@@ -30,7 +30,7 @@
     "postinstall": "bun scripts/prepare-capnp.ts"
   },
   "dependencies": {
-    "@asiusai/api": "github:asiusai/api#dd22e50486ec28c0377908b31848d20eb037e41d",
+    "@asiusai/api": "github:asiusai/api#7f28f16d643187190f1c43c18219cba85e49bc71",
     "@capacitor-community/bluetooth-le": "8.2.0",
     "@capacitor/app": "8.0.0",
     "@capacitor/core": "8.5.3",

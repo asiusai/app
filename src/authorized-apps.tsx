@@ -56,7 +56,7 @@ export const AuthorizedApps = ({
     setBusy(true)
     setError('')
     try {
-      await callMethod('setPeerRole', { publicKey, role })
+      await callMethod('setAuthorizedPeer', { publicKey, role })
       if (publicKey === appPublicKey) onSelfRoleChange()
       if (request === generation.current) setPeers((current) => current?.map((peer) => (peer.publicKey === publicKey ? { ...peer, role } : peer)))
     } catch (error) {

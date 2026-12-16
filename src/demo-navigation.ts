@@ -125,8 +125,8 @@ export class DemoNavigation {
   state() {
     return this.active ? { status: 'ready' as const, destination: this.destination, revision: this.active.revision, origin: this.active.origin, lastKnown: false, compressedBytes: this.active.bytes.length } : { status: 'idle' as const }
   }
-  chunk(method: 'getNavigationRoute' | 'getNavigationPreview', revision: string, offset = 0) {
-    const value = method === 'getNavigationRoute' ? this.active : this.previews.get(revision)
+  chunk(revision: string, offset = 0, preview = false) {
+    const value = preview ? this.previews.get(revision) : this.active
     if (!value || value.revision !== revision || ('expires' in value && value.expires <= this.clock())) throw new Error('Route revision is unavailable')
     if (offset % 3072 || offset < 0 || offset >= value.bytes.length) throw new Error('Invalid route offset')
     const bytes = value.bytes.subarray(offset, offset + 3072)

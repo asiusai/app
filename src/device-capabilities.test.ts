@@ -54,8 +54,8 @@ test('getCapabilities lists the agent and program methods', () => {
   const bare = { role: 'write' as const, os, program: null, software: null }
   expect(hasDeviceMethod(bare, 'getNetworkState')).toBe(true)
   expect(hasDeviceMethod(bare, 'installSoftware')).toBe(true)
-  // Service registration is device-level: the agent signs it without a program.
-  expect(hasDeviceMethod(bare, 'getServiceRegistration')).toBe(true)
+  // VamOS settings are device-level: vamosd owns them without a program.
+  expect(hasDeviceMethod(bare, 'setSettings')).toBe(true)
   expect(hasDeviceMethod(bare, 'getOnboarding')).toBe(false)
   expect(hasDeviceMethod(bare, 'startStream')).toBe(false)
   expect(hasDeviceMethod(capabilities, 'getMessage')).toBe(true)

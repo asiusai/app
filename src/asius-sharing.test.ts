@@ -16,13 +16,13 @@ test('Share with Asius adds and removes the Asius key as a storage peer', async 
   const callMethod = mock(async (method: string, params?: unknown) => {
     const value = params as { publicKey: string }
     if (method === 'getAuthorizedPeers') return { peers }
-    if (method === 'addStoragePeer') peers.push({ publicKey: value.publicKey })
+    if (method === 'setAuthorizedPeer') peers.push({ publicKey: value.publicKey })
     if (method === 'removeAuthorizedPeer') peers.splice(peers.findIndex((peer) => peer.publicKey === value.publicKey), 1)
     return { removed: true }
   })
   expect(await getAsiusSharing(callMethod)).toBe(false)
   await setAsiusSharing(callMethod, true)
-  expect(callMethod).toHaveBeenCalledWith('addStoragePeer', { publicKey: 'asius-key', storagePublicKey: 'asius-storage', label: ASIUS_SHARING_LABEL })
+  expect(callMethod).toHaveBeenCalledWith('setAuthorizedPeer', { publicKey: 'asius-key', role: 'storage', storagePublicKey: 'asius-storage', label: ASIUS_SHARING_LABEL })
   expect(await getAsiusSharing(callMethod)).toBe(true)
   await setAsiusSharing(callMethod, false)
   expect(await getAsiusSharing(callMethod)).toBe(false)

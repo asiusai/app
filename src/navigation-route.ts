@@ -27,12 +27,12 @@ const Chunk = z.object({
 })
 
 /** Fetch only a changed device revision. Each reply leaves room for live telemetry. */
-async function readRouteData(client: AppClient, device: string, method: 'getNavigationRoute' | 'getNavigationPreview', revision: string, signal: AbortSignal) {
+async function readRouteData(client: AppClient, device: string, revision: string, signal: AbortSignal, preview = false) {
   let offset = 0
   let packed: Uint8Array | undefined
   while (true) {
     signal.throwIfAborted()
-    const reply = Chunk.parse(await client.callMethod(device, method, { revision, offset }))
+    const reply = Chunk.parse(await client.callMethod(device, 'getNavigationRoute', preview ? { revision, offset, preview: true } : { revision, offset }))
     signal.throwIfAborted()
     const bytes = Uint8Array.from(atob(reply.chunk), (value) => value.charCodeAt(0))
     packed ??= new Uint8Array(reply.total)
@@ -78,13 +78,13 @@ async function readRouteData(client: AppClient, device: string, method: 'getNavi
 }
 
 export async function readDeviceRoute(client: AppClient, device: string, revision: string, signal: AbortSignal) {
-  return RoutePreview.parse(await readRouteData(client, device, 'getNavigationRoute', revision, signal))
+  return RoutePreview.parse(await readRouteData(client, device, revision, signal))
 }
 
 export async function readDevicePreview(client: AppClient, device: string, destination: Destination, signal: AbortSignal) {
   signal.throwIfAborted()
   const preview = z.object({ revision: z.string().regex(/^[a-f0-9]{64}$/), origin: Coordinates, lastKnown: z.boolean() }).parse(await client.callMethod(device, 'previewNavigation', destination, 110_000))
   signal.throwIfAborted()
-  const { routes } = z.object({ routes: z.array(RoutePreview).min(1).max(3) }).parse(await readRouteData(client, device, 'getNavigationPreview', preview.revision, signal))
+  const { routes } = z.object({ routes: z.array(RoutePreview).min(1).max(3) }).parse(await readRouteData(client, device, preview.revision, signal, true))
   return { ...preview, routes }
 }

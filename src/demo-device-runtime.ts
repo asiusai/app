@@ -9,9 +9,9 @@ import { encodeParameterChunk, decodeParameterChunk } from './parameter-values.t
 const busyLocked = new Set(['SshEnabled', 'PhysicalPasswordLogin'])
 const restricted = new Set(['JoystickDebugMode', 'LongitudinalManeuverMode', 'LateralManeuverMode', 'UpdaterTargetBranch'])
 /** VamOS settings (getSettings, setSettings). They are not program params. */
-const AGENT_PARAMS = ['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnabled', 'GithubUsername', 'GithubSshKeys', 'DeviceName', 'ApiHost', 'ApiEnabled']
-const WRITABLE_SETTINGS = ['SshEnabled', 'PhysicalPasswordLogin', 'ApiEnabled']
-const LIVE_SETTINGS = ['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnabled', 'ApiEnabled', 'ApiHost'] as const
+const AGENT_PARAMS = ['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnabled', 'GithubUsername', 'GithubSshKeys', 'DeviceName', 'ApiHost']
+const WRITABLE_SETTINGS = ['SshEnabled', 'PhysicalPasswordLogin', 'ApiHost']
+const LIVE_SETTINGS = ['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnabled', 'ApiHost'] as const
 const AGENT_METHODS = Object.keys(AGENT_METHOD_SCHEMAS)
 const PROGRAM_METHODS = Object.keys(PROGRAM_METHOD_SCHEMAS)
 const OS_VERSION = '18.17'
@@ -141,7 +141,6 @@ const defaults = () => ({
   GithubSshKeys: '',
   ApiHost: 'https://api.asius.ai',
   StorageHost: 'https://storage.asius.ai',
-  ApiEnabled: true,
   CalibrationParams: 'demo-calibration',
   LiveTorqueParameters: null,
   LiveParametersV2: null,
@@ -294,8 +293,7 @@ export class DemoDevice {
   private settings(): DeviceSettings {
     const value = (name: string) => (this.params[name] ?? null) as never
     return {
-      ApiEnabled: this.params.ApiEnabled !== false,
-      ApiHost: (this.params.ApiHost as string) || 'https://api.asius.ai',
+      ApiHost: typeof this.params.ApiHost === 'string' ? this.params.ApiHost : 'https://api.asius.ai',
       AppTerminalEnabled: this.params.AppTerminalEnabled === true,
       DeviceName: this.name,
       GithubSshKeys: value('GithubSshKeys') || null,
@@ -483,12 +481,8 @@ export class DemoDevice {
     switch (method) {
       case 'echo':
         return p.s
-      case 'getVersion':
-        return this.snapshot().version
       case 'getCapabilities':
         return { role: 'write', os: { version: OS_VERSION, methods: AGENT_METHODS }, program: this.installed ? { name: DEMO_PROGRAM, version: this.version, methods: PROGRAM_METHODS } : null, software: this.installed }
-      case 'getSoftware':
-        return { installed: this.installed, install: { state: this.installing ? 'installing' : this.installed ? 'installed' : 'idle' } }
       case 'installSoftware': {
         if (this.installed) throw new Error('Software is already installed. Uninstall it first.')
         if (this.installing) throw new Error('An installation is already running')
@@ -520,12 +514,6 @@ export class DemoDevice {
           this.options.changed()
           return { removed }
         }
-      case 'checkOsUpdate':
-        if (!this.wifi) throw new Error('Connect the demo device to Wi-Fi first')
-        return { current: OS_VERSION, available: null, state: null }
-      case 'installOsUpdate':
-        this.notBusy()
-        throw new Error('No VamOS update is available')
       case 'getParams': {
         const values = this.values() as Record<string, unknown>
         return Object.fromEntries(p.names.filter((name: string) => !AGENT_PARAMS.includes(name)).map((name: string) => [name, values[name] ?? null]))
@@ -583,7 +571,6 @@ export class DemoDevice {
         return { accepted: true, correction: 'none' }
       }
       case 'getNetworkState':
-      case 'refreshNetworks':
         return this.network()
       case 'connectNetwork': {
         if (!p.ssid.trim() || p.ssid.length > 32) throw new Error('Invalid Wi-Fi name')
@@ -619,18 +606,19 @@ export class DemoDevice {
       }
       case 'getAuthorizedPeers':
         return { peers: [...this.peers.values()] }
-      case 'setPeerRole': {
+      case 'setAuthorizedPeer': {
+        if (p.storagePublicKey !== undefined || p.label !== undefined) {
+          if (p.role !== 'storage' || !p.storagePublicKey || !p.label) throw new Error("Adding a peer requires role='storage', storagePublicKey, and label")
+          const existing = this.peers.get(p.publicKey)
+          if (existing && existing.role !== 'storage') throw new Error('This key already has device access. Change its role instead.')
+          const peer: Peer = { publicKey: p.publicKey, label: p.label, createdAt: existing?.createdAt ?? Date.now() / 1000, role: 'storage' }
+          this.peers.set(p.publicKey, peer)
+          this.options.changed()
+          return peer
+        }
         const peer = this.peers.get(p.publicKey)
         if (!peer) throw new Error('This app is not authorized')
         peer.role = p.role
-        this.options.changed()
-        return peer
-      }
-      case 'addStoragePeer': {
-        const existing = this.peers.get(p.publicKey)
-        if (existing && existing.role !== 'storage') throw new Error('This key already has device access. Change its role instead.')
-        const peer: Peer = { publicKey: p.publicKey, label: p.label, createdAt: existing?.createdAt ?? Date.now() / 1000, role: 'storage' }
-        this.peers.set(p.publicKey, peer)
         this.options.changed()
         return peer
       }
@@ -645,23 +633,16 @@ export class DemoDevice {
         const invitation = DEMO_INVITATION_PREFIX + btoa(JSON.stringify({ device: DEMO_DEVICE_PUBLIC_KEY, expires: Date.now() + 300000, nonce: crypto.randomUUID() }))
         return `https://app.asius.ai/pair#token=${encodeURIComponent(invitation)}`
       }
-      case 'getServiceRegistration':
-        throw new Error('The local demo does not register with hosted services')
-      case 'setServiceHosts': {
+      case 'setStorageHost': {
         this.parked()
-        for (const [field, value] of [
-          ['ApiHost', p.api],
-          ['StorageHost', p.storage],
-        ]) {
-          if (value) {
-            const url = new URL(value)
-            if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('Invalid service origin')
-          }
-          this.params[field] = value
+        if (p.terms) throw new Error('The local demo does not register with hosted services')
+        if (p.storage) {
+          const url = new URL(p.storage)
+          if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('Invalid service origin')
         }
-        this.params.ApiEnabled = !!p.api
+        this.params.StorageHost = p.storage
         this.params.StorageUploadEnabled = !!p.storage
-        return { api: p.api.replace(/\/$/, ''), storage: p.storage.replace(/\/$/, '') }
+        return { storage: p.storage.replace(/\/$/, '') }
       }
       case 'getOnboarding':
         return structuredClone(DEMO_ONBOARDING)
@@ -739,9 +720,8 @@ export class DemoDevice {
         return this.navigation.retrieve(p)
       case 'previewNavigation':
         return this.navigation.preview(p)
-      case 'getNavigationPreview':
       case 'getNavigationRoute':
-        return this.navigation.chunk(method, p.revision, p.offset)
+        return this.navigation.chunk(p.revision, p.offset, p.preview)
       case 'getNavigationState':
         return this.navigation.state()
       case 'getRecentNavDestinations':
