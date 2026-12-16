@@ -348,8 +348,7 @@ try {
     const missing = SHOTS.filter((s) => !captured.has(s.id)).map((s) => s.id)
     throw new Error(`Missing screenshots: ${missing.join(', ')}`)
   }
-  const escapeAlt = (text) => text.replace(/[\[\]]/g, '\\$&')
-  const escapeTitle = (text) => text.replace(/"/g, '\\"')
+  const escapeAlt = (text) => text.replace(/[[\]]/g, '\\$&')
   const lines = [
     '---',
     'title: Screenshots',
@@ -365,7 +364,7 @@ try {
       currentSection = shot.section
       lines.push(`## ${currentSection}`, '')
     }
-    lines.push(`![${escapeAlt(shot.description)}](${shot.image} "${escapeTitle(shot.title)}")`, '')
+    lines.push(`![${escapeAlt(shot.description)}](${shot.image})`, '')
   }
   await mkdir(dirname(docPath), { recursive: true })
   await writeFile(docPath, `${lines.join('\n')}`)
