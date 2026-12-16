@@ -768,6 +768,14 @@ export class DemoDevice {
     this.options.changed()
     return null
   }
+  /** The hostname VamOS sets from the device name (agent device_name.device_hostname). */
+  private hostname() {
+    return this.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63).replace(/-+$/, '') || 'asius-v0'
+  }
+  /** The VamOS owner prompt: bold green user@host, bold blue directory (/home/vamos/.bashrc). */
+  private prompt() {
+    return `\x1b[01;32mvamos@${this.hostname()}\x1b[00m:\x1b[01;34m/data\x1b[00m$ `
+  }
   event(name: string, payload: unknown) {
     if (!this.connected) throw new Error('Demo device is offline')
     if (name !== 'terminal' || !payload || typeof payload !== 'object') throw new Error('Unknown demo event')
@@ -779,7 +787,8 @@ export class DemoDevice {
       this.params.AppTerminalEnabled = true
       this.terminal = { id: p.sessionId, input: '' }
       send('opened')
-      send('data', { data: encodeParameterChunk(new TextEncoder().encode('Asius demo terminal. Type help for commands.\r\nvamos@asius-demo:~$ ')) })
+      // The real app terminal is the owner's login shell (sudo -u vamos -i): no banner, it starts in /data.
+      send('data', { data: encodeParameterChunk(new TextEncoder().encode(this.prompt())) })
       this.options.changed()
       return true
     }
@@ -804,12 +813,17 @@ export class DemoDevice {
           return true
         }
         let output = ''
-        if (line === 'help') output = 'help, pwd, whoami, uname -a, uptime, ls, echo TEXT, cat /data/params/d/NAME, params get NAME, params put NAME JSON, exit'
-        else if (line === 'pwd') output = '/home/vamos'
+        if (line === 'help') output = 'Simulated commands: pwd, whoami, hostname, uname -a, uptime, ls, echo TEXT, cat /data/params/d/NAME, params get NAME, params put NAME JSON, exit'
+        else if (line === 'pwd') output = '/data'
         else if (line === 'whoami') output = 'vamos'
-        else if (line === 'uname -a') output = 'Linux asius-demo 7.2.7-vamos aarch64 GNU/Linux'
-        else if (line === 'uptime') output = `${Math.floor((this.clock() - this.bootAt) / 1000)} seconds`
-        else if (line === 'ls' || line === 'ls /data/params/d') output = Object.keys(this.values()).join('  ')
+        else if (line === 'hostname') output = this.hostname()
+        else if (line === 'uname -a') output = `Linux ${this.hostname()} 7.2.7-vamos #325 SMP PREEMPT Mon Dec 14 20:18:31 UTC 2026 aarch64 GNU/Linux`
+        else if (line === 'uptime') {
+          const now = new Date(this.clock())
+          const minutes = Math.max(1, Math.floor((this.clock() - this.bootAt) / 60_000))
+          output = ` ${now.toTimeString().slice(0, 8)} up ${minutes} min,  1 user,  load average: 0.42, 0.31, 0.18`
+        } else if (line === 'ls') output = ['launch.sh', ...['media', 'openpilot', 'params', 'vamos'].map((name) => `\x1b[01;34m${name}\x1b[0m`)].join('  ')
+        else if (line === 'ls /data/params/d') output = Object.keys(this.values()).join('  ')
         else if (line.startsWith('echo ')) output = line.slice(5)
         else if (/^(params get |cat \/data\/params\/d\/)/.test(line)) {
           const name = line.replace(/^(params get |cat \/data\/params\/d\/)/, '')
@@ -822,8 +836,8 @@ export class DemoDevice {
           } catch (error) {
             output = String(error)
           }
-        } else if (line) output = `${line.split(' ')[0]}: command is unavailable in the simulated terminal`
-        send('data', { data: encodeParameterChunk(new TextEncoder().encode(`\r\n${output}${output ? '\r\n' : ''}vamos@asius-demo:~$ `)) })
+        } else if (line) output = `-bash: ${line.split(' ')[0]}: command not found`
+        send('data', { data: encodeParameterChunk(new TextEncoder().encode(`\r\n${output}${output ? '\r\n' : ''}${this.prompt()}`)) })
       } else if (char === '\x7f' || char === '\b') {
         this.terminal.input = this.terminal.input.slice(0, -1)
         send('data', { data: encodeParameterChunk(new TextEncoder().encode('\b \b')) })
