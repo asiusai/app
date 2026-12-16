@@ -5,6 +5,7 @@
     "": {
       "name": "@asiusai/app",
       "dependencies": {
+        "@asiusai/api": "github:asiusai/api#861c22153b0d5a81975ec1602fe1d59869022105",
         "@capacitor-community/bluetooth-le": "8.2.0",
         "@capacitor/app": "8.0.0",
         "@capacitor/core": "8.5.3",
@@ -80,6 +81,8 @@
   },
   "packages": {
     "@apideck/better-ajv-errors": ["@apideck/better-ajv-errors@0.3.7", "", { "dependencies": { "jsonpointer": "^5.0.1", "leven": "^3.1.0" }, "peerDependencies": { "ajv": ">=8" } }, "sha512-TajUJwGWbDwkCx/CZi7tRE8PVB7simCvKJfHUsSdvps+aTM/PDPP4gkLmKnc+x3CE//y9i/nj74GqdL/hwk7Iw=="],
+
+    "@asiusai/api": ["@asiusai/api@github:asiusai/api#861c221", { "dependencies": { "@noble/hashes": "2.4.0", "@noble/post-quantum": "0.7.1", "zod": "4.6.6" } }, "asiusai-api-861c221", "sha512-TiiXrovFs+626kksRSQwbqCIUAFCU5gs+K83QWA1whE6ybpm5MzE37i43xpo9KmPDWt7yShdA/PR7aWJBqmp1Q=="],
 
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
 

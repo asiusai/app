@@ -5,7 +5,7 @@ import { NavigationProxy, navigationProxyPath } from './navigation-proxy.ts'
 
 const id = 'a'.repeat(32)
 const lease = 'b'.repeat(32)
-const path = '/v1/nav/directions/v5/mapbox/driving-traffic/24,59;25,60?steps=true&geometries=geojson'
+const path = '/v1/nav/directions?from=24,59&to=25,60&alternatives=true'
 async function until(condition: () => boolean) {
   for (let count = 0; count < 200 && !condition(); count++) await new Promise((resolve) => setTimeout(resolve, 5))
   expect(condition()).toBe(true)
@@ -22,7 +22,7 @@ function setup(options: { path?: string; response?: () => Promise<Response>; bad
       async callMethod(peer, method, params: any) {
         expect(peer).toBe('device')
         calls.push({ method, params })
-        if (method === 'claimNavigationRequest') return { accepted: true, lease, path: options.path ?? path, authorization: 'Bearer device.proof.signature' }
+        if (method === 'claimNavigationRequest') return { accepted: true, lease, path: options.path ?? path, authorization: 'Asius deviceproof' }
         if (method === 'releaseNavigationRequest') return { released: true }
         expect(method).toBe('writeNavigationResponse')
         expect(params.requestId).toBe(id)
@@ -40,7 +40,7 @@ function setup(options: { path?: string; response?: () => Promise<Response>; bad
     (async (requested: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(requested))
       expect(url.origin).toBe('https://api.asius.ai')
-      expect(init?.headers).toEqual({ authorization: 'Bearer device.proof.signature' })
+      expect(init?.headers).toEqual({ authorization: 'Asius deviceproof' })
       expect(init?.redirect).toBe('error')
       fetches.push(url.pathname + url.search)
       return options.response ? options.response() : Response.json(data)
@@ -81,7 +81,7 @@ test('oversized responses and wrong chunk acknowledgements stop the transfer', a
 })
 
 test('map tiles and arbitrary URLs cannot be forwarded', async () => {
-  for (const invalid of ['https://example.com/', '//example.com/', '/v1/nav/maps/v4/roads/1/2/3.pbf?', '/v1/nav/../../storage?', `${path}#fragment`]) {
+  for (const invalid of ['https://example.com/', '//example.com/', '/v1/nav/tiles/1/2/3.pbf?', '/v1/nav/../../storage?', `${path}#fragment`]) {
     expect(navigationProxyPath.test(invalid)).toBe(false)
     const f = setup({ path: invalid })
     f.proxy.update('device', [id])

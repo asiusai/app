@@ -1,199 +1,49 @@
 import z from 'zod'
-import { base58ToBytes } from '../device/helpers.ts'
+import {
+  MediaManifest,
+  NO_ENCRYPTION,
+  PublishedFileKey,
+  PublicationWrite,
+  RecordingId,
+  type RecordingFile,
+  type RecordingSummary,
+} from '@asiusai/api/schema'
 
-export const DATA_AUTH_SCHEME = 'Data'
-export const DATA_PROTOCOL_VERSION = 2
-export const DATA_ENCRYPTION_MAGIC = 'ASIUSDATA2\n'
-export const DEFAULT_PRESIGN_EXPIRES_SECONDS = 300
-export const MAX_PRESIGN_EXPIRES_SECONDS = 3600
-export const MAX_OBJECT_BYTES = 5 * 1024 * 1024 * 1024
-export const MAX_REQUEST_BODY_BYTES = 8 * 1024 * 1024
-export const MAX_SUMMARY_BYTES = 4 * 1024 * 1024
-// Readable object metadata and request value for recordings uploaded without client-side encryption.
-export const NO_ENCRYPTION = 'none'
-export const Encryption = z.literal(NO_ENCRYPTION)
+// The storage contract is the shared API schema. The types below are the app's views of openpilot recordings.
+export {
+  AccessDocument,
+  AccessDocumentUnsigned,
+  AccessKey,
+  CompleteUploadRequest,
+  DATA_ENCRYPTION_MAGIC,
+  DownloadRequest,
+  DownloadUrls,
+  EncryptedObjectHeader,
+  Encryption,
+  MAX_SUMMARY_BYTES,
+  MediaFragment,
+  MediaManifest,
+  MediaManifestUnsigned,
+  NO_ENCRYPTION,
+  PresignedUrl,
+  PresignUploadRequest,
+  PublicationStatus,
+  PublishedRecording,
+  Recording,
+  RecordingFile,
+  RecordingFileList,
+  RecordingId,
+  RecordingList,
+  RecordingSummary,
+  STORAGE_PROTOCOL,
+  StorageConfig,
+  StorageStatus,
+  summaryPath,
+  UploadCompletion,
+  WrappedAccessKey,
+} from '@asiusai/api/schema'
 
-const Base64UrlSha256 = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
-const Base64UrlMLDSASignature = z.string().regex(/^[A-Za-z0-9_-]{4412}$/)
-const SigningPublicKey = z.string().regex(/^[A-Za-z0-9_-]{2603}$/)
-const Base64UrlAesGcmIv = z.string().regex(/^[A-Za-z0-9_-]{16}$/)
-
-export const Address = z.string().refine(
-  (value) => {
-    try {
-      base58ToBytes(value)
-      return true
-    } catch {
-      return false
-    }
-  },
-  { message: 'Invalid identity fingerprint' },
-)
-
-export const DataRequestProof = z.object({
-  scope: z.literal('asius-storage-request-pq-v1'),
-  timestamp: z.number().int(),
-  v: z.literal(DATA_PROTOCOL_VERSION),
-  identity: Address,
-  signingKey: SigningPublicKey,
-  method: z.enum(['GET', 'POST', 'PUT', 'DELETE']),
-  path: z.string().min(1).max(2048),
-  bodyHash: Base64UrlSha256,
-})
-export type DataRequestProof = z.infer<typeof DataRequestProof>
-
-export const WrappedAccessKey = z.object({
-  v: z.literal(DATA_PROTOCOL_VERSION),
-  alg: z.literal('XWING-HKDF-SHA384-A256GCM'),
-  from: Address,
-  to: Address,
-  keyId: z.string().min(1).max(96),
-  kem: z.string().regex(/^[A-Za-z0-9_-]{1494}$/),
-  iv: Base64UrlAesGcmIv,
-  ciphertext: z.string().regex(/^[A-Za-z0-9_-]{64}$/),
-})
-export type WrappedAccessKey = z.infer<typeof WrappedAccessKey>
-
-export const AccessKey = z.object({
-  id: z.string().min(1).max(96),
-  createdAt: z.number().int().nonnegative(),
-  grants: WrappedAccessKey.array().min(1).max(32),
-})
-export type AccessKey = z.infer<typeof AccessKey>
-
-export const AccessDocumentUnsigned = z.object({
-  signingKey: SigningPublicKey,
-  v: z.literal(DATA_PROTOCOL_VERSION),
-  owner: Address,
-  version: z.number().int().nonnegative(),
-  updatedAt: z.number().int().nonnegative(),
-  activeKey: z.string().min(1).max(96),
-  authorizedApps: Address.array().max(32).optional(),
-  keys: AccessKey.array().min(1).max(64),
-})
-export type AccessDocumentUnsigned = z.infer<typeof AccessDocumentUnsigned>
-
-export const AccessDocument = AccessDocumentUnsigned.extend({
-  signature: Base64UrlMLDSASignature,
-})
-export type AccessDocument = z.infer<typeof AccessDocument>
-
-export const EncryptedObjectHeader = z.object({
-  v: z.literal(DATA_PROTOCOL_VERSION),
-  alg: z.literal('HKDF-SHA256-A256GCM'),
-  owner: Address,
-  path: z.string().min(1),
-  keyId: z.string().min(1).max(96),
-  iv: Base64UrlAesGcmIv,
-  plaintextLength: z.number().int().nonnegative(),
-})
-export type EncryptedObjectHeader = z.infer<typeof EncryptedObjectHeader>
-
-const MediaFragmentBase = {
-  offset: z.number().int().nonnegative().max(MAX_OBJECT_BYTES),
-  sha256: Base64UrlSha256,
-}
-export const MediaFragment = z.discriminatedUnion('kind', [
-  z.object({
-    ...MediaFragmentBase,
-    kind: z.literal('init'),
-    length: z
-      .number()
-      .int()
-      .positive()
-      .max(4 * 1024 * 1024),
-  }),
-  z.object({
-    ...MediaFragmentBase,
-    kind: z.literal('media'),
-    length: z
-      .number()
-      .int()
-      .positive()
-      .max(24 * 1024 * 1024),
-    timeMs: z.number().int().nonnegative().max(90_000),
-    durationMs: z.number().int().positive().max(60_000),
-  }),
-])
-export type MediaFragment = z.infer<typeof MediaFragment>
-
-const MediaManifestFields = {
-  signingKey: SigningPublicKey,
-  v: z.literal(DATA_PROTOCOL_VERSION),
-  owner: Address,
-  path: z.string().min(1).max(1024),
-  codec: z
-    .string()
-    .min(1)
-    .max(128)
-    .regex(/^[A-Za-z0-9._-]+$/),
-  contentType: z.string().startsWith('video/mp4; codecs="').max(255),
-  startOffsetMs: z.number().int().nonnegative().max(90_000).optional(),
-  plaintextLength: z.number().int().positive().max(MAX_OBJECT_BYTES),
-  discardedBytes: z.number().int().nonnegative().max(MAX_OBJECT_BYTES).optional(),
-  // The stored object length, including the index. Plain recordings keep this field name.
-  encryptedLength: z.number().int().positive().max(MAX_OBJECT_BYTES),
-  checksumSha256: Base64UrlSha256,
-  fragments: MediaFragment.array().min(2).max(256),
-}
-const EncryptedMediaManifestUnsigned = z.object({
-  ...MediaManifestFields,
-  alg: z.literal('CENC-A256CTR'),
-  keyId: z.string().min(1).max(96),
-  kid: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
-})
-// A plain recording keeps the signed index and fragment hashes, but has no CENC key.
-const PlainMediaManifestUnsigned = z.object({ ...MediaManifestFields, alg: z.literal(NO_ENCRYPTION) })
-export const MediaManifestUnsigned = z.discriminatedUnion('alg', [EncryptedMediaManifestUnsigned, PlainMediaManifestUnsigned])
-export type MediaManifestUnsigned = z.infer<typeof MediaManifestUnsigned>
-
-export const MediaManifest = z.discriminatedUnion('alg', [EncryptedMediaManifestUnsigned.extend({ signature: Base64UrlMLDSASignature }), PlainMediaManifestUnsigned.extend({ signature: Base64UrlMLDSASignature })])
-export type MediaManifest = z.infer<typeof MediaManifest>
-
-export const PresignUploadRequest = z.object({
-  path: z.string().min(1).max(1024),
-  contentType: z.string().min(1).max(255).optional(),
-  contentLength: z.number().int().nonnegative().max(MAX_OBJECT_BYTES),
-  plaintextLength: z.number().int().nonnegative().max(MAX_OBJECT_BYTES).optional(),
-  sourceSha256: Base64UrlSha256.optional(),
-  checksumSha256: Base64UrlSha256,
-  replaceChecksumSha256: Base64UrlSha256.optional(),
-  encryption: Encryption.optional(),
-  expiresIn: z.number().int().positive().optional(),
-})
-export type PresignUploadRequest = z.infer<typeof PresignUploadRequest>
-
-export const CompleteUploadRequest = z.object({
-  path: z.string().min(1).max(1024),
-  checksumSha256: Base64UrlSha256,
-})
-export type CompleteUploadRequest = z.infer<typeof CompleteUploadRequest>
-
-export const UploadCompletionResponse = z.object({
-  ok: z.literal(true),
-  path: z.string(),
-})
-export type UploadCompletionResponse = z.infer<typeof UploadCompletionResponse>
-
-export const RouteId = z.string().regex(/^[0-9a-f]{8}--[0-9a-f]{10}$/)
-export type RouteId = z.infer<typeof RouteId>
-
-export const RouteFile = z.object({
-  path: z.string().min(1).max(1024),
-  segment: z.number().int().nonnegative().max(10_000),
-  name: z.string().min(1).max(64),
-  contentType: z.string().min(1).max(255),
-  plaintextLength: z.number().int().nonnegative().max(MAX_OBJECT_BYTES),
-  encryptedLength: z.number().int().nonnegative().max(MAX_OBJECT_BYTES),
-  checksumSha256: Base64UrlSha256,
-  sourceSha256: Base64UrlSha256.optional(),
-  registeredAt: z.number().int().nonnegative(),
-  uploadedAt: z.number().int().nonnegative().optional(),
-  encryption: Encryption.optional(),
-  media: MediaManifest.optional(),
-})
-export type RouteFile = z.infer<typeof RouteFile>
-
+/** openpilot drive values in `RecordingSummary.data` (openpilot system/loggerd/route_summary.py). */
 const Location = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable()
 export const RouteEvent = z
   .object({
@@ -204,27 +54,20 @@ export const RouteEvent = z
     severity: z.enum(['warning', 'critical']).optional(),
   })
   .refine((event) => event.end >= event.start)
-export const RouteSummary = z.object({
-  version: z.literal(1),
-  routeId: RouteId,
-  status: z.enum(['unfinished', 'complete', 'deleted']),
-  startTime: z.number().int().nonnegative().nullable(),
-  timeEstimated: z.boolean().optional(),
-  durationSeconds: z.number().nonnegative().nullable().optional(),
+export const RouteInfo = z.object({
+  openpilotVersion: z.string().max(200).optional(),
+  gitBranch: z.string().max(200).optional(),
+  gitCommit: z.string().max(200).optional(),
+  gitSrcCommit: z.string().max(200).optional(),
+  gitRemote: z.string().max(200).optional(),
+  deviceType: z.string().max(200).optional(),
+  carFingerprint: z.string().max(200).optional(),
+  carBrand: z.string().max(200).optional(),
+})
+export const OpenpilotData = z.object({
   distanceMeters: z.number().nonnegative().nullable().optional(),
   engagedSeconds: z.number().nonnegative().nullable().optional(),
-  info: z
-    .object({
-      openpilotVersion: z.string().max(200).optional(),
-      gitBranch: z.string().max(200).optional(),
-      gitCommit: z.string().max(200).optional(),
-      gitSrcCommit: z.string().max(200).optional(),
-      gitRemote: z.string().max(200).optional(),
-      deviceType: z.string().max(200).optional(),
-      carFingerprint: z.string().max(200).optional(),
-      carBrand: z.string().max(200).optional(),
-    })
-    .optional(),
+  info: RouteInfo.optional(),
   startLocation: Location.optional(),
   endLocation: Location.optional(),
   coords: z
@@ -233,125 +76,80 @@ export const RouteSummary = z.object({
     .optional(),
   events: RouteEvent.array().optional(),
 })
+
+/** The app view of one recording summary. Other programs' recordings show only the common fields. */
+export const RouteSummary = z.object({
+  routeId: RecordingId,
+  program: z.string().optional(),
+  status: z.enum(['unfinished', 'complete', 'deleted']),
+  startTime: z.number().int().nonnegative().nullable(),
+  timeEstimated: z.boolean().optional(),
+  durationSeconds: z.number().nonnegative().nullable().optional(),
+  ...OpenpilotData.shape,
+})
 export type RouteSummary = z.infer<typeof RouteSummary>
-export const SummaryWrite = z.object({
-  encrypted: z
-    .string()
-    .min(1)
-    .max(Math.ceil(((MAX_SUMMARY_BYTES + 4096) * 4) / 3)),
-  etag: z.string().optional(),
+export const RouteId = RecordingId
+export type RouteId = string
+
+/** Maps a stored summary to the app view. openpilot values come from `data`. */
+export function routeSummary(summary: RecordingSummary): RouteSummary {
+  const data = summary.program === 'openpilot' ? OpenpilotData.safeParse(summary.data ?? {}) : undefined
+  return RouteSummary.parse({
+    routeId: summary.recordingId,
+    program: summary.program,
+    status: summary.status === 'recording' ? 'unfinished' : summary.status,
+    startTime: summary.startTime,
+    timeEstimated: summary.timeEstimated,
+    durationSeconds: summary.durationSeconds,
+    ...(data?.success ? data.data : {}),
+  })
+}
+export const deletedSummary = (routeId: string, startTime: number | null = null): RouteSummary => ({ routeId, status: 'deleted', startTime })
+
+/** A file of an openpilot segment: `recordings/<id>/files/<segment>/<name>`. */
+export const RouteFile = z.object({
+  path: z.string().min(1).max(1024),
+  segment: z.number().int().nonnegative().max(10_000),
+  name: z.string().min(1).max(64),
+  contentType: z.string().min(1).max(255),
+  plaintextLength: z.number().int().nonnegative(),
+  storedLength: z.number().int().nonnegative(),
+  checksumSha256: z.string(),
+  sourceSha256: z.string().optional(),
+  uploadedAt: z.number().int().nonnegative().optional(),
+  encryption: z.literal(NO_ENCRYPTION).optional(),
+  media: MediaManifest.optional(),
 })
-// A plain summary write carries the clear summary. The server stores it as readable JSON.
-export const PlainSummaryWrite = z.object({ summary: RouteSummary, etag: z.string().optional() }).strict()
-export const SummaryPage = z.object({
-  owner: Address,
-  entries: z.object({ path: z.string(), etag: z.string(), updatedAt: z.number(), routeId: RouteId.optional(), expired: z.boolean().optional(), deleted: z.boolean().optional(), encryption: Encryption.optional() }).array(),
-  cursor: z.string().optional(),
-})
-export const PreservationWrite = z.object({ preserved: z.boolean() })
-export const StorageStatus = z.object({
-  uploadAllowed: z.boolean(),
-  // Asius blocked uploads for this device (operator decision). Stored recordings stay readable.
-  blocked: z.boolean().optional(),
-  usedBytes: z.number().int().nonnegative(),
-  reservedBytes: z.number().int().nonnegative(),
-  limitBytes: z.number().int().positive(),
-  retentionDays: z.number().int().positive(),
-  preserved: RouteId.array(),
-  canManage: z.boolean(),
-})
-export type StorageStatus = z.infer<typeof StorageStatus>
+export type RouteFile = z.infer<typeof RouteFile>
+export const routeFilePath = (routeId: string, segment: number, name: string) => `recordings/${routeId}/files/${segment}/${name}`
+/** The segment files of a recording. Files outside `<segment>/<name>` are not segment files. */
+export function routeFile(file: RecordingFile): RouteFile | undefined {
+  const match = /^(\d{1,5})\/([A-Za-z0-9._-]{1,64})$/.exec(file.file)
+  if (!match) return undefined
+  return { path: file.path, segment: Number(match[1]), name: match[2], contentType: file.contentType, plaintextLength: file.plaintextLength, storedLength: file.storedLength, checksumSha256: file.checksumSha256, sourceSha256: file.sourceSha256, uploadedAt: file.uploadedAt, encryption: file.encryption }
+}
 
 export const RouteState = z.object({
-  v: z.literal(DATA_PROTOCOL_VERSION),
-  owner: Address,
-  routeId: RouteId,
+  owner: z.string(),
+  routeId: RecordingId,
   summary: RouteSummary.optional(),
   encryptedSummary: z.string().optional(),
+  /** The stored plain summary, for its checksum (the server stores the JSON text of this object). */
   plainSummary: z.string().optional(),
-  encryption: Encryption.optional(),
+  encryption: z.literal(NO_ENCRYPTION).optional(),
   deleted: z.boolean().optional(),
   etag: z.string().optional(),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
 })
 export type RouteState = z.infer<typeof RouteState>
-
 export const RouteRecord = RouteState.extend({ files: RouteFile.array() })
 export type RouteRecord = z.infer<typeof RouteRecord>
-
-// Plain files are published without a key. Encrypted files require their 256-bit file key.
-export const RouteFileKey = z.object({
-  path: z.string().min(1).max(1024),
-  checksumSha256: Base64UrlSha256,
-  key: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{43}$/)
-    .optional(),
-})
-export type RouteFileKey = z.infer<typeof RouteFileKey>
-export const RoutePublication = z.object({ enabled: z.boolean(), files: RouteFileKey.array().max(4096) })
-export type RoutePublication = z.infer<typeof RoutePublication>
+export const RouteListResponse = z.object({ owner: z.string(), routes: RouteState.array(), cursor: z.string().nullable().optional() })
+export type RouteListResponse = z.infer<typeof RouteListResponse>
+export const RouteFileKey = PublishedFileKey
+export type RouteFileKey = z.infer<typeof PublishedFileKey>
+export const RoutePublication = PublicationWrite
+export type RoutePublication = z.infer<typeof PublicationWrite>
 export const PublishedRoute = RouteRecord.extend({ keys: RouteFileKey.array() })
 export type PublishedRoute = z.infer<typeof PublishedRoute>
-
-export const RouteListResponse = z.object({
-  owner: Address,
-  routes: RouteState.array(),
-  cursor: z.string().optional(),
-})
-export type RouteListResponse = z.infer<typeof RouteListResponse>
-
-export const DataServiceConfig = z.object({
-  sharingPublicKey: Address.optional(),
-  sharingStoragePublicKey: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{1622}$/)
-    .optional(),
-})
-export type DataServiceConfig = z.infer<typeof DataServiceConfig>
-
-export const PresignDownloadRequest = z.object({
-  path: z.string().min(1).max(1024),
-  expiresIn: z.number().int().positive().optional(),
-})
-export type PresignDownloadRequest = z.infer<typeof PresignDownloadRequest>
-
-export const PresignDownloadBatchRequest = z.object({
-  paths: z.string().min(1).max(1024).array().min(1).max(100),
-  expiresIn: z.number().int().positive().optional(),
-})
-export type PresignDownloadBatchRequest = z.infer<typeof PresignDownloadBatchRequest>
-
-export const PresignedObject = z.object({
-  owner: Address,
-  path: z.string(),
-  key: z.string(),
-})
-export type PresignedObject = z.infer<typeof PresignedObject>
-
-export const PresignedUrl = z.object({
-  method: z.enum(['GET', 'PUT']),
-  url: z.string(),
-  headers: z.record(z.string(), z.string()),
-  expiresAt: z.number().int().nonnegative(),
-  object: PresignedObject,
-})
-export type PresignedUrl = z.infer<typeof PresignedUrl>
-
-export const StoredObject = z.object({
-  owner: Address,
-  path: z.string(),
-  key: z.string(),
-  checksumSha256: Base64UrlSha256.optional(),
-  size: z.number().int().nonnegative(),
-  updatedAt: z.number().int().nonnegative(),
-  etag: z.string().optional(),
-  metadata: z.record(z.string(), z.string()).optional(),
-})
-export type StoredObject = z.infer<typeof StoredObject>
-
-export const ErrorResponse = z.object({
-  error: z.string(),
-})
-export type ErrorResponse = z.infer<typeof ErrorResponse>

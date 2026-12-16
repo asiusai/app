@@ -1,50 +1,49 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test'
-import { configureServices, prepareRegistration, registerDevice, registrationStatus, serviceTermsVersion } from './service-registration.ts'
+import { configureServices, registerDevice, registrationStatus, serviceTermsVersion } from './service-registration.ts'
 import { DeviceRpcError, METHOD_NOT_AVAILABLE } from './device-errors.ts'
 
 afterEach(() => mock.restore())
 const network = () => spyOn(globalThis as unknown as { fetch: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response> }, 'fetch')
+const signedReply = { authorization: 'Asius signedproof', body: JSON.stringify({ terms: serviceTermsVersion, factoryCertificate: 'cert.sig' }) }
 
-test('activation requests a fresh device proof without exporting an app private key', async () => {
-  const callMethod = mock(async (_device: string, _method: string, _params?: unknown) => 'device-signed-proof')
-  const first = await prepareRegistration({ callMethod }, 'device')
-  const second = await prepareRegistration({ callMethod }, 'device')
-  expect(first.challenge).toMatch(/^[a-f0-9]{64}$/)
-  expect(second.challenge).not.toBe(first.challenge)
-  expect(callMethod.mock.calls[0]).toEqual(['device', 'getServiceRegistration', { challenge: first.challenge, terms: serviceTermsVersion }])
-  expect(first.proof).toBe('device-signed-proof')
-})
-
-test('registration submits only the device proof and verification token', async () => {
-  const request = network().mockImplementation(async (_url, init) => {
-    expect(JSON.parse(init?.body as string)).toEqual({ proof: 'signed', token: 'verified' })
-    return Response.json({ registered: true }, { status: 201 })
+test('registration submits the device-signed request and factory certificate to /v1/devices/{address}/registration', async () => {
+  const callMethod = mock(async (_device: string, _method: string, _params?: unknown) => signedReply)
+  const request = network().mockImplementation(async (url, init) => {
+    expect(String(url)).toEndWith('/v1/devices/device/registration')
+    expect((init?.headers as Record<string, string>).authorization).toBe('Asius signedproof')
+    expect(init?.body).toBe(signedReply.body)
+    return Response.json({ registered: true, created: true }, { status: 201 })
   })
-  await registerDevice('signed', 'verified')
+  await registerDevice({ callMethod }, 'device')
+  expect(callMethod.mock.calls[0]).toEqual(['device', 'getServiceRegistration', { terms: serviceTermsVersion }])
   expect(request).toHaveBeenCalledTimes(1)
 })
 
-test('activation reports daily limits and never treats a failed status check as registered', async () => {
-  network().mockImplementation(async () => Response.json({ error: 'Daily limit reached' }, { status: 429 }))
-  await expect(registerDevice('signed', 'verified')).rejects.toThrow('Daily limit reached')
+test('activation maps error codes and never treats a failed status check as registered', async () => {
+  const callMethod = mock(async () => signedReply)
+  network().mockImplementation(async () => Response.json({ error: { code: 'factory_certificate_required', message: 'Missing' } }, { status: 403 }))
+  await expect(registerDevice({ callMethod }, 'device')).rejects.toThrow('no factory certificate')
+  network().mockImplementation(async () => Response.json({ error: { code: 'rate_limited', message: 'Slow down' } }, { status: 429 }))
+  await expect(registerDevice({ callMethod }, 'device')).rejects.toThrow('Too many activation attempts')
   await expect(registrationStatus('device')).rejects.toThrow('Cannot check')
 })
 
 test('activation handles non-JSON edge errors with retry guidance', async () => {
+  const callMethod = mock(async () => signedReply)
   network().mockImplementation(async () => new Response('Too many attempts', { status: 429 }))
-  await expect(registerDevice('signed', 'verified')).rejects.toThrow('Too many activation attempts. Please retry later.')
+  await expect(registerDevice({ callMethod }, 'device')).rejects.toThrow('Cannot enable services. Please retry.')
 })
 
 test('missing service methods explain the required device update', async () => {
   const callMethod = mock(async (): Promise<never> => {
     throw new DeviceRpcError('Method not available: no program provides it', METHOD_NOT_AVAILABLE)
   })
-  await expect(prepareRegistration({ callMethod }, 'device')).rejects.toThrow('Update VamOS')
+  await expect(registerDevice({ callMethod }, 'device')).rejects.toThrow('Update VamOS')
   await expect(configureServices({ callMethod }, 'device', { api: '', storage: '' })).rejects.toThrow('Update VamOS')
   callMethod.mockImplementation(async () => {
     throw new Error('Bluetooth disconnected')
   })
-  await expect(prepareRegistration({ callMethod }, 'device')).rejects.toThrow('Bluetooth disconnected')
+  await expect(registerDevice({ callMethod }, 'device')).rejects.toThrow('Bluetooth disconnected')
 })
 
 test('service selection saves app URLs only after the device accepts the same URLs', async () => {

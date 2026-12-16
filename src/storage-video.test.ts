@@ -14,21 +14,21 @@ async function recording() {
     signingKey: signingPublicKeyFromPrivateKey(keys.privateKey),
     alg: 'CENC-A256CTR',
     owner: keys.publicKey,
-    path: 'routes/test--0/qcamera.mp4',
+    path: 'recordings/test/files/0/qcamera.mp4',
     keyId: 'test',
     kid: 'AAAAAAAAAAAAAAAAAAAAAA',
     codec: 'avc1.64001f',
     contentType: 'video/mp4; codecs="avc1.64001f"',
     startOffsetMs: 46000,
     plaintextLength: bytes.length,
-    encryptedLength: bytes.length,
+    storedLength: bytes.length,
     checksumSha256: await sha256Base64Url(bytes),
     fragments: [
       { kind: 'init', offset: 65536, length: init.length, sha256: await sha256Base64Url(init) },
       { kind: 'media', offset: 65536 + init.length, length: media.length, sha256: await sha256Base64Url(media), timeMs: 0, durationMs: 1000 },
     ],
   }
-  const file: RouteFile = { ...unsigned, name: 'qcamera.mp4', segment: 0, registeredAt: 0, media: { ...unsigned, signature: await signCanonical(unsigned, keys.privateKey) } }
+  const file: RouteFile = { ...unsigned, name: 'qcamera.mp4', segment: 0, media: { ...unsigned, signature: await signCanonical(unsigned, keys.privateKey) } }
   const updateIndex = () => {
     const encoded = new TextEncoder().encode(JSON.stringify(file.media))
     bytes.fill(0, 0, 65536)
@@ -47,7 +47,7 @@ async function recording() {
     },
     async downloadRange({ offset, length }) {
       downloads++
-      return { bytes: bytes.slice(offset, offset + length), download: { url: 'https://storage.invalid/test', method: 'GET', headers: {}, expiresAt: Date.now() + 60000, object: { owner: unsigned.owner, path: unsigned.path, key: 'test' } } }
+      return { bytes: bytes.slice(offset, offset + length), download: { url: 'https://storage.invalid/test', method: 'GET', headers: {}, expiresAt: Date.now() + 60000, path: unsigned.path } }
     },
   }
   return { client, file, bytes, init, keys, updateIndex, calls: () => ({ downloads, keyRequests }) }

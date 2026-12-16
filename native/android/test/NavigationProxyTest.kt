@@ -14,7 +14,7 @@ import java.util.zip.GZIPInputStream
 class NavigationProxyTest {
     private val id = "a".repeat(32)
     private val lease = "b".repeat(32)
-    private val path = "/v1/nav/directions/v5/mapbox/driving-traffic/24,59;25,60?steps=true"
+    private val path = "/v1/nav/directions?from=24,59&to=25,60&alternatives=true"
 
     @Test fun nativeSessionForwardsWithoutUiAndDeduplicatesSnapshots() = runBlocking {
         val data = JSONObject().put("routes", JSONArray()).put("padding", Base64.getEncoder().encodeToString(ByteArray(16000).also { Random(1).nextBytes(it) })).toString().toByteArray()
@@ -24,7 +24,7 @@ class NavigationProxyTest {
         val proxy = NavigationProxy({ peer, method, params ->
             assertEquals("device", peer)
             when (method) {
-                "claimNavigationRequest" -> { claims++; JSONObject().put("accepted", true).put("authorization", "Bearer device.proof.signature").put("lease", lease).put("path", path) }
+                "claimNavigationRequest" -> { claims++; JSONObject().put("accepted", true).put("authorization", "Asius deviceproof").put("lease", lease).put("path", path) }
                 "writeNavigationResponse" -> {
                     assertEquals(id, params.getString("requestId")); assertEquals(lease, params.getString("lease"))
                     assertEquals(output.size(), params.getInt("offset"))
@@ -40,7 +40,7 @@ class NavigationProxyTest {
                 else -> error("Unexpected request: $method")
             }
         }, { requested, authorization ->
-            assertEquals("Bearer device.proof.signature", authorization)
+            assertEquals("Asius deviceproof", authorization)
             assertEquals(path, requested); fetches++
             JSONObject().put("status", 200).put("body", SessionCrypto.b64(data))
         })
@@ -53,7 +53,7 @@ class NavigationProxyTest {
     @Test fun offlineAppReleasesClaim() = runBlocking {
         val released = CompletableDeferred<Unit>()
         val proxy = NavigationProxy({ _, method, _ ->
-            if (method == "claimNavigationRequest") JSONObject().put("accepted", true).put("authorization", "Bearer device.proof.signature").put("lease", lease).put("path", path)
+            if (method == "claimNavigationRequest") JSONObject().put("accepted", true).put("authorization", "Asius deviceproof").put("lease", lease).put("path", path)
             else { assertEquals("releaseNavigationRequest", method); released.complete(Unit); JSONObject().put("released", true) }
         }, { _, _ -> throw IllegalStateException("Offline") })
         proxy.update("device", JSONArray().put(id), this)
@@ -62,7 +62,7 @@ class NavigationProxyTest {
 
     @Test fun rejectsMapTilesAndOtherHosts() {
         assertTrue(NavigationProxy.validPath(path))
-        for (path in listOf("https://example.com/", "/v1/nav/maps/v4/roads/1/2/3.pbf?", "/v1/nav/../../storage?", "$path#fragment")) {
+        for (path in listOf("https://example.com/", "/v1/nav/tiles/1/2/3.pbf?", "/v1/nav/../../storage?", "$path#fragment")) {
             assertFalse(NavigationProxy.validPath(path))
         }
     }

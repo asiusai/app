@@ -1,6 +1,6 @@
 import { Check, Download, FileText, Film, LoaderCircle, Upload } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { RouteFile } from './storage/schema.ts'
+import { routeFilePath, type RouteFile } from './storage/schema.ts'
 import { parseRouteLog } from './route-log-client.ts'
 import type { RouteLog } from './route-log.ts'
 import { Button } from './ui.tsx'
@@ -14,7 +14,7 @@ export const routeFiles = (storage: RouteFile[] = [], routeId?: string): RouteBr
     const names = ['qcamera.mp4', 'fcamera.mp4', 'ecamera.mp4', 'dcamera.mp4', 'qlog.zst', 'rlog.zst']
     for (const segment of segments)
       for (const name of names) {
-        const path = `routes/${routeId}/${segment}/${name}`
+        const path = routeFilePath(routeId, segment, name)
         if (!files.has(path)) files.set(path, { path, name, segment, size: 0, expected: true })
       }
   }

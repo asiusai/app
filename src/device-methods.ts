@@ -179,7 +179,7 @@ export const AGENT_METHOD_SCHEMAS = {
   uninstallSoftware: req(NoParams, z.object({ removed: z.string().nullable() })),
   getSoftwareBranches: req(z.object({ url: z.string().trim().min(1).max(2048) }), SoftwareBranches),
   factoryReset: req(NoParams, Done),
-  getServiceRegistration: req(z.object({ challenge: z.string().regex(/^[a-f0-9]{64}$/), terms: z.string() }), z.string()),
+  getServiceRegistration: req(z.object({ terms: z.string() }), z.object({ authorization: z.string(), body: z.string() })),
   setServiceHosts: req(z.object({ api: z.string(), storage: z.string() }), z.object({ api: z.string(), storage: z.string().nullable() })),
 } as const
 

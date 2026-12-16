@@ -15,7 +15,7 @@ import Crypto
     static let maximumBytes = 8 * 1024 * 1024
     private static func validId(_ id: String) -> Bool { id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } }
     static func validPath(_ path: String) -> Bool {
-        path.utf8.count <= 4096 && path.range(of: #"^/v1/nav/(?:search/searchbox/v1/(?:suggest|retrieve/[a-zA-Z0-9._%=-]{1,512})|directions/v5/mapbox/driving-traffic/[-0-9.,;]+)\?[^\s#\\]*$"#, options: .regularExpression) != nil
+        path.utf8.count <= 4096 && path.range(of: #"^/v1/nav/(?:search|places/[a-zA-Z0-9._%=-]{1,512}|directions)\?[^\s#\\]*$"#, options: .regularExpression) != nil
     }
     init(call: @escaping (String, String, SessionObject) async throws -> SessionObject, fetch: @escaping (String, String) async throws -> SessionObject) {
         self.call = call; self.fetch = fetch
@@ -42,7 +42,7 @@ import Crypto
             let path = try claim.string("path")
             try require(Self.validPath(path), "Unsupported navigation request")
             let authorization = try claim.string("authorization")
-            try require(authorization.utf8.count <= 16384 && authorization.range(of: #"^Bearer [A-Za-z0-9_.-]+$"#, options: .regularExpression) != nil, "Invalid navigation proof")
+            try require(authorization.utf8.count <= 16384 && authorization.range(of: #"^Asius [A-Za-z0-9_-]+$"#, options: .regularExpression) != nil, "Invalid navigation proof")
             let response = try await fetch(path, authorization)
             guard let status = response["status"] as? Int, (200...599).contains(status) else { throw SessionError("Invalid navigation response") }
             let data = try SessionCrypto.unb64(response.string("body"))

@@ -122,14 +122,25 @@ final class BoundedServiceHttp: NSObject, URLSessionDataDelegate, @unchecked Sen
         try require(allowed, "Unsupported authenticated operation")
         let authorization: String
         if service == "storage" {
-            var proof: SessionObject = ["v": Protocols.storage, "scope": "asius-storage-request-pq-v1", "identity": identity.publicKey, "signingKey": identity.signingPublicKey, "method": method, "path": path,
+            let iat = Int(Date().timeIntervalSince1970)
+            let nonce = SymmetricKey(size: SymmetricKeySize(bitCount: 128)).withUnsafeBytes { Data($0) }
+            var proof: SessionObject = [
+                "scope": "asius-request-v1",
+                "aud": origin,
+                "identity": identity.publicKey,
+                "signingKey": identity.signingPublicKey,
+                "method": method,
+                "path": path,
                 "bodyHash": SessionCrypto.b64(Data(SHA256.hash(data: Data((body ?? "").utf8)))),
-                "timestamp": Int(Date().timeIntervalSince1970)]
+                "iat": iat,
+                "exp": iat + 60,
+                "nonce": SessionCrypto.b64(nonce),
+            ]
             proof["signature"] = SessionCrypto.b64(try identity.sign(Data(json(proof).utf8)))
-            authorization = "Data " + SessionCrypto.b64(Data(try json(proof).utf8))
+            authorization = "Asius " + SessionCrypto.b64(Data(try json(proof).utf8))
         } else {
             guard let navigationAuthorization, navigationAuthorization.utf8.count <= 16384,
-                  navigationAuthorization.range(of: #"^Bearer [A-Za-z0-9_.-]+$"#, options: .regularExpression) != nil else {
+                  navigationAuthorization.range(of: #"^Asius [A-Za-z0-9_-]+$"#, options: .regularExpression) != nil else {
                 throw SessionError("Navigation requires a device-signed request")
             }
             authorization = navigationAuthorization
@@ -140,7 +151,7 @@ final class BoundedServiceHttp: NSObject, URLSessionDataDelegate, @unchecked Sen
         if let body { request.httpBody = Data(body.utf8); request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         let (data, response) = try await http.data(for: request)
         var headers: [String: String] = [:]
-        for name in ["content-type", "cache-control", "etag", "retry-after"] { headers[name] = response.value(forHTTPHeaderField: name) }
+        for name in ["content-type", "cache-control", "etag", "retry-after", "x-request-id"] { headers[name] = response.value(forHTTPHeaderField: name) }
         return ["status": response.statusCode, "headers": headers, "body": SessionCrypto.b64(data)]
     }
 }

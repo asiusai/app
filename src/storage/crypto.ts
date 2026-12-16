@@ -2,7 +2,7 @@ import { signMLDSA65, verifyMLDSA65 } from '../device/crypto.ts'
 import { fromBase64Url, generateKeypair, publicKeyFromPrivateKey, toBase64Url } from '../device/helpers.ts'
 import { wrapStorageKey, unwrapStorageKey, type StorageIdentity, type StorageReader } from './key-wrap.ts'
 import { signIdentity } from '../device/session.ts'
-import { AccessDocument, AccessDocumentUnsigned, AccessKey, DATA_ENCRYPTION_MAGIC, DATA_PROTOCOL_VERSION, EncryptedObjectHeader, MediaManifest, WrappedAccessKey } from './schema.ts'
+import { AccessDocument, AccessDocumentUnsigned, AccessKey, DATA_ENCRYPTION_MAGIC, STORAGE_PROTOCOL, EncryptedObjectHeader, MediaManifest, WrappedAccessKey } from './schema.ts'
 
 export type UnwrapKey = (document: AccessDocument, keyId: string) => Promise<Uint8Array>
 
@@ -107,7 +107,7 @@ export const verifyMediaManifest = async (manifest: MediaManifest) => {
       mediaEndMs = fragment.timeMs + fragment.durationMs
     }
   }
-  return offset === unsigned.encryptedLength && mediaEndMs <= 90_000
+  return offset === unsigned.storedLength && mediaEndMs <= 90_000
 }
 
 export const deriveCencKey = async ({ manifest, access, unwrapKey }: { manifest: MediaManifest; access: AccessDocument; unwrapKey: UnwrapKey }) => {
@@ -168,7 +168,7 @@ export const createAccessDocument = async ({
 
   return signAccessDocument(
     {
-      v: DATA_PROTOCOL_VERSION,
+      v: STORAGE_PROTOCOL,
       owner,
       version,
       updatedAt: now,
@@ -227,7 +227,7 @@ export const updateAccessReaders = async ({
 
   return signAccessDocument(
     {
-      v: DATA_PROTOCOL_VERSION,
+      v: STORAGE_PROTOCOL,
       owner,
       version: document.version + 1,
       updatedAt: now,
@@ -317,7 +317,7 @@ export const encryptObjectBytes = async ({ owner, path, plaintext, access, unwra
 const encryptObjectBytesWithFolderKey = async ({ owner, path, plaintext, folderKey, keyId }: { owner: string; path: string; plaintext: Uint8Array; folderKey: Uint8Array; keyId: string }) => {
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
   const header: EncryptedObjectHeader = {
-    v: DATA_PROTOCOL_VERSION,
+    v: STORAGE_PROTOCOL,
     alg: 'HKDF-SHA256-A256GCM',
     owner,
     path,

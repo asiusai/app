@@ -134,7 +134,7 @@ const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, 
           const result = await client.listRoutes(owner, more ? cursorRef.current : undefined)
           if (current !== generation.current) return
           setHosted((previous) => (more ? [...previous, ...result.routes] : result.routes))
-          setCursor(result.cursor)
+          setCursor(result.cursor ?? undefined)
         }
       } catch (error) {
         if (current !== generation.current) return
@@ -247,7 +247,7 @@ const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, 
     const failed: string[] = []
     for (const file of requested) {
       try {
-        const path = file.path.replace(/^routes\/([^/]+)\/(\d+)\//, '$1--$2/')
+        const path = file.path.replace(/^recordings\/([^/]+)\/files\/(\d+)\//, '$1--$2/')
         await appClient.callMethod(owner, 'requestRouteUpload', { paths: [path] })
         setQueued((previous) => new Set(previous).add(file.path))
       } catch (error) {

@@ -1,8 +1,7 @@
 import type { AuthService, AuthRequest } from './types.ts'
-import { canonical, signIdentity, type Identity } from '../device/session.ts'
-import { toBase64Url } from '../device/crypto.ts'
+import { signRequest, type RequestSigner } from '@asiusai/api/schema'
+import { signIdentity, type Identity } from '../device/session.ts'
 import { normalizeServerUrls, serverUrls } from '../server-urls.ts'
-import { STORAGE_PROTOCOL } from '../protocols.ts'
 
 export const serviceOrigins = {
   navigation: serverUrls.api,
@@ -22,20 +21,12 @@ export function serviceUrl(service: AuthService, path: string, method: string, s
   return url
 }
 
+/** Signs one storage request with the app identity (Asius request signature, API schema/request-proof.ts). */
 export async function webAuthorization(identity: Identity, service: AuthService, path: string, options: AuthRequest) {
   if (service === 'navigation') throw new Error('Navigation requires a device-signed request')
   const method = options.method ?? 'GET'
-  serviceUrl(service, path, method, options.storageOrigin)
-  const proof = {
-    v: STORAGE_PROTOCOL,
-    scope: 'asius-storage-request-pq-v1',
-    identity: identity.publicKey,
-    signingKey: identity.signingPublicKey,
-    method,
-    path,
-    bodyHash: toBase64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(options.body ?? '')))),
-    timestamp: Math.floor(Date.now() / 1000),
-  }
-  const signature = toBase64Url(await signIdentity(identity, new TextEncoder().encode(canonical(proof))))
-  return `Data ${toBase64Url(new TextEncoder().encode(canonical({ ...proof, signature })))}`
+  const url = serviceUrl(service, path, method, options.storageOrigin)
+  return signRequest(requestSigner(identity), { aud: url.origin, method, path, body: options.body ?? '' })
 }
+
+export const requestSigner = (identity: Identity): RequestSigner => ({ identity: identity.publicKey, signingKey: identity.signingPublicKey, sign: (message) => signIdentity(identity, message) })

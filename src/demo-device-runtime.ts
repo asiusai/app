@@ -181,7 +181,7 @@ export class DemoDevice {
   private networkOperation: Record<string, unknown> | undefined
   private timeChallenge?: { value: string; expires: number }
   private upload?: { paths: string[]; since: number }
-  private uploaded = new Set(['qcamera.mp4', 'ecamera.mp4', 'dcamera.mp4', 'rlog.zst'].map((name) => `routes/demo-drive/0/${name}`))
+  private uploaded = new Set(['qcamera.mp4', 'ecamera.mp4', 'dcamera.mp4', 'rlog.zst'].map((name) => `recordings/demo-drive/files/0/${name}`))
   private terminal?: { id: string; input: string }
   private parameterMethods: ReturnType<typeof demoParameters>
   private driverViewSince?: number
@@ -732,7 +732,7 @@ export class DemoDevice {
       case 'requestRouteUpload': {
         if (!this.params.StorageUploadEnabled) throw new Error('Storage uploads are disabled')
         const paths = [...new Set<string>(p.paths)]
-        if (paths.some((path) => !/^routes\/demo-drive\/0\/(?:[qfed]camera\.mp4|[rq]log\.zst)$/.test(path))) throw new Error('Recording is unavailable')
+        if (paths.some((path) => !/^recordings\/demo-drive\/files\/0\/(?:[qfed]camera\.mp4|[rq]log\.zst)$/.test(path))) throw new Error('Recording is unavailable')
         const queued = paths.filter((path) => !this.uploaded.has(path))
         if (queued.length) this.upload = { paths: [...new Set([...(this.upload?.paths ?? []), ...queued])], since: this.upload?.since ?? this.clock() }
         return { queued, uploaded: paths.filter((path) => this.uploaded.has(path)) }

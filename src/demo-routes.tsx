@@ -89,7 +89,7 @@ export function DemoRoutes({ appClient, owner, uploads, onBack, children }: Rout
       Object.entries(footage).map(async ([name, path]) => {
         const response = await fetchDemoAsset(path, { head: true, signal: abort.signal })
         const size = Number(response.headers.get('content-range')?.split('/')[1] ?? response.headers.get('content-length')) || 0
-        return { name, path: `routes/demo-drive/0/${name}`, segment: 0, size, bundled: name !== 'fcamera.mp4' }
+        return { name, path: `recordings/demo-drive/files/0/${name}`, segment: 0, size, bundled: name !== 'fcamera.mp4' }
       }),
     )
       .then((files) => {
@@ -135,7 +135,7 @@ export function DemoRoutes({ appClient, owner, uploads, onBack, children }: Rout
         <div className="device-panel-header route-selector-heading">
           <BackButton label="Back to Home" onClick={onBack} />
           <h1>Routes</h1>
-          <RouteStorageIndicator status={{ usedBytes: files.reduce((sum, file) => sum + file.size, 0), reservedBytes: 0, limitBytes: 20_000_000_000, uploadAllowed: true, retentionDays: 30, preserved: [], canManage: true }} />
+          <RouteStorageIndicator status={{ usedBytes: files.reduce((sum, file) => sum + file.size, 0), reservedBytes: 0, limitBytes: 20_000_000_000, uploadAllowed: true, blocked: false, retentionDays: 30, preserved: [], canManage: true }} />
         </div>
         {assetFailure}
         <SegmentedControl

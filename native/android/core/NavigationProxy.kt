@@ -16,7 +16,7 @@ class NavigationProxy(
     companion object {
         const val MAX_BYTES = 8 * 1024 * 1024
         private val idPattern = Regex("[a-f0-9]{32}")
-        private val pathPattern = Regex("/v1/nav/(?:search/searchbox/v1/(?:suggest|retrieve/[a-zA-Z0-9._%=-]{1,512})|directions/v5/mapbox/driving-traffic/[-0-9.,;]+)\\?[^\\s#\\\\]*")
+        private val pathPattern = Regex("/v1/nav/(?:search|places/[a-zA-Z0-9._%=-]{1,512}|directions)\\?[^\\s#\\\\]*")
         fun validPath(path: String) = path.length <= 4096 && pathPattern.matches(path)
     }
     private val attempts = mutableMapOf<String, Long>()
@@ -48,7 +48,7 @@ class NavigationProxy(
         try {
             val path = claim.getString("path"); require(validPath(path)) { "Unsupported navigation request" }
             val authorization = claim.getString("authorization")
-            require(authorization.length <= 16384 && Regex("Bearer [A-Za-z0-9_.-]+").matches(authorization)) { "Invalid navigation proof" }
+            require(authorization.length <= 16384 && Regex("Asius [A-Za-z0-9_-]+").matches(authorization)) { "Invalid navigation proof" }
             val response = fetch(path, authorization)
             val status = response.getInt("status"); require(status in 200..599)
             val packed = withContext(Dispatchers.Default) {

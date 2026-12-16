@@ -29,13 +29,22 @@ class AuthenticatedHttp(private val identity: SessionCrypto, private val storage
         }
         require(allowed) { "Unsupported authenticated operation" }
         val authorization = if (service == "storage") {
-            val proof = JSONObject().put("v", Protocols.STORAGE).put("scope", "asius-storage-request-pq-v1").put("identity", identity.publicKey).put("signingKey", identity.signingPublicKey).put("method", method).put("path", path)
+            val iat = System.currentTimeMillis() / 1000
+            val proof = JSONObject()
+                .put("scope", "asius-request-v1")
+                .put("aud", origin)
+                .put("identity", identity.publicKey)
+                .put("signingKey", identity.signingPublicKey)
+                .put("method", method)
+                .put("path", path)
                 .put("bodyHash", SessionCrypto.b64(MessageDigest.getInstance("SHA-256").digest((body ?: "").toByteArray(Charsets.UTF_8))))
-                .put("timestamp", System.currentTimeMillis() / 1000)
+                .put("iat", iat)
+                .put("exp", iat + 60)
+                .put("nonce", SessionCrypto.b64(SessionCrypto.random(16)))
             proof.put("signature", SessionCrypto.b64(identity.sign(SessionCrypto.canonical(proof).toByteArray(Charsets.UTF_8))))
-            "Data " + SessionCrypto.b64(SessionCrypto.canonical(proof).toByteArray(Charsets.UTF_8))
+            "Asius " + SessionCrypto.b64(SessionCrypto.canonical(proof).toByteArray(Charsets.UTF_8))
         } else {
-            require(navigationAuthorization != null && navigationAuthorization.length <= 16384 && Regex("Bearer [A-Za-z0-9_.-]+").matches(navigationAuthorization)) { "Navigation requires a device-signed request" }
+            require(navigationAuthorization != null && navigationAuthorization.length <= 16384 && Regex("Asius [A-Za-z0-9_-]+").matches(navigationAuthorization)) { "Navigation requires a device-signed request" }
             navigationAuthorization
         }
         val request = Request.Builder().url(url).header("Authorization", authorization)
@@ -55,7 +64,7 @@ class AuthenticatedHttp(private val identity: SessionCrypto, private val storage
                 output.toByteArray()
             }
             val headers = JSONObject()
-            for (name in listOf("content-type", "cache-control", "etag", "retry-after")) response.header(name)?.let { headers.put(name, it) }
+            for (name in listOf("content-type", "cache-control", "etag", "retry-after", "x-request-id")) response.header(name)?.let { headers.put(name, it) }
             JSONObject().put("status", response.code).put("headers", headers).put("body", SessionCrypto.b64(bytes))
         }
     }

@@ -4,7 +4,7 @@ import { serviceUrl } from './auth-request.ts'
 
 const maximumBytes = 8 * 1024 * 1024
 const requestId = /^[a-f0-9]{32}$/
-export const navigationProxyPath = /^\/v1\/nav\/(?:search\/searchbox\/v1\/(?:suggest|retrieve\/[a-zA-Z0-9._%=-]{1,512})|directions\/v5\/mapbox\/driving-traffic\/[-0-9.,;]+)\?[^\s#\\]*$/
+export const navigationProxyPath = /^\/v1\/nav\/(?:search|places\/[a-zA-Z0-9._%=-]{1,512}|directions)\?[^\s#\\]*$/
 const Claim = z.object({
   accepted: z.boolean(),
   lease: z.string().regex(requestId).optional(),
@@ -12,7 +12,7 @@ const Claim = z.object({
   authorization: z
     .string()
     .max(16384)
-    .regex(/^Bearer [A-Za-z0-9_.-]+$/)
+    .regex(/^Asius [A-Za-z0-9_-]+$/)
     .optional(),
 })
 

@@ -15,11 +15,11 @@ async function plainRecording() {
     signingKey: signingPublicKeyFromPrivateKey(keys.privateKey),
     alg: 'none',
     owner: keys.publicKey,
-    path: 'routes/test--0/qcamera.mp4',
+    path: 'recordings/test/files/0/qcamera.mp4',
     codec: 'avc1.64001f',
     contentType: 'video/mp4; codecs="avc1.64001f"',
     plaintextLength: bytes.length,
-    encryptedLength: bytes.length,
+    storedLength: bytes.length,
     checksumSha256: await sha256Base64Url(bytes),
     fragments: [
       { kind: 'init', offset: 65536, length: init.length, sha256: await sha256Base64Url(init) },
@@ -42,9 +42,8 @@ async function plainRecording() {
     segment: 0,
     contentType: 'video/mp4',
     plaintextLength: bytes.length,
-    encryptedLength: bytes.length,
+    storedLength: bytes.length,
     checksumSha256: unsigned.checksumSha256,
-    registeredAt: 0,
     uploadedAt: 0,
     encryption: 'none',
   }
@@ -55,7 +54,7 @@ async function plainRecording() {
       throw new Error('plain recordings have no key')
     },
     async downloadRange({ offset, length }) {
-      return { bytes: bytes.slice(offset, offset + length), download: { url: 'https://storage.invalid/test', method: 'GET', headers: {}, expiresAt: Date.now() + 60000, object: { owner: unsigned.owner, path: unsigned.path, key: 'test' } } }
+      return { bytes: bytes.slice(offset, offset + length), download: { url: 'https://storage.invalid/test', method: 'GET', headers: {}, expiresAt: Date.now() + 60000, path: unsigned.path } }
     },
   }
   return { client, file, bytes, init, media, manifest, writeIndex, keyRequests: () => keyRequests }

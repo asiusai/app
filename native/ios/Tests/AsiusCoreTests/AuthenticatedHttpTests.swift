@@ -10,14 +10,14 @@ private final class ServiceFixture: URLProtocol {
     override func startLoading() {
         let path = request.url!.path
         if path.hasPrefix("/v1/nav/") {
-            guard request.url?.host == "api.asius.ai", request.value(forHTTPHeaderField: "Authorization") == "Bearer " + String(repeating: "a", count: 12000) else {
+            guard request.url?.host == "api.asius.ai", request.value(forHTTPHeaderField: "Authorization") == "Asius " + String(repeating: "a", count: 12000) else {
                 client?.urlProtocol(self, didFailWithError: SessionError("Device proof was changed"))
                 return
             }
         }
         if path == "/v1/routes" {
             let expectedHost = "storage.example"
-            let prefix = "Data "
+            let prefix = "Asius "
             guard request.url?.host == expectedHost, request.value(forHTTPHeaderField: "Authorization")?.hasPrefix(prefix) == true else {
                 client?.urlProtocol(self, didFailWithError: SessionError("Wrong service destination or authentication"))
                 return
@@ -39,9 +39,9 @@ final class AuthenticatedHttpTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ServiceFixture.self]
         let http = AuthenticatedHttp(identity: try SessionCrypto(), configuration: configuration)
-        let path = "/v1/nav/search/searchbox/v1/suggest?q=Tartu"
+        let path = "/v1/nav/search?q=Tartu&session=0123456789abcdef"
         let reply = try await http.request(service: "navigation", path: path, method: "GET", body: nil,
-                                           navigationAuthorization: "Bearer " + String(repeating: "a", count: 12000))
+                                           navigationAuthorization: "Asius " + String(repeating: "a", count: 12000))
         XCTAssertEqual(reply["status"] as? Int, 200)
         do {
             _ = try await http.request(service: "navigation", path: path, method: "GET", body: nil)

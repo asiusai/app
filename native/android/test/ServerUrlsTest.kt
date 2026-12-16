@@ -43,12 +43,14 @@ class ServerUrlsTest {
         http.request("storage", "/v1/device/routes?limit=2", "GET", null)
         try { http.request("turn", "/v1/turn/credentials", "POST", null); fail("App TURN request allowed") } catch (_: IllegalStateException) {}
         assertEquals("https://storage.example:8443/v1/device/routes?limit=2", requests[0].url.toString())
-        val proof = JSONObject(String(SessionCrypto.unb64(requests[0].header("Authorization")!!.removePrefix("Data "))))
+        val proof = JSONObject(String(SessionCrypto.unb64(requests[0].header("Authorization")!!.removePrefix("Asius "))))
+        assertEquals("asius-request-v1", proof.getString("scope"))
+        assertEquals("https://storage.example:8443", proof.getString("aud"))
         assertEquals(identity.publicKey, proof.getString("identity"))
         assertEquals("/v1/device/routes?limit=2", proof.getString("path"))
         // PQ proofs include a public signing key and can exceed 8 KiB.
-        val deviceProof = "Bearer " + "a".repeat(12000)
-        val path = "/v1/nav/search/searchbox/v1/suggest?q=Tartu"
+        val deviceProof = "Asius " + "a".repeat(12000)
+        val path = "/v1/nav/search?q=Tartu&session=0123456789abcdef"
         http.request("navigation", path, "GET", null, deviceProof)
         assertEquals("https://api.asius.ai$path", requests[1].url.toString())
         assertEquals(deviceProof, requests[1].header("Authorization"))

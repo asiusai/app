@@ -6,7 +6,7 @@ export const SESSION_PROTOCOL = 7
 export const BLUETOOTH_PROTOCOL = 1
 /** Live-state status stream packets. */
 export const STATUS_PROTOCOL = 1
-/** Storage documents, key grants, and request proofs. */
-export const STORAGE_PROTOCOL = 2
+/** Storage documents and key grants: the shared API schema. */
+export { STORAGE_PROTOCOL } from '@asiusai/api/schema'
 /** Every Asius device type starts with this prefix (asius-v0, asius-v1, ...). The app accepts all of them. */
 export const DEVICE_TYPE_PREFIX = 'asius-'

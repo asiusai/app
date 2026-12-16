@@ -258,12 +258,12 @@ test('time challenges, invitations, revocation and uploads enforce their lifecyc
   const invitation = (await call('getPairingUrl')) as string
   expect(demoInvitation(new URLSearchParams(new URL(invitation).hash.slice(1)).get('token')!)?.publicKey).toBe(DEMO_DEVICE_PUBLIC_KEY)
   expect(demoInvitation('real-device-token')).toBeUndefined()
-  const paths = ['routes/demo-drive/0/fcamera.mp4']
+  const paths = ['recordings/demo-drive/files/0/fcamera.mp4']
   expect(await call('requestRouteUpload', { paths })).toEqual({ queued: paths, uploaded: [] })
   advance(3000)
   expect(await call('getRouteUploadProgress', {})).toMatchObject({ sent: 1000000, total: 1000000 })
   expect(await call('requestRouteUpload', { paths })).toEqual({ queued: [], uploaded: paths })
-  await expect(call('requestRouteUpload', { paths: ['routes/real-device/0/fcamera.mp4'] })).rejects.toThrow('unavailable')
+  await expect(call('requestRouteUpload', { paths: ['recordings/real-device/files/0/fcamera.mp4'] })).rejects.toThrow('unavailable')
   await call('removeAuthorizedPeer', { publicKey: 'app' })
   expect(device.connected).toBe(false)
   await expect(call('getParams', { names: [] })).rejects.toThrow('offline')
@@ -338,5 +338,5 @@ test('demo runs openpilot and serves its onboarding pages with a driver view fac
   expect(device.snapshot().services.driverMonitoringState.visionPolicyState.faceDetected).toBe(true)
   await save({ IsDriverViewEnabled: false })
   expect(device.snapshot().services.driverMonitoringState).toBeUndefined()
-  await expect(call('getServiceRegistration', { challenge: 'a'.repeat(64), terms: '2026-12-15' })).rejects.toThrow('does not register')
+  await expect(call('getServiceRegistration', { terms: '2026-12-15' })).rejects.toThrow('does not register')
 })

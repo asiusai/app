@@ -1,4 +1,3 @@
-import { summaryPath } from './route-path.ts'
 import { encryptedLogCache } from './encrypted-log-cache.ts'
 import { readMediaIndex, MEDIA_INDEX_BYTES } from './media-index.ts'
 import { fromBase64Url, toBase64Url } from '../device/helpers.ts'
@@ -6,27 +5,34 @@ import { createAccessDocument, deriveCencKey, decryptObjectBytes, encryptObjectB
 import {
   AccessDocument,
   CompleteUploadRequest,
-  PresignDownloadBatchRequest,
-  PresignDownloadRequest,
+  DownloadRequest,
+  DownloadUrls,
   PresignedUrl,
   PresignUploadRequest,
+  PublicationStatus,
+  Recording,
+  RecordingFileList,
+  RecordingList,
+  RecordingSummary,
   type RouteFileKey,
   RoutePublication,
   RouteListResponse,
-  SummaryPage,
-  RouteSummary,
-  RouteState,
-  RouteRecord,
-  RouteFile,
-  MediaManifest,
-  UploadCompletionResponse,
+  type RouteState,
+  type RouteRecord,
+  type RouteFile,
+  type MediaManifest,
+  UploadCompletion,
   StorageStatus,
   NO_ENCRYPTION,
+  deletedSummary,
+  routeFile,
+  routeSummary,
+  summaryPath,
 } from './schema.ts'
 import { canonicalJSON as stableBody } from './crypto.ts'
 import type { StorageIdentity, StorageReader } from './key-wrap.ts'
+import { ErrorBody, type ErrorCode, signRequest } from '@asiusai/api/schema'
 import { signIdentity } from '../device/session.ts'
-import { STORAGE_PROTOCOL } from '../protocols.ts'
 
 export type StorageClientOptions = {
   baseUrl: string
@@ -58,13 +64,23 @@ const boundFetch = (fetchImpl: FetchLike = fetch): FetchLike => {
 
 const bytesFromResponse = async (response: Response) => new Uint8Array(await response.arrayBuffer())
 
-const responseError = async (response: Response) => {
-  const text = await response.text()
+/** A failed storage request. Match `code` only (API schema/errors.ts); the message is for logs. */
+export class StorageRequestError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+export const responseError = async (response: Response) => {
   try {
-    const json = JSON.parse(text)
-    return new Error(json.error ?? `${response.status} ${response.statusText}`)
+    const { error } = ErrorBody.parse(await response.json())
+    return new StorageRequestError(error.code, response.status, error.message)
   } catch {
-    return new Error(text || `${response.status} ${response.statusText}`)
+    return new StorageRequestError('internal', response.status, `Storage request failed (${response.status})`)
   }
 }
 
@@ -73,22 +89,24 @@ const base = (baseUrl: string) => baseUrl.replace(/\/$/, '')
 // Plain summaries and recordings carry readable `encryption: none` metadata. Missing metadata means encrypted.
 export const isPlain = (value: { encryption?: string }) => value.encryption === NO_ENCRYPTION
 
-// A route has one encryption mode. Reject inventories that mix modes instead of reading files in the other mode.
+// A recording has one encryption mode. Reject inventories that mix modes instead of reading files in the other mode.
 export const assertRouteEncryption = (route: { encryption?: string }, files: { encryption?: string }[]) => {
   if (files.some((file) => isPlain(file) !== isPlain(route))) throw new Error('Recording encryption does not match the route.')
 }
 
-// The plain summary bytes are the checksum source for publication. Never re-encode them.
-export const parsePlainSummary = (text: string, routeId: string) => {
-  const summary = RouteSummary.parse(JSON.parse(text))
-  if (summary.routeId !== routeId) throw new Error('Summary identity mismatch')
-  return summary
+/** A stored summary as the app view. The recording ID must match. */
+export const parseSummary = (value: unknown, routeId: string) => {
+  const summary = RecordingSummary.parse(value)
+  if (summary.recordingId !== routeId) throw new Error('Summary identity mismatch')
+  return routeSummary(summary)
 }
+// The server stores a plain summary as the JSON text of the summary object. JSON text of the parsed object is the same bytes.
+export const plainSummaryText = (summary: RecordingSummary) => JSON.stringify(summary)
 
 export class StorageClient {
   public readonly publicKey: string
   protected readonly fetchImpl: FetchLike
-  private readonly summaries = new Map<string, { etag: string; summary: RouteSummary }>()
+  private readonly summaries = new Map<string, { etag: string; route: RouteState }>()
 
   static create = async (options: CreateStorageClientOptions) => new StorageClient(options)
 
@@ -109,98 +127,103 @@ export class StorageClient {
     return (await response.json()) as T
   }
 
+  private recordingPath = (owner: string, routeId: string, suffix = '') => `/v1/${owner}/recordings/${encodeURIComponent(routeId)}${suffix}`
+
   getAccess = async (owner = this.publicKey) => AccessDocument.parse(await this.request('GET', `/v1/${owner}/access`))
 
   putAccess = async (access: AccessDocument) => AccessDocument.parse(await this.request('PUT', `/v1/${access.owner}/access`, access))
 
   getStorageStatus = async (owner = this.publicKey) => StorageStatus.parse(await this.request('GET', `/v1/${owner}/storage`))
 
-  setRoutePreserved = async (owner: string, routeId: string, preserved: boolean) => this.request<{ preserved: boolean }>('PUT', `/v1/${owner}/routes/${encodeURIComponent(routeId)}/preservation`, { preserved })
+  setRoutePreserved = async (owner: string, routeId: string, preserved: boolean) => StorageStatus.parse(await this.request('PUT', this.recordingPath(owner, routeId, '/preservation'), { preserved }))
 
+  /** One page of recordings, newest first. Summaries are cached by ETag. */
   listRoutes = async (owner = this.publicKey, cursor?: string) => {
-    const page = SummaryPage.parse(await this.request('GET', `/v1/${owner}/routes?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`))
-    const access = await this.getAccess(owner)
+    const page = RecordingList.parse(await this.request('GET', `/v1/${owner}/recordings?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`))
+    const access = page.recordings.some((entry) => !entry.expired && !entry.encryption) ? await this.getAccess(owner) : undefined
     const routes = await Promise.all(
-      page.entries.map(async (entry) => {
-        if (entry.expired && entry.routeId) {
-          return { v: STORAGE_PROTOCOL, owner, routeId: entry.routeId, summary: { version: 1, routeId: entry.routeId, status: 'deleted', startTime: null }, etag: entry.etag, createdAt: 0, updatedAt: entry.updatedAt }
-        }
-        const key = `${owner}/${entry.path}`
+      page.recordings.map(async (entry): Promise<RouteState> => {
+        const base = { owner, routeId: entry.recordingId, etag: entry.etag, createdAt: entry.createdAt, updatedAt: entry.updatedAt, deleted: entry.deleted, ...(entry.encryption ? { encryption: NO_ENCRYPTION } : {}) } as const
+        if (entry.expired) return { ...base, summary: deletedSummary(entry.recordingId) }
+        const key = `${owner}/${entry.recordingId}`
         const cached = this.summaries.get(key)
-        let summary =
-          cached?.etag === entry.etag
-            ? cached.summary
-            : isPlain(entry) && entry.routeId
-              ? parsePlainSummary(await this.downloadText(owner, entry.path), entry.routeId)
-              : RouteSummary.parse(JSON.parse(new TextDecoder().decode(await this.downloadBytes({ owner, path: entry.path, access }))))
-        if (summaryPath(summary.routeId) !== entry.path) throw new Error('Summary identity mismatch')
-        if (entry.deleted) summary = { version: 1, routeId: summary.routeId, status: 'deleted', startTime: summary.startTime }
+        if (cached?.route.etag === entry.etag) return cached.route
+        const path = summaryPath(entry.recordingId)
+        let route: RouteState
+        if (entry.encryption) {
+          const text = await this.downloadText(owner, path)
+          route = { ...base, summary: parseSummary(JSON.parse(text), entry.recordingId), plainSummary: text }
+        } else {
+          const plaintext = await this.downloadBytes({ owner, path, access })
+          route = { ...base, summary: parseSummary(JSON.parse(new TextDecoder().decode(plaintext)), entry.recordingId) }
+        }
+        if (entry.deleted) route.summary = deletedSummary(entry.recordingId, route.summary?.startTime ?? null)
         this.summaries.delete(key)
-        this.summaries.set(key, { etag: entry.etag, summary })
+        this.summaries.set(key, { etag: entry.etag, route })
         if (this.summaries.size > 200) this.summaries.delete(this.summaries.keys().next().value!)
-        return { v: STORAGE_PROTOCOL, owner, routeId: summary.routeId, summary, etag: entry.etag, createdAt: summary.startTime ?? 0, updatedAt: entry.updatedAt, ...(isPlain(entry) ? { encryption: NO_ENCRYPTION } : {}) }
+        return route
       }),
     )
     return RouteListResponse.parse({ owner, routes, cursor: page.cursor })
   }
 
+  /** The segment files of a recording. */
   listRouteFiles = async (owner: string, routeId: string) => {
     const files: RouteFile[] = []
-    let cursor: string | undefined
+    let cursor: string | null = null
     do {
-      const page = await this.request<{ files: unknown[]; cursor?: string }>('GET', `/v1/${owner}/routes/${encodeURIComponent(routeId)}/files${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
-      files.push(...page.files.map((file) => RouteFile.parse(file)))
+      const page: RecordingFileList = RecordingFileList.parse(await this.request('GET', this.recordingPath(owner, routeId, `/files?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)))
+      for (const file of page.files) {
+        const view = routeFile(file)
+        if (view) files.push(view)
+      }
       cursor = page.cursor
     } while (cursor)
     return files
   }
 
-  getRouteState = async (owner: string, routeId: string) => {
-    const route = RouteState.parse(await this.request('GET', `/v1/${owner}/routes/${encodeURIComponent(routeId)}`))
-    if (route.deleted && !route.encryptedSummary && !route.plainSummary) {
-      route.summary = { version: 1, routeId, status: 'deleted', startTime: null }
-      return route
+  getRouteState = async (owner: string, routeId: string): Promise<RouteState> => {
+    const recording = Recording.parse(await this.request('GET', this.recordingPath(owner, routeId)))
+    const base = { owner, routeId, etag: recording.etag, createdAt: recording.createdAt, updatedAt: recording.updatedAt, deleted: recording.deleted, ...(recording.encryption ? { encryption: NO_ENCRYPTION } : {}) } as const
+    if (!recording.summary && !recording.encryptedSummary) return { ...base, summary: deletedSummary(routeId) }
+    if (!!recording.encryption !== (recording.summary !== undefined)) throw new Error('Summary encryption mismatch')
+    let route: RouteState
+    if (recording.summary) {
+      route = { ...base, summary: parseSummary(recording.summary, routeId), plainSummary: plainSummaryText(recording.summary) }
+    } else {
+      const decrypted = await decryptObjectBytes({ encrypted: fromBase64Url(recording.encryptedSummary!), access: await this.getAccess(owner), unwrapKey: this.options.security.unwrapKey })
+      if (decrypted.header.path !== summaryPath(routeId)) throw new Error('Summary path mismatch')
+      route = { ...base, summary: parseSummary(JSON.parse(new TextDecoder().decode(decrypted.plaintext)), routeId), encryptedSummary: recording.encryptedSummary }
     }
-    if (isPlain(route) !== (route.plainSummary !== undefined) || (route.plainSummary !== undefined && route.encryptedSummary !== undefined)) throw new Error('Summary encryption mismatch')
-    if (route.plainSummary !== undefined) {
-      route.summary = parsePlainSummary(route.plainSummary, routeId)
-      if (route.deleted) route.summary = { version: 1, routeId, status: 'deleted', startTime: route.summary.startTime }
-      route.createdAt = route.summary.startTime ?? 0
-      return route
-    }
-    const decrypted = await decryptObjectBytes({ encrypted: fromBase64Url(route.encryptedSummary!), access: await this.getAccess(owner), unwrapKey: this.options.security.unwrapKey })
-    if (decrypted.header.path !== summaryPath(routeId)) throw new Error('Summary path mismatch')
-    route.summary = RouteSummary.parse(JSON.parse(new TextDecoder().decode(decrypted.plaintext)))
-    if (route.summary.routeId !== routeId) throw new Error('Summary identity mismatch')
-    if (route.deleted) route.summary = { version: 1, routeId, status: 'deleted', startTime: route.summary.startTime }
-    route.createdAt = route.summary.startTime ?? 0
+    if (recording.deleted) route.summary = deletedSummary(routeId, route.summary?.startTime ?? null)
     return route
   }
 
-  getRoute = async (owner: string, routeId: string) => {
+  getRoute = async (owner: string, routeId: string): Promise<RouteRecord> => {
     const [state, files] = await Promise.all([this.getRouteState(owner, routeId), this.listRouteFiles(owner, routeId)])
     assertRouteEncryption(state, files)
     return { ...state, files }
   }
 
   // Devices with StorageEncryption off upload plain summaries. This method serves tests and tools.
-  putPlainSummary = async (summary: RouteSummary, etag?: string) => this.request<{ etag: string }>('PUT', `/v1/${this.publicKey}/routes/${summary.routeId}`, { summary, etag })
+  putPlainSummary = async (summary: RecordingSummary, etag?: string) => this.request<{ etag: string }>('PUT', this.recordingPath(this.publicKey, summary.recordingId), { summary, etag })
 
-  putSummary = async (summary: RouteSummary, etag?: string) => {
+  putSummary = async (summary: RecordingSummary, etag?: string) => {
     const encrypted = await encryptObjectBytes({
       owner: this.publicKey,
-      path: summaryPath(summary.routeId),
+      path: summaryPath(summary.recordingId),
       plaintext: new TextEncoder().encode(JSON.stringify(summary)),
       access: await this.getAccess(),
       unwrapKey: this.options.security.unwrapKey,
     })
-    return this.request<{ etag: string }>('PUT', `/v1/${this.publicKey}/routes/${summary.routeId}`, { encrypted: toBase64Url(encrypted), etag })
+    return this.request<{ etag: string }>('PUT', this.recordingPath(this.publicKey, summary.recordingId), { encrypted: toBase64Url(encrypted), etag })
   }
-  deleteRoute = async (route: RouteRecord) => this.request('DELETE', `/v1/${route.owner}/routes/${route.routeId}`, await this.deletionRequest(route))
+  deleteRoute = async (route: RouteRecord) => this.request('DELETE', this.recordingPath(route.owner, route.routeId), await this.deletionRequest(route))
 
+  /** A tombstone keeps the recording ID, the program, and the start time. */
   deletionRequest = async (route: RouteRecord) => {
-    const summary = { version: 1, routeId: route.routeId, status: 'deleted', startTime: route.summary?.startTime ?? null }
-    // A plain route keeps a plain tombstone. The server rejects a change of encryption mode.
+    const summary: RecordingSummary = { v: 1, recordingId: route.routeId, program: route.summary?.program ?? 'openpilot', status: 'deleted', startTime: route.summary?.startTime ?? null }
+    // A plain recording keeps a plain tombstone. The server rejects a change of encryption mode.
     if (isPlain(route)) return { summary, etag: route.etag }
     const encrypted = await encryptObjectBytes({
       owner: route.owner,
@@ -214,10 +237,10 @@ export class StorageClient {
 
   mediaIndex = async (owner: string, path: string) => readMediaIndex((await this.downloadRange({ owner, path, offset: 0, length: MEDIA_INDEX_BYTES })).bytes, owner, path)
 
-  getRoutePublication = async (owner: string, routeId: string) => this.request<{ enabled: boolean; fileCount: number; canManage: boolean }>('GET', `/v1/${owner}/routes/${encodeURIComponent(routeId)}/public`)
+  getRoutePublication = async (owner: string, routeId: string) => PublicationStatus.parse(await this.request('GET', this.recordingPath(owner, routeId, '/publication')))
 
   setRoutePublication = async (owner: string, routeId: string, publication: RoutePublication) =>
-    this.request<{ enabled: boolean; fileCount: number }>('PUT', `/v1/${owner}/routes/${encodeURIComponent(routeId)}/public`, RoutePublication.parse(publication))
+    PublicationStatus.parse(await this.request('PUT', this.recordingPath(owner, routeId, '/publication'), RoutePublication.parse(publication)))
 
   // Publish only derived file keys. The device folder key never leaves this client.
   // One batch request signs every file's URL. Files load 8 at a time, and each folder key
@@ -241,7 +264,7 @@ export class StorageClient {
       return key
     }
     const summaryBytes = fromBase64Url(route.encryptedSummary!)
-    const summaryFile = { path: summaryPath(route.routeId), encryptedLength: summaryBytes.length, checksumSha256: await sha256Base64Url(summaryBytes), uploadedAt: 1, name: 'summary.json' }
+    const summaryFile = { path: summaryPath(route.routeId), storedLength: summaryBytes.length, checksumSha256: await sha256Base64Url(summaryBytes), uploadedAt: 1, name: 'summary.json' }
     const files = [...route.files, summaryFile].filter((file) => file.uploadedAt)
     const remote = files.filter((file) => file.path !== summaryFile.path)
     const signed = new Map<string, PresignedUrl>()
@@ -258,7 +281,7 @@ export class StorageClient {
         if (!manifest) throw new Error('route file identity mismatch')
         return (await deriveCencKey({ manifest, access, unwrapKey })).key
       }
-      const bytes = file.path === summaryFile.path ? summaryBytes : (await this.downloadRange({ owner, path: file.path, offset: 0, length: Math.min(4096, file.encryptedLength), download: signed.get(file.path) })).bytes
+      const bytes = file.path === summaryFile.path ? summaryBytes : (await this.downloadRange({ owner, path: file.path, offset: 0, length: Math.min(4096, file.storedLength), download: signed.get(file.path) })).bytes
       const { header } = decodeEncryptedObject(bytes)
       if (header.owner !== owner || header.path !== file.path) throw new Error('route file identity mismatch')
       const imported = await crypto.subtle.importKey('raw', (await unwrapKey(access, header.keyId)) as Uint8Array<ArrayBuffer>, 'HKDF', false, ['deriveBits'])
@@ -282,14 +305,12 @@ export class StorageClient {
 
   presignUpload = async (owner: string, request: PresignUploadRequest) => PresignedUrl.parse(await this.request('POST', `/v1/${owner}/uploads`, PresignUploadRequest.parse(request)))
 
-  completeUpload = async (owner: string, request: CompleteUploadRequest) => UploadCompletionResponse.parse(await this.request('POST', `/v1/${owner}/uploads/complete`, CompleteUploadRequest.parse(request)))
+  completeUpload = async (owner: string, request: CompleteUploadRequest) => UploadCompletion.parse(await this.request('POST', `/v1/${owner}/uploads/complete`, CompleteUploadRequest.parse(request)))
 
-  presignDownload = async (owner: string, request: PresignDownloadRequest) => PresignedUrl.parse(await this.request('POST', `/v1/${owner}/downloads`, PresignDownloadRequest.parse(request)))
+  /** One download URL. A single file is a batch of one. */
+  presignDownload = async (owner: string, request: { path: string; expiresIn?: number }) => (await this.presignDownloadBatch(owner, { paths: [request.path], expiresIn: request.expiresIn }))[0]!
 
-  presignDownloadBatch = async (owner: string, request: PresignDownloadBatchRequest) => {
-    const response = (await this.request('POST', `/v1/${owner}/downloads/batch`, PresignDownloadBatchRequest.parse(request))) as { urls: unknown[] }
-    return response.urls.map((url) => PresignedUrl.parse(url))
-  }
+  presignDownloadBatch = async (owner: string, request: DownloadRequest) => DownloadUrls.parse(await this.request('POST', `/v1/${owner}/downloads`, DownloadRequest.parse(request))).urls
 
   downloadRange = async ({ owner, path, offset, length, download, signal }: { owner: string; path: string; offset: number; length: number; download?: PresignedUrl; signal?: AbortSignal }) => {
     const signed = download ?? (await this.presignDownload(owner, { path }))
@@ -340,7 +361,7 @@ export class StorageClient {
     const fetchBytes = async () => {
       const response = await this.fetchImpl(download.url, { method: download.method, headers: download.headers, cache: 'no-store', signal })
       if (!response.ok) throw await responseError(response)
-      return path.startsWith('summaries/') ? fromBase64Url(await response.text()) : await bytesFromResponse(response)
+      return path.endsWith('/summary.json') ? fromBase64Url(await response.text()) : await bytesFromResponse(response)
     }
     const encrypted = checksumSha256 && /\/[qr]log(?:\.|$)/.test(path) ? await encryptedLogCache.read(`${this.options.baseUrl}:${owner}:${path}`, checksumSha256, fetchBytes, signal) : await fetchBytes()
     signal?.throwIfAborted()
@@ -367,18 +388,8 @@ export class StorageOwnerClient extends StorageClient {
     const security: StorageSecurity = {
       unwrapKey: (document, keyId) => unwrapAccessKey({ document, keyId, identity: options.identity }),
       request: async (method, path, body) => {
-        const proof = {
-          v: STORAGE_PROTOCOL,
-          scope: 'asius-storage-request-pq-v1',
-          identity: options.identity.publicKey,
-          signingKey: options.identity.signingPublicKey,
-          method,
-          path,
-          bodyHash: await sha256Base64Url(body ?? ''),
-          timestamp: Math.floor(Date.now() / 1000),
-        }
-        const signature = toBase64Url(await signIdentity(options.identity, new TextEncoder().encode(stableBody(proof))))
-        const authorization = `Data ${toBase64Url(new TextEncoder().encode(stableBody({ ...proof, signature })))}`
+        const signer = { identity: options.identity.publicKey, signingKey: options.identity.signingPublicKey, sign: (message: Uint8Array) => signIdentity(options.identity, message) }
+        const authorization = await signRequest(signer, { aud: new URL(options.baseUrl).origin, method: method as 'GET', path, body: body ?? '' })
         return doFetch(`${base(options.baseUrl)}${path}`, { method, body, headers: { authorization, ...(body === undefined ? {} : jsonHeaders) }, redirect: 'error' })
       },
     }
@@ -395,7 +406,7 @@ export class StorageOwnerClient extends StorageClient {
     try {
       return await this.getAccess(this.publicKey)
     } catch (error) {
-      if (error instanceof Error && !error.message.includes('404') && !error.message.includes('not found')) throw error
+      if (!(error instanceof StorageRequestError) || error.code !== 'not_found') throw error
       return this.createAccess(readers)
     }
   }
@@ -436,7 +447,7 @@ export class StorageOwnerClient extends StorageClient {
       body: encrypted as Uint8Array<ArrayBuffer>,
     })
     if (!response.ok) throw await responseError(response)
-    if (path.startsWith('routes/')) await this.completeUpload(owner, { path, checksumSha256 })
+    if (path.includes('/files/')) await this.completeUpload(owner, { path, checksumSha256 })
 
     return upload
   }

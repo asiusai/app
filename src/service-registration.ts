@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { RegistrationStatus, responseErrorCode, type ErrorCode } from '@asiusai/api/schema'
 import type { AppClient } from './app-client.ts'
 import { methodUnavailable } from './device-errors.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
@@ -18,29 +20,33 @@ async function callServiceMethod(client: Pick<AppClient, 'callMethod'>, device: 
 }
 
 export async function registrationStatus(device: string, signal?: AbortSignal): Promise<boolean> {
-  const response = await fetch(`${registrationOrigin}/v1/registration/${encodeURIComponent(device)}`, { signal, cache: 'no-store' })
+  const response = await fetch(`${registrationOrigin}/v1/devices/${encodeURIComponent(device)}/registration`, { signal, cache: 'no-store' })
   if (!response.ok) throw new Error('Cannot check service activation. Please retry.')
-  const data = await response.json()
-  if (typeof data.registered !== 'boolean') throw new Error('Invalid service activation response')
-  return data.registered
+  return RegistrationStatus.parse(await response.json()).registered
 }
 
-export async function prepareRegistration(client: Pick<AppClient, 'callMethod'>, device: string) {
-  const challenge = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-  const proof = await callServiceMethod(client, device, 'getServiceRegistration', { challenge, terms: serviceTermsVersion })
-  if (typeof proof !== 'string') throw new Error('Update VamOS before you enable Asius services.')
-  return { challenge, proof }
+/** The device signs its registration request (VamOS agent getServiceRegistration), including its factory certificate. */
+const SignedRegistration = z.object({ authorization: z.string().startsWith('Asius ').max(16384), body: z.string().max(16384) })
+const REGISTRATION_ERRORS: Partial<Record<ErrorCode, string>> = {
+  rate_limited: 'Too many activation attempts. Please retry later.',
+  forbidden: 'Service activation was refused. Try again.',
+  clock_skew: 'The device clock is wrong. Connect the device to the internet and try again.',
+  factory_certificate_required: 'This device has no factory certificate. Contact support@asius.ai.',
+  factory_certificate_invalid: 'The factory certificate of this device is invalid. Contact support@asius.ai.',
+  factory_certificate_mismatch: 'The factory certificate belongs to another device. Contact support@asius.ai.',
 }
 
-export async function registerDevice(proof: string, token: string, signal?: AbortSignal) {
-  const response = await fetch(`${registrationOrigin}/v1/registration`, {
+export async function registerDevice(client: Pick<AppClient, 'callMethod'>, device: string, signal?: AbortSignal) {
+  const signed = SignedRegistration.safeParse(await callServiceMethod(client, device, 'getServiceRegistration', { terms: serviceTermsVersion }))
+  if (!signed.success) throw new Error('Update VamOS before you enable Asius services.')
+  const response = await fetch(`${registrationOrigin}/v1/devices/${encodeURIComponent(device)}/registration`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ proof, token }),
+    headers: { authorization: signed.data.authorization, 'content-type': 'application/json' },
+    body: signed.data.body,
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
   })
-  const data = await response.json().catch(() => ({ error: response.status === 429 ? 'Too many activation attempts. Please retry later.' : 'Cannot enable services. Please retry.' }))
-  if (!response.ok || data.registered !== true) throw new Error(typeof data.error === 'string' ? data.error : 'Cannot enable services. Please retry.')
+  if (response.ok) return
+  throw new Error(REGISTRATION_ERRORS[await responseErrorCode(response)] ?? 'Cannot enable services. Please retry.')
 }
 
 export async function configureServices(client: Pick<AppClient, 'callMethod'>, device: string, values: ServerUrls) {
