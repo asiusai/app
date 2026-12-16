@@ -55,7 +55,7 @@ const client = {
     if (method === 'getCapabilities') return Promise.resolve({os:{version:'18.17', methods:['getNetworkState', 'getTailscaleState', 'getSettings', 'setSettings']}, program:{name:'Program', version:'1', methods:['getParams', 'saveParams', 'getMessage', 'checkSoftwareUpdate', 'downloadSoftwareUpdate', 'installSoftwareUpdate', 'setUpdateBranch']}, software:{url:'https://example.com/owner/program.git', branch:'master'}});
     if (method === 'getParams') return Promise.resolve({UpdaterTargetBranch:'master'});
     if (method === 'getMessage') return Promise.resolve({[params.service]:{}});
-    if (method === 'saveParams' && 'LongitudinalPersonality' in params.params) return new Promise(resolve => { window.finishPersonalitySave = resolve });
+    if (method === 'saveParams' && 'LongitudinalPersonality' in params.params) return new Promise((resolve, reject) => { window.finishPersonalitySave = resolve; window.failPersonalitySave = reject });
     if (method === 'saveParams') return Promise.resolve(null);
     throw Error('Unexpected method: ' + method);
   },
@@ -91,7 +91,7 @@ root.render(React.createElement(BrowserRouter, null, React.createElement(Harness
   await reportPersonality(1)
   await aggressive.click()
   await reportPersonality(1)
-  await page.evaluate(() => window.finishPersonalitySave({ LongitudinalPersonality: 'ok' }))
+  await page.evaluate(() => window.finishPersonalitySave(null))
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await reportPersonality(1)
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -101,7 +101,7 @@ root.render(React.createElement(BrowserRouter, null, React.createElement(Harness
   await reportPersonality(2)
   await page.getByRole('button', { name: 'Relaxed', pressed: true }).waitFor()
   await aggressive.click()
-  await page.evaluate(() => window.finishPersonalitySave({ LongitudinalPersonality: 'error: rejected' }))
+  await page.evaluate(() => window.failPersonalitySave(new Error('rejected')))
   await page.getByRole('button', { name: 'Relaxed', pressed: true }).waitFor()
   await page.getByText('No calibration data is available from the device yet.').waitFor()
   await page.evaluate(() => {

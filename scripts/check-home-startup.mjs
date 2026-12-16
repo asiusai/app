@@ -109,7 +109,8 @@ try {
   await page.getByText('Other Git repository').click()
   assert(await page.getByRole('radio', {name:/Other Git repository/}).isChecked())
   await page.getByLabel('Repository', {exact:true}).fill('owner/missing')
-  await page.getByText('The device cannot read this repository.', {exact:false}).waitFor()
+  // The app shows the device message as it is.
+  await page.getByText('Cannot read the repository: fatal: repository not found', {exact:false}).waitFor()
   const other = page.getByRole('button', {name:/^Install /})
   assert(await other.isDisabled())
   await page.getByLabel('Repository', {exact:true}).fill('https://example.com/owner/program.git')
@@ -118,7 +119,7 @@ try {
   await page.getByRole('button', {name:'Install owner/program'}).click()
   await page.getByText('The device downloads and installs the program.', {exact:false}).waitFor()
   await page.evaluate(() => window.install.reject(new Error('The repository has no launch.sh in its root folder')))
-  await page.getByText('The repository has no launch.sh file in its root folder.', {exact:false}).waitFor()
+  await page.getByText('The repository has no launch.sh in its root folder', {exact:false}).waitFor()
   await page.getByRole('button', {name:'Try again'}).click()
   await page.evaluate(() => window.install.resolve({url:'https://example.com/owner/program.git'}))
   await page.waitForFunction(() => window.softwareChanged === 1)
