@@ -1,6 +1,6 @@
 // Capture WebP screenshots of all Asius app screens on PC using the demo device and simulated native Bluetooth UI.
-// Usage: bun run --cwd app screenshots   (or APP_URL=http://127.0.0.1:4100 node app/scripts/capture-screenshots.mjs)
-// Writes WebP images to site/public/app-screenshots/ and manifest to site/src/data/app-screenshots.json.
+// Usage: bun run --cwd app screenshots:docs   (or APP_URL=http://127.0.0.1:4100 node app/scripts/capture-screenshots.mjs)
+// Writes WebP images to site/public/app-screenshots/ and pure Markdown to site/src/docs/app/screenshots.mdx.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const appDir = resolve(here, '..')
 const repoDir = resolve(appDir, '..')
 const outDir = resolve(process.env.SCREENSHOT_OUT_DIR || resolve(repoDir, 'site/public/app-screenshots'))
-const manifestPath = resolve(process.env.SCREENSHOT_MANIFEST || resolve(repoDir, 'site/src/data/app-screenshots.json'))
+const docPath = resolve(process.env.SCREENSHOT_DOC || resolve(repoDir, 'site/src/docs/app/screenshots.mdx'))
 const VIEWPORT = { width: 390, height: 844 }
 const SCALE = 2
 
@@ -344,13 +344,32 @@ try {
   assert.deepEqual(errors, [], `Page errors during screenshot capture: ${errors.join('; ')}`)
 
   const ordered = SHOTS.map((shot) => captured.get(shot.id)).filter(Boolean)
-  await mkdir(dirname(manifestPath), { recursive: true })
-  await writeFile(manifestPath, `${JSON.stringify(ordered, null, 2)}\n`)
-  console.log(`Wrote ${ordered.length}/${SHOTS.length} screenshots to ${outDir} and manifest to ${manifestPath}`)
   if (ordered.length !== SHOTS.length) {
     const missing = SHOTS.filter((s) => !captured.has(s.id)).map((s) => s.id)
     throw new Error(`Missing screenshots: ${missing.join(', ')}`)
   }
+  const escapeAlt = (text) => text.replace(/[\[\]]/g, '\\$&')
+  const escapeTitle = (text) => text.replace(/"/g, '\\"')
+  const lines = [
+    '---',
+    'title: Screenshots',
+    'description: Every screen of the Asius app, captured from the demo device.',
+    '---',
+    '',
+    'Every screen of the Asius app, from Bluetooth pairing and first-run setup to live video, navigation, recordings, and developer tools. You can also try the interactive demo at [app.asius.ai/pair/demo](https://app.asius.ai/pair/demo).',
+    '',
+  ]
+  let currentSection = ''
+  for (const shot of ordered) {
+    if (shot.section !== currentSection) {
+      currentSection = shot.section
+      lines.push(`## ${currentSection}`, '')
+    }
+    lines.push(`![${escapeAlt(shot.description)}](${shot.image} "${escapeTitle(shot.title)}")`, '')
+  }
+  await mkdir(dirname(docPath), { recursive: true })
+  await writeFile(docPath, `${lines.join('\n')}`)
+  console.log(`Wrote ${ordered.length}/${SHOTS.length} screenshots to ${outDir} and Markdown doc to ${docPath}`)
 } finally {
   await browser.close()
   server.stop()
