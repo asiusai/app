@@ -24,6 +24,7 @@ const PairResponse = z.object({
   publicKey: z.string(),
   deviceType: z.string().optional(),
   name: z.string().optional(),
+  role: z.enum(['write', 'read', 'storage']).optional(),
 })
 const BleError = z.object({ type: z.literal('ble-error'), id: z.string().nullish(), error: z.object({ code: z.number().optional(), message: z.string(), data: z.unknown().optional() }) })
 const BlePong = z.object({ type: z.literal('ble-pong'), id: z.string() })
@@ -210,7 +211,7 @@ export class WebAppClient {
     readonly identity: WebIdentity,
     peers: Record<string, AppPeer> = {},
   ) {
-    this.peers = Object.fromEntries(Object.entries(peers).map(([publicKey, peer]) => [publicKey, { publicKey, label: peer.label, createdAt: peer.createdAt, deviceType: peer.deviceType }]))
+    this.peers = Object.fromEntries(Object.entries(peers).map(([publicKey, peer]) => [publicKey, { publicKey, label: peer.label, createdAt: peer.createdAt, deviceType: peer.deviceType, role: peer.role }]))
     this.listen(relay, 'web')
     relay.onclose = (peer) => {
       if (this.webProbe?.peer === peer) this.webProbe = undefined
@@ -491,9 +492,9 @@ export class WebAppClient {
     if (pairResponse.success && pairResponse.data.publicKey === from) {
       // A cancelled or expired network pairing must not save a late response.
       if (kind === 'web' && !this.pairing.has(from)) return
-      const peer = { publicKey: from, deviceType: pairResponse.data.deviceType, label: pairResponse.data.name?.trim() || deviceModelName(pairResponse.data.deviceType) }
+      const peer = { publicKey: from, deviceType: pairResponse.data.deviceType, label: pairResponse.data.name?.trim() || deviceModelName(pairResponse.data.deviceType), role: pairResponse.data.role }
       this.peers[from] = { ...this.peers[from], ...peer }
-      void this.syncClock(from)
+      if (peer.role !== 'storage') void this.syncClock(from)
       this.pairing.get(from)?.resolve(this.peers[from])
       return this.onpair?.(this.peers[from])
     }

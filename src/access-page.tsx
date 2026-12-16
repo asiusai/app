@@ -12,7 +12,7 @@ export function AccessSettings({
 }: {
   session: Pick<
     AppSession,
-    'accessVersion' | 'callMethod' | 'client' | 'confirmForgetDevice' | 'forgetDevice' | 'forgetDeviceBusy' | 'forgetDeviceConfirming' | 'forgetDeviceError' | 'setForgetDeviceConfirming' | 'status' | 'to' | 'setMode'
+    'accessVersion' | 'callMethod' | 'client' | 'refreshCapabilities' | 'confirmForgetDevice' | 'forgetDevice' | 'forgetDeviceBusy' | 'forgetDeviceConfirming' | 'forgetDeviceError' | 'setForgetDeviceConfirming' | 'status' | 'to' | 'setMode'
   >
 }) {
   const { accessVersion, callMethod, client, confirmForgetDevice, forgetDevice, forgetDeviceBusy, forgetDeviceConfirming, forgetDeviceError, setForgetDeviceConfirming, status, to } = session
@@ -30,7 +30,7 @@ export function AccessSettings({
       </SettingsField>
 
       {status === 'connected' ? (
-        <AuthorizedApps key={`${to}:${accessVersion}`} appPublicKey={client.publicKey} callMethod={callMethod} nameForPeer={peerDisplayName} onUnpairSelf={() => forgetDevice(to)} />
+        <AuthorizedApps key={`${to}:${accessVersion}`} appPublicKey={client.publicKey} callMethod={callMethod} nameForPeer={peerDisplayName} onUnpairSelf={() => forgetDevice(to)} onSelfRoleChange={() => void session.refreshCapabilities()} />
       ) : (
         <section aria-label="Authorized apps" className="settings-field">
           <h2 className="settings-label">Authorized apps</h2>

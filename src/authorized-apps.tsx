@@ -1,23 +1,25 @@
 import { Database, MonitorSmartphone, RefreshCw, Smartphone } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ROLE_LABELS } from './access-roles.tsx'
+import { ROLE_LABELS, ROLE_OPTIONS } from './access-roles.tsx'
 import type { AppRole } from './device-methods.ts'
 import { Button, Select } from './ui.tsx'
 
 type AuthorizedPeer = { publicKey: string; label?: string; createdAt?: number; role: AppRole }
 const ROLE_ICONS = { write: Smartphone, read: MonitorSmartphone, storage: Database }
-const ROLE_OPTIONS = (['write', 'read', 'storage'] as const).map((role) => ({ value: role, label: ROLE_LABELS[role] }))
 
 export const AuthorizedApps = ({
   appPublicKey,
   callMethod,
   nameForPeer,
   onUnpairSelf,
+  onSelfRoleChange,
 }: {
   appPublicKey: string
   callMethod: (method: string, params?: unknown) => Promise<unknown>
   nameForPeer: (peer: AuthorizedPeer) => string
   onUnpairSelf: () => Promise<void>
+  /** This app's own role changed: reload the methods that it may call. */
+  onSelfRoleChange: () => void
 }) => {
   const [peers, setPeers] = useState<AuthorizedPeer[]>()
   const [loading, setLoading] = useState(true)
@@ -55,6 +57,7 @@ export const AuthorizedApps = ({
     setError('')
     try {
       await callMethod('setPeerRole', { publicKey, role })
+      if (publicKey === appPublicKey) onSelfRoleChange()
       if (request === generation.current) setPeers((current) => current?.map((peer) => (peer.publicKey === publicKey ? { ...peer, role } : peer)))
     } catch (error) {
       if (request === generation.current) setError(error instanceof Error ? error.message : String(error))
@@ -122,12 +125,10 @@ export const AuthorizedApps = ({
                     Unpair
                   </Button>
                 </div>
-                {/* This app keeps its own role: a lower role would lock it out of this page. */}
-                {isSelf ? null : (
-                  <div className="pb-3">
-                    <Select<AppRole> ariaLabel={`Access for ${name}`} value={peer.role} disabled={busy} onChange={(role) => void changeRole(peer.publicKey, role)} options={ROLE_OPTIONS} />
-                  </div>
-                )}
+                {/* The device refuses a change that leaves no app with full access. */}
+                <div className="pb-3">
+                  <Select<AppRole> ariaLabel={`Access for ${name}`} value={peer.role} disabled={busy} onChange={(role) => void changeRole(peer.publicKey, role)} options={ROLE_OPTIONS} />
+                </div>
                 {confirming === peer.publicKey ? (
                   <div className="grid gap-3 pb-3.5">
                     <p className="settings-hint text-[13px]">

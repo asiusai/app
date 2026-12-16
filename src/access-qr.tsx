@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AppClient, AppPeer } from './app-client.ts'
 import { shortKey } from './app-state.ts'
-import { type InviteRole, RolePicker } from './access-roles.tsx'
+import { RolePicker } from './access-roles.tsx'
+import type { AppRole } from './device-methods.ts'
 import { AccessShareSession, accessShareUrl, parseAccessShareUrl, ScreenPairingSession } from './screen-pairing.ts'
 import { PairingQRCode, QRScanner } from './pairing-qr.tsx'
 import { SetupSteps, StepError, StepStatus } from './setup-steps.tsx'
@@ -13,7 +14,7 @@ export function ShareAccessQR({ client, device, enabled }: { client: AppClient; 
   const [generation, setGeneration] = useState(0)
   const [expired, setExpired] = useState(false)
   const [used, setUsed] = useState(false)
-  const [role, setRole] = useState<InviteRole>('write')
+  const [role, setRole] = useState<AppRole>('write')
   // biome-ignore lint/correctness/useExhaustiveDependencies: explicitly replace an expired or consumed invitation
   useEffect(() => {
     let current = true

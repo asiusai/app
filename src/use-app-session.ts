@@ -343,7 +343,9 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   }, [])
 
   useEffect(() => {
-    client.configure({ peer: to, bluetoothDevices: bleDevices, active: appActive, pairing: mode === 'pair', relay: RELAY_WS_URL })
+    // A storage app reads recordings from the storage server only. The device refuses its sessions.
+    const storageOnly = !!to && client.peers[to]?.role === 'storage'
+    client.configure({ peer: to, bluetoothDevices: bleDevices, active: appActive && !storageOnly, pairing: mode === 'pair', relay: RELAY_WS_URL })
   }, [client, to, bleDevices, appActive, mode])
 
   useEffect(() => {

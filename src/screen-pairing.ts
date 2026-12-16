@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { Address } from './device/helpers.ts'
 import type { AppClient, AppPeer } from './app-client.ts'
-import type { InviteRole } from './access-roles.tsx'
+import type { AppRole } from './device-methods.ts'
 
 export const SCREEN_PAIRING_EVENT = 'screen-pairing'
 export const SCREEN_PAIRING_SECONDS = 300
@@ -127,7 +127,7 @@ export class ScreenPairingSession {
 }
 
 /** The device signs the role into the invitation. A car screen gets the read role. */
-export const approveScreenPairing = async (client: AppClient, device: string, request: ScreenPairingRequest, role: InviteRole, signal: AbortSignal) => {
+export const approveScreenPairing = async (client: AppClient, device: string, request: ScreenPairingRequest, role: AppRole, signal: AbortSignal) => {
   Request.parse(request)
   if (request.publicKey === client.publicKey) throw new Error('This is this app’s own QR code. Choose Show QR in the other app.')
   if (!client.peers[device]) throw new Error('Select a device paired with this phone')
@@ -205,7 +205,7 @@ export class AccessShareSession {
   private recipient?: string
   private pairingUrl?: string
   private sending = false
-  constructor(private client: AppClient, device: string, role: InviteRole, private onEnd: (used: boolean) => void) {
+  constructor(private client: AppClient, device: string, role: AppRole, private onEnd: (used: boolean) => void) {
     if (!client.peers[device]) throw new Error('Select a device paired with this app')
     shares.get(client)?.close()
     shares.set(client, this)

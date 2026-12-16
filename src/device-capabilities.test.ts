@@ -70,3 +70,8 @@ test('a read app has no write features', () => {
   expect(read.navigation).toBe(true)
   expect(deviceFeatures({ role: 'write', os, program: null, software }).write).toBe(true)
 })
+
+test('an agent without roles counts as write, like the device does', () => {
+  expect(AGENT_METHOD_SCHEMAS.getAuthorizedPeers.result.parse({ peers: [{ publicKey: 'a' }] }).peers[0].role).toBe('write')
+  expect(AGENT_METHOD_SCHEMAS.getCapabilities.result.parse({ os, program: null, software: null }).role).toBe('write')
+})

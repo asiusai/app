@@ -53,7 +53,7 @@ export const AppRole = z.enum(['write', 'read', 'storage'])
 export type AppRole = z.infer<typeof AppRole>
 export const DeviceCapabilities = z.object({
   /** The caller's role. os.methods and program.methods list only the methods that this role may call. */
-  role: z.enum(['write', 'read']),
+  role: z.enum(['write', 'read']).default('write'),
   os: z.object({ version: z.string(), methods: z.array(z.string()) }),
   program: ProgramInfo.nullable(),
   software: SoftwareInfo.nullable(),
@@ -166,7 +166,7 @@ export const AGENT_METHOD_SCHEMAS = {
           publicKey: z.string(),
           label: z.string().nullable().optional(),
           createdAt: z.unknown().optional(),
-          role: AppRole,
+          role: AppRole.default('write'),
         }),
       ),
     }),
@@ -174,7 +174,7 @@ export const AGENT_METHOD_SCHEMAS = {
   removeAuthorizedPeer: req(z.object({ publicKey: z.string() }), z.object({ removed: z.boolean() })),
   setPeerRole: req(z.object({ publicKey: z.string(), role: AppRole }), z.object({ publicKey: z.string(), role: AppRole })),
   addStoragePeer: req(z.object({ publicKey: z.string(), storagePublicKey: z.string(), label: z.string() }), z.object({ publicKey: z.string(), role: AppRole })),
-  getPairingUrl: req(z.object({ role: z.enum(['write', 'read']) }), z.string()),
+  getPairingUrl: req(z.object({ role: AppRole }), z.string()),
   setGithubUsername: req(z.object({ username: z.string() }), z.object({ username: z.string().nullable() })),
   getTailscaleState: req(NoParams, TailscaleState),
   configureTailscale: req(z.object({ disconnect: z.boolean().optional() }).optional(), z.string().nullable()),

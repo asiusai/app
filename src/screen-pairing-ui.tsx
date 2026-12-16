@@ -4,7 +4,8 @@ import type { AppClient, AppPeer } from './app-client.ts'
 import { PairingQRCode, QRScanner } from './pairing-qr.tsx'
 import { approveScreenPairing, parseScreenPairingUrl, ScreenPairingSession, type ScreenPairingRequest, type ScreenPairingState, screenPairingUrl } from './screen-pairing.ts'
 import { SetupSteps, StepError, StepStatus } from './setup-steps.tsx'
-import { type InviteRole, RolePicker } from './access-roles.tsx'
+import { RolePicker } from './access-roles.tsx'
+import type { AppRole } from './device-methods.ts'
 import { Button } from './ui.tsx'
 
 export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPaired: (peer: AppPeer) => void }) => {
@@ -67,7 +68,7 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
-  const [role, setRole] = useState<InviteRole>('read')
+  const [role, setRole] = useState<AppRole>('read')
   const operation = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => operation.current?.abort(), [])
   const approve = async () => {

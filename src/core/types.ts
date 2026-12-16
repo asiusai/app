@@ -1,4 +1,5 @@
-export type AppPeer = { publicKey: string; label?: string; createdAt?: number; deviceType?: string }
+/** role: this app's role on the device. A storage app reads recordings only and never connects. */
+export type AppPeer = { publicKey: string; label?: string; createdAt?: number; deviceType?: string; role?: 'write' | 'read' | 'storage' }
 export type AppClientState = { publicKey: string; peers?: Record<string, AppPeer> }
 export type TransportKind = 'web' | 'bluetooth'
 export type TransportState = { kind: TransportKind; connected: boolean; connecting: boolean; peer?: string; error?: string; errorDetail?: string }
