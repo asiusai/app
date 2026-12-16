@@ -200,8 +200,9 @@ try {
   await saveShot(pairingPage, 'pair-bluetooth')
 
   await pairingPage.goto(`${server.url}/pair/phone`)
-  await pairingPage.locator('svg').first().waitFor()
-  await pairingPage.waitForTimeout(500)
+  await pairingPage.getByText('Creating QR code...').waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {})
+  await pairingPage.locator('img[src^="data:image/"], canvas').first().waitFor({ timeout: 10000 }).catch(() => {})
+  await pairingPage.waitForTimeout(300)
   await saveShot(pairingPage, 'pair-qr')
   await pairingContext.close()
 
