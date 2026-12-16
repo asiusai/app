@@ -33,8 +33,8 @@ const DEMO_ONBOARDING = {
   terms: {
     version: 'demo',
     title: 'openpilot terms',
-    url: 'https://comma.ai/terms',
-    items: ['openpilot is open-source driver assistance software from comma.ai.', 'Read and accept its terms before you use it.'],
+    url: 'https://asius.ai/terms-of-service',
+    items: ['openpilot is open-source driver assistance software.', 'Read and accept the Asius terms before you use it.'],
   },
   training: {
     version: 'demo',
