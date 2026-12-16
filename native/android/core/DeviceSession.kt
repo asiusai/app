@@ -72,9 +72,8 @@ class DeviceSession private constructor(private val context: Context) {
     private val pending = mutableMapOf<String, Pending>()
     private val pairings = mutableMapOf<String, CompletableDeferred<JSONObject>>()
     private val liveStates = LiveStateDecoder()
-    private val navigationProxy = NavigationProxy(
+    private val httpProxy = HttpProxy(
         { peer, method, params -> check(peers.has(peer)); call(peer, method, params, 15000) as JSONObject },
-        { path, authorization -> (authenticatedHttp ?: error("Device session closed")).request("navigation", path, "GET", null, authorization) },
     )
     private val latest = mutableMapOf<String, JSONObject>()
     private val lastSeen = mutableMapOf<String, Long>()
@@ -421,7 +420,7 @@ class DeviceSession private constructor(private val context: Context) {
                 val event = JSONObject().put("name", name).put("payload", payload).put("from", from).put("receivedAt", System.currentTimeMillis())
                 if (name == "liveState" && peers.has(from)) {
                     latest[from] = event
-                    navigationProxy.update(from, (payload as? JSONObject)?.optJSONArray("navigationRequests"), scope)
+                    httpProxy.update(from, (payload as? JSONObject)?.optJSONArray("httpRequests"), scope)
                     val label = (payload as? JSONObject)?.optString("deviceName")
                     if (!label.isNullOrBlank() && peers.getJSONObject(from).optString("label") != label) { peers.getJSONObject(from).put("label", label); persist() }
                 }

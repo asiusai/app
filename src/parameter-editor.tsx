@@ -1,110 +1,145 @@
-import { Eraser, LockKeyhole, RefreshCw, Search, Upload } from 'lucide-react'
+import { Eraser, LockKeyhole, RefreshCw, Search } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
-import type { DeviceParameter } from './device-methods.ts'
 import { deviceErrorMessage, methodUnavailable } from './device-errors.ts'
-import { encodeParameterChunk, loadParameterCatalog, loadParameterValue, parameterTypes, saveParameterValue, validateParameterValue } from './parameter-values.ts'
 import { SettingsInput, SettingsTextarea } from './settings-fields.tsx'
 import { IconButton, SegmentedControl, Select } from './ui.tsx'
 import './parameter-editor.css'
 
 type Props = { client: AppClient; device: string; disabled: boolean }
-type RevisionValue = { revision: string; value: string }
+type ParamType = 'bool' | 'int' | 'float' | 'json' | 'string' | 'unset'
+type ParamEntry = { name: string; value: unknown; type: ParamType }
+
+const parameterTypes: Record<ParamType, string> = {
+  bool: 'Boolean',
+  int: 'Integer',
+  float: 'Decimal',
+  string: 'Text',
+  json: 'JSON',
+  unset: 'Not set',
+}
+
 const booleanOptions = [
   { value: 'false', label: 'Off' },
   { value: 'true', label: 'On' },
 ]
 
-function localDateTime(value: string) {
-  const date = new Date(value)
-  return Number.isFinite(date.getTime()) ? new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19) : ''
+function inferType(value: unknown): ParamType {
+  if (value === null || value === undefined) return 'unset'
+  if (typeof value === 'boolean') return 'bool'
+  if (typeof value === 'number') return Number.isInteger(value) ? 'int' : 'float'
+  if (typeof value === 'object') return 'json'
+  return 'string'
 }
 
-function ParameterRow({ client, device, parameter, disabled, canEdit, onSaved }: Props & { parameter: DeviceParameter; canEdit: boolean; onSaved: (parameter: DeviceParameter) => void }) {
-  const { name, type, revision } = parameter
-  const row = useRef<HTMLDivElement>(null)
-  const [full, setFull] = useState<RevisionValue>()
-  const [draft, setDraft] = useState<RevisionValue>()
+function formatValue(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+function parseDraft(type: ParamType, text: string): { value?: unknown; error?: string } {
+  if (type === 'bool') {
+    if (text === 'true' || text === 'false') return { value: text === 'true' }
+    return { error: 'Choose on or off.' }
+  }
+  if (type === 'int') {
+    if (/^[+-]?\d+$/.test(text.trim())) return { value: Number(text.trim()) }
+    return { error: 'Enter a whole number.' }
+  }
+  if (type === 'float') {
+    const trimmed = text.trim()
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed) && Number.isFinite(Number(trimmed))) return { value: Number(trimmed) }
+    return { error: 'Enter a finite number.' }
+  }
+  if (type === 'json') {
+    try {
+      const parsed = JSON.parse(text, (_key, item) => {
+        if (typeof item === 'number' && !Number.isFinite(item)) throw new Error('Invalid number')
+        return item
+      })
+      if (parsed !== null && typeof parsed === 'object') return { value: parsed }
+    } catch {}
+    return { error: 'Enter a valid JSON object or array.' }
+  }
+  return { value: text }
+}
+
+function ParameterRow({ client, device, entry, disabled, onSaved }: Props & { entry: ParamEntry; onSaved: (name: string, value: unknown) => void }) {
+  const { name, type, value: rawValue } = entry
+  const original = formatValue(rawValue)
+  const [draft, setDraft] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const writing = useRef(false)
-  const managed = parameter.readOnlyReason || (!parameterTypes[type] && 'Unsupported parameter type.')
-  const reason = managed || (!canEdit && 'Read-only catalog') || (disabled && 'Device disconnected')
-  const usesChunks = !managed && parameter.size > 256
-  const original = usesChunks ? (full?.revision === revision ? full.value : undefined) : (parameter.value ?? parameter.defaultValue ?? '')
-  const loaded = original !== undefined
-  useEffect(() => {
-    setError('')
-    if (loaded || disabled || !row.current) return
-    const abort = new AbortController()
-    const load = () => {
-      void loadParameterValue(client, device, parameter, abort.signal)
-        .then((value) => {
-          if (!abort.signal.aborted) setFull({ revision: parameter.revision, value })
-        })
-        .catch((failure) => {
-          if (!abort.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure))
-        })
-    }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        observer.disconnect()
-        load()
-      }
-    })
-    observer.observe(row.current)
-    return () => {
-      observer.disconnect()
-      abort.abort()
-    }
-  }, [client, device, parameter, loaded, disabled])
 
-  const edited = !reason && draft?.revision === revision
-  const value = edited ? draft.value : (original ?? '')
-  const validation = edited ? validateParameterValue(type, value) : undefined
-  const readOnly = !!reason || busy || !loaded
-  const edit = (value: string) => {
-    setDraft({ revision, value })
+  useEffect(() => {
+    setDraft(undefined)
+    setError('')
+  }, [rawValue])
+
+  const reason = disabled ? 'Device disconnected' : ''
+  const edited = !reason && draft !== undefined
+  const value = edited ? draft : original
+  const validation = edited ? parseDraft(type, value).error : undefined
+  const readOnly = !!reason || busy
+
+  const edit = (next: string) => {
+    setDraft(next)
     setError('')
   }
-  const save = async (value: string | null) => {
-    if (readOnly || writing.current || (value === null && !parameter.isSet)) return
-    if (value !== null && (validateParameterValue(type, value) || (parameter.isSet && value === original))) return
+
+  const save = async (next: string | null) => {
+    if (readOnly || writing.current || (next === null && rawValue === null)) return
+    let payload: unknown = null
+    if (next !== null) {
+      const parsed = parseDraft(type, next)
+      if (parsed.error) {
+        setError(parsed.error)
+        return
+      }
+      if (rawValue !== null && next === original) {
+        setDraft(undefined)
+        return
+      }
+      payload = parsed.value
+    }
     writing.current = true
     setBusy(true)
     setError('')
     try {
-      const confirmed = await saveParameterValue(client, device, parameter, value)
-      if (value !== null && confirmed.size > 256) setFull({ revision: confirmed.revision, value })
+      await client.callMethod(device, 'setParams', { params: { [name]: payload } })
       setDraft(undefined)
-      onSaved(confirmed)
+      onSaved(name, payload)
     } catch (failure) {
       if (type === 'bool') setDraft(undefined)
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(deviceErrorMessage(failure))
     } finally {
       writing.current = false
       setBusy(false)
     }
   }
+
   const commit = () => {
     if (edited) void save(value)
   }
-  const multiline = type === 'json' || type === 'bytes' || usesChunks || (original?.includes('\n') ?? false) || (original?.length ?? 0) > 160
-  const placeholder = !loaded ? (disabled || error ? 'Value unavailable' : 'Loading…') : managed && parameter.isSet === null ? managed : parameter.isSet ? 'Empty' : 'Not set'
+
+  const multiline = type === 'json' || original.includes('\n') || original.length > 160
+  const placeholder = rawValue === null ? 'Not set' : 'Empty'
   const field = { 'aria-label': name, 'aria-invalid': Boolean(validation || error), readOnly, placeholder, title: reason || undefined }
+
   return (
-    <div className="parameter-row" ref={row}>
+    <div className="parameter-row">
       <div className="parameter-identity">
         <strong>{name}</strong>
-        {(!parameter.isSet && !managed && (original || usesChunks)) || reason ? (
+        {reason ? (
           <span>
-            {!parameter.isSet && !managed && (original || usesChunks) ? 'Default' : ''}
-            {reason && <LockKeyhole size={12} aria-label={reason} />}
+            <LockKeyhole size={12} aria-label={reason} />
           </span>
         ) : null}
       </div>
       <div className="parameter-controls">
-        {type === 'bool' && !reason && loaded ? (
+        {type === 'bool' && !reason ? (
           <SegmentedControl
             ariaLabel={name}
             className="parameter-boolean"
@@ -116,9 +151,7 @@ function ParameterRow({ client, device, parameter, disabled, canEdit, onSaved }:
               void save(next)
             }}
           />
-        ) : type === 'time' && !reason && loaded ? (
-          <SettingsInput {...field} type="datetime-local" step="1" value={localDateTime(value)} onCommit={commit} onChange={(event) => edit(event.target.value ? new Date(event.target.value).toISOString() : '')} />
-        ) : multiline && (!managed || value) ? (
+        ) : multiline ? (
           <SettingsTextarea {...field} className={type === 'string' ? '' : 'parameter-code'} rows={value ? 3 : 1} spellCheck={false} value={value} onBlur={commit} onChange={(event) => edit(event.target.value)} />
         ) : (
           <SettingsInput
@@ -131,36 +164,7 @@ function ParameterRow({ client, device, parameter, disabled, canEdit, onSaved }:
             onChange={(event) => edit(event.target.value)}
           />
         )}
-        {!reason && type === 'bytes' && (
-          <label className="parameter-file" title="Choose binary file">
-            <Upload size={16} />
-            <SettingsInput
-              type="file"
-              aria-label={`Upload ${name}`}
-              disabled={readOnly}
-              onChange={async (event) => {
-                const input = event.currentTarget
-                const file = input.files?.[0]
-                input.value = ''
-                if (!file) return
-                if (file.size > 12 * 1024 * 1024) {
-                  setError('Binary value exceeds 12 MB.')
-                  return
-                }
-                try {
-                  const encoded = encodeParameterChunk(new Uint8Array(await file.arrayBuffer()))
-                  if (input.isConnected && !input.disabled) {
-                    edit(encoded)
-                    await save(encoded)
-                  }
-                } catch {
-                  setError('Could not read this file.')
-                }
-              }}
-            />
-          </label>
-        )}
-        {!reason && parameter.isSet && (
+        {!reason && rawValue !== null && (
           <IconButton label={`Clear ${name}`} disabled={readOnly} onMouseDown={(event) => event.preventDefault()} onClick={() => void save(null)}>
             <Eraser size={15} />
           </IconButton>
@@ -176,48 +180,48 @@ function ParameterRow({ client, device, parameter, disabled, canEdit, onSaved }:
 }
 
 export function ParameterEditor({ client, device, disabled }: Props) {
-  const [parameters, setParameters] = useState<DeviceParameter[]>([])
-  const [total, setTotal] = useState(0)
-  const [canEdit, setCanEdit] = useState(false)
-  const savedWhileLoading = useRef(new Map<string, DeviceParameter>())
+  const [parameters, setParameters] = useState<ParamEntry[]>([])
   const [search, setSearch] = useState('')
   const [type, setType] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const request = useRef<AbortController | undefined>(undefined)
+
   const refresh = useCallback(async () => {
     request.current?.abort()
     if (disabled) return
     const abort = new AbortController()
     request.current = abort
-    savedWhileLoading.current.clear()
     setLoading(true)
     setError('')
     try {
-      await loadParameterCatalog(client, device, abort.signal, (entries, count, editable) => {
-        setCanEdit(editable)
-        setParameters(entries.map((entry) => savedWhileLoading.current.get(entry.name) ?? entry))
-        setTotal(count)
-      })
-    } catch (error) {
+      const result = (await client.callMethod(device, 'getParams')) as Record<string, unknown>
+      if (abort.signal.aborted) return
+      const entries = Object.entries(result)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([name, value]): ParamEntry => ({ name, value, type: inferType(value) }))
+      setParameters(entries)
+    } catch (failure) {
       if (!abort.signal.aborted) {
-        setError(methodUnavailable(error) ? 'The installed software does not provide parameters.' : deviceErrorMessage(error))
+        setError(methodUnavailable(failure) ? 'The installed software does not provide parameters.' : deviceErrorMessage(failure))
       }
     } finally {
       if (request.current === abort) setLoading(false)
     }
   }, [client, device, disabled])
+
   useEffect(() => {
     void refresh()
     return () => request.current?.abort()
   }, [refresh])
-  const visible = parameters.filter((parameter) => parameter.name.toLowerCase().includes(search.toLowerCase()) && (!type || parameter.type === type))
+
+  const visible = parameters.filter((entry) => entry.name.toLowerCase().includes(search.toLowerCase()) && (!type || entry.type === type))
   return (
     <section className="parameter-editor device-settings-section" aria-label="Program parameters">
       <div className="parameter-heading">
         <div>
           <h2>Program parameters</h2>
-          <p>{loading ? `Loading ${parameters.length}${total ? ` of ${total}` : ''}…` : `${total} parameters`}</p>
+          <p>{loading ? 'Loading…' : `${parameters.length} parameters`}</p>
         </div>
         <IconButton label="Refresh parameters" disabled={disabled || loading} onClick={() => void refresh()}>
           <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
@@ -230,26 +234,22 @@ export function ParameterEditor({ client, device, disabled }: Props) {
         </label>
         <Select ariaLabel="Parameter type" value={type} onChange={setType} options={[{ value: '', label: 'All types' }, ...Object.entries(parameterTypes).map(([value, label]) => ({ value, label }))]} />
       </div>
-      {disabled ? (
-        <p className="parameter-status">Connect to the device over Bluetooth or the internet.</p>
-      ) : null}
+      {disabled ? <p className="parameter-status">Connect to the device over Bluetooth or the internet.</p> : null}
       {error ? (
         <p role="alert" className="parameter-error">
           {error}
         </p>
       ) : null}
       <div className="parameter-list">
-        {visible.map((parameter) => (
+        {visible.map((entry) => (
           <ParameterRow
-            key={parameter.name}
+            key={entry.name}
             client={client}
             device={device}
             disabled={disabled}
-            parameter={parameter}
-            canEdit={canEdit}
-            onSaved={(saved) => {
-              savedWhileLoading.current.set(saved.name, saved)
-              setParameters((entries) => entries.map((entry) => (entry.name === saved.name ? saved : entry)))
+            entry={entry}
+            onSaved={(name, value) => {
+              setParameters((entries) => entries.map((item) => (item.name === name ? { name, value, type: inferType(value) } : item)))
             }}
           />
         ))}

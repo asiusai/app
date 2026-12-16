@@ -27,7 +27,7 @@ const SHOTS = [
   // Setup
   { id: 'setup-wifi', section: 'Setup', title: 'Connect to Wi-Fi', description: 'First-run step on a fresh device to join a Wi-Fi network before downloading software.' },
   { id: 'setup-software', section: 'Setup', title: 'Choose software', description: 'Pick openpilot or any other Git repository and branch to install onto the device.' },
-  { id: 'setup-terms', section: 'Setup', title: 'Software terms', description: 'Review and accept the installed program terms before first use.' },
+  { id: 'setup-terms', section: 'Setup', title: 'Stack terms', description: 'Review and accept the installed stack terms before first use.' },
   { id: 'setup-lights', section: 'Setup', title: 'Device lights', description: 'Visual guide showing what each front light bar color and blink pattern means.' },
   { id: 'setup-cabin-check', section: 'Setup', title: 'Driver monitoring check', description: 'Verifies that the cabin camera sees the driver clearly before finishing setup.' },
   { id: 'setup-cabin-data', section: 'Setup', title: 'Cabin camera data', description: 'Optional privacy toggles for cabin video recording and sharing data with Asius.' },
@@ -46,7 +46,7 @@ const SHOTS = [
   { id: 'settings', section: 'Settings & tools', title: 'Settings', description: 'Central menu for Controls, Network, Access, Software, App settings, and Developer tools.' },
   { id: 'controls', section: 'Settings & tools', title: 'Controls', description: 'Driving personality, device name, openpilot toggles, calibration status, and power actions.' },
   { id: 'network', section: 'Settings & tools', title: 'Network', description: 'Connected Wi-Fi status, compact network usage toggle, nearby networks, and Tailscale.' },
-  { id: 'software', section: 'Settings & tools', title: 'Software', description: 'Installed program status, branch selector, software updates, VamOS updates, and factory reset.' },
+  { id: 'software', section: 'Settings & tools', title: 'Software', description: 'Installed stack status, branch selector, updates, and factory reset.' },
   { id: 'developer', section: 'Settings & tools', title: 'Developer settings', description: 'Device public key, GitHub SSH keys, USB/UART password toggle, and onboarding reset.' },
   { id: 'parameters', section: 'Settings & tools', title: 'Parameters', description: 'Searchable live parameter editor with inline toggles, text inputs, and read-only values.' },
   { id: 'terminal', section: 'Settings & tools', title: 'Terminal', description: 'In-app SSH terminal connected directly to the device.' },
@@ -311,7 +311,7 @@ try {
 
   // Park the demo car so parked-only pages (Software, Developer, Terminal, Setup) show enabled controls.
   await page.evaluate(async (id) => {
-    await window.demoClient.callMethod(id, 'saveParams', { params: { DemoDriving: false } })
+    await window.demoClient.callMethod(id, 'setParams', { params: { DemoDriving: false } })
   }, demoId)
   await page.waitForTimeout(400)
 
@@ -344,9 +344,9 @@ try {
   await page.goBack()
   await page.getByRole('textbox', { name: 'Search destinations' }).waitFor()
 
-  // A) Program onboarding (resetOnboarding -> terms -> cabin check -> cabin data)
+  // A) Program onboarding (setOnboarding(null) -> terms -> cabin check -> cabin data)
   await page.evaluate(async (id) => {
-    await window.demoClient.callMethod(id, 'resetOnboarding')
+    await window.demoClient.callMethod(id, 'setOnboarding', { onboarding: null })
   }, demoId)
   await page.getByRole('heading', { name: 'openpilot terms' }).waitFor()
   await saveShot(page, 'setup-terms')
@@ -372,7 +372,7 @@ try {
 
   // B) Stock VamOS two-step setup (Connect to Wi-Fi -> Choose software)
   await page.evaluate(async (id) => {
-    await window.demoClient.callMethod(id, 'uninstallSoftware')
+    await window.demoClient.callMethod(id, 'uninstallStack')
   }, demoId)
   await page.getByRole('heading', { name: 'Connect to Wi-Fi' }).waitFor()
   await page.waitForTimeout(600)

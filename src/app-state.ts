@@ -1,5 +1,5 @@
 import { type AppClient } from './app-client.ts'
-import type { DeviceCapabilities, DeviceSettings, NetworkState, OnboardingStatus, OsUpdateState, SoftwareInfo, SoftwareInstall } from './device-methods.ts'
+import type { DeviceCapabilities, DeviceSettings, NetworkState, OnboardingStatus, OsUpdateState, StackInfo, StackInstall } from './device-methods.ts'
 import { saveClientState } from './client-storage.ts'
 import { pairingTokenFromUrl } from './screen-pairing.ts'
 import { relayUrl, serverUrls } from './server-urls.ts'
@@ -20,11 +20,10 @@ export type LiveState = {
   busy?: string | null
   os?: { version?: string | null }
   osUpdate?: OsUpdateState | null
-  /** VamOS settings. Program params are in params. */
+  /** VamOS settings. Stack params are in params. */
   settings?: Partial<DeviceSettings>
-  program?: { name: string; version?: string | null } | null
-  software?: SoftwareInfo | null
-  softwareInstall?: SoftwareInstall | null
+  stack?: StackInfo | null
+  stackInstall?: StackInstall | null
   softwareUpdate?: SoftwareUpdateState
   onboarding?: OnboardingStatus
   ts?: number

@@ -7,10 +7,10 @@ import type { AppSession } from './use-app-session.ts'
 
 export function DeveloperSettings({
   session,
-  resetOnboarding,
+  onboardingReset,
 }: {
   session: Pick<AppSession, 'client' | 'deviceControlsDisabled' | 'deviceBusy' | 'busyRestricted' | 'features' | 'params' | 'selectedPeer' | 'settings'>
-  resetOnboarding: ReactNode
+  onboardingReset: ReactNode
 }) {
   const { client, deviceControlsDisabled, deviceBusy, busyRestricted, features, params, selectedPeer, settings } = session
   const { saveParams, saveSettings, shownSettings } = settings
@@ -28,7 +28,7 @@ export function DeveloperSettings({
             : null}
         </div>
       </section>
-      {resetOnboarding}
+      {onboardingReset}
     </div>
   )
 }

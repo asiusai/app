@@ -1,9 +1,14 @@
 import { DemoNavigation, type DemoMapRequest } from './demo-navigation.ts'
-import { demoParameters } from './demo-parameters.ts'
 import { DEMO_DEVICE_PUBLIC_KEY, DEMO_INVITATION_PREFIX } from './demo-device.ts'
-import { AGENT_METHOD_SCHEMAS, DEVICE_METHODS, PROGRAM_METHOD_SCHEMAS, type DeviceMethod, type DeviceSettings, type SoftwareInfo } from './device-methods.ts'
+import { AGENT_METHOD_SCHEMAS, DEVICE_METHODS, STACK_METHOD_SCHEMAS, type DeviceMethod, type DeviceSettings, type StackInfo } from './device-methods.ts'
 import { DEVICE_BUSY, DeviceRpcError, INVALID_PARAMS, METHOD_NOT_AVAILABLE } from './device-errors.ts'
-import { encodeParameterChunk, decodeParameterChunk } from './parameter-values.ts'
+
+const toBase64 = (bytes: Uint8Array) => {
+  let text = ''
+  for (let offset = 0; offset < bytes.length; offset += 8192) text += String.fromCharCode(...bytes.subarray(offset, offset + 8192))
+  return btoa(text)
+}
+const fromBase64 = (chunk: string) => Uint8Array.from(atob(chunk), (character) => character.charCodeAt(0))
 
 // The agent refuses SSH changes while busy. The demo program refuses its test modes while driving.
 const busyLocked = new Set(['SshEnabled', 'PhysicalPasswordLogin'])
@@ -13,12 +18,12 @@ const AGENT_PARAMS = ['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnabled
 const WRITABLE_SETTINGS = ['SshEnabled', 'PhysicalPasswordLogin', 'ApiHost']
 const LIVE_SETTINGS = ['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnabled', 'ApiHost'] as const
 const AGENT_METHODS = Object.keys(AGENT_METHOD_SCHEMAS)
-const PROGRAM_METHODS = Object.keys(PROGRAM_METHOD_SCHEMAS)
+const STACK_METHODS = Object.keys(STACK_METHOD_SCHEMAS)
 const OS_VERSION = '18.17'
 const DEMO_SCREEN_PUBLIC_KEY = 'DemoCarScreen1111111111111111111111111111111'
 export const DEMO_SOFTWARE_URL = 'https://github.com/asiusai/openpilot'
 const DEMO_PROGRAM = 'openpilot'
-const demoSoftware = (): SoftwareInfo => ({ url: DEMO_SOFTWARE_URL, branch: 'master', path: '/data/openpilot', installedAt: Math.floor(Date.now() / 1000) })
+const demoStack = (): StackInfo => ({ url: DEMO_SOFTWARE_URL, branch: 'master', path: '/data/openpilot', installedAt: Math.floor(Date.now() / 1000) })
 /** Like the agent: GitHub `owner/repository` becomes an https URL. */
 const repositoryUrl = (value: string) => {
   const url = value.trim()
@@ -183,8 +188,8 @@ export class DemoDevice {
   private version = '1.0.0'
   private update: { phase: 'checking' | 'downloading'; since: number } | undefined
   private softwareUpdate: Record<string, unknown> = defaultUpdater()
-  /** The installed program. The demo starts with its demo program installed. */
-  installed: SoftwareInfo | null = demoSoftware()
+  /** The installed stack. The demo starts with its demo stack installed. */
+  installed: StackInfo | null = demoStack()
   private installing = false
   private wifi = 'Asius'
   private savedNetworks = new Set(['Asius'])
@@ -196,7 +201,6 @@ export class DemoDevice {
   private upload?: { paths: string[]; since: number }
   private uploaded = new Set(['qcamera.mp4', 'ecamera.mp4', 'dcamera.mp4', 'rlog.zst'].map((name) => `recordings/demo-drive/files/0/${name}`))
   private terminal?: { id: string; input: string }
-  private parameterMethods: ReturnType<typeof demoParameters>
   private driverViewSince?: number
   constructor(private options: Options) {
     this.clock = options.clock ?? (() => performance.now())
@@ -205,19 +209,6 @@ export class DemoDevice {
     this.addPeer(options.publicKey, options.label)
     // A car screen with the read role shows the roles in Access.
     this.peers.set(DEMO_SCREEN_PUBLIC_KEY, { publicKey: DEMO_SCREEN_PUBLIC_KEY, label: 'Car screen', createdAt: Date.now() / 1000, role: 'read' })
-    this.parameterMethods = this.makeParameterEditor()
-  }
-  private makeParameterEditor() {
-    // VamOS settings change through their own controls, not the program's parameter catalog.
-    const readOnly = new Set([...protectedParams, ...AGENT_PARAMS, ...Object.keys(this.softwareUpdate), 'UpdaterCurrentDescription', 'UpdaterNewDescription', 'UpdaterNewReleaseNotes', 'UpdaterLastFetchTime', 'LastUpdateTime'])
-    return demoParameters(
-      () => this.values(),
-      (name, value) => {
-        const error = this.save(name, value)
-        if (error) throw new Error(error)
-      },
-      { protected: readOnly },
-    )
   }
   get connected() {
     return !this.poweredOff && this.clock() >= this.offlineUntil && this.peers.has(this.options.publicKey)
@@ -315,8 +306,7 @@ export class DemoDevice {
       os: { version: OS_VERSION },
       osUpdate: null,
       settings: Object.fromEntries(LIVE_SETTINGS.map((key) => [key, this.settings()[key]])),
-      software: this.installed,
-      program: this.installed ? { name: DEMO_PROGRAM, version: this.version } : null,
+      stack: this.installed ? { ...this.installed, name: DEMO_PROGRAM, version: this.version } : null,
       busy: this.busy(),
       authorizedPeers: [...this.peers.keys()],
     }
@@ -416,7 +406,7 @@ export class DemoDevice {
       localIps: this.wifi ? [{ interface: 'wlan0', address: '192.168.1.42' }] : [],
     }
   }
-  /** Removes the program and its state, like the agent's uninstallSoftware. */
+  /** Removes the stack and its state, like the agent's uninstallStack. */
   private uninstall() {
     this.installed = null
     this.softwareUpdate = defaultUpdater()
@@ -482,9 +472,9 @@ export class DemoDevice {
       case 'echo':
         return p.message
       case 'getCapabilities':
-        return { role: 'write', os: { version: OS_VERSION, methods: AGENT_METHODS }, program: this.installed ? { name: DEMO_PROGRAM, version: this.version, methods: PROGRAM_METHODS } : null, software: this.installed }
-      case 'installSoftware': {
-        if (this.installed) throw new Error('Software is already installed. Uninstall it first.')
+        return { role: 'write', os: { version: OS_VERSION, methods: AGENT_METHODS }, stack: this.installed ? { ...this.installed, name: DEMO_PROGRAM, version: this.version, methods: STACK_METHODS } : null }
+      case 'installStack': {
+        if (this.installed) throw new Error('A stack is already installed. Uninstall it first.')
         if (this.installing) throw new Error('An installation is already running')
         const url = repositoryUrl(p.url)
         this.installing = true
@@ -499,15 +489,15 @@ export class DemoDevice {
         this.options.changed()
         return this.installed
       }
-      case 'getSoftwareBranches': {
+      case 'getStackBranches': {
         const url = repositoryUrl(p.url)
         await new Promise((resolve) => setTimeout(resolve, this.options.branchDelay ?? 900))
         if (url.replace(/\.git$/, '').replace(/\/+$/, '').toLowerCase() !== DEMO_SOFTWARE_URL) throw new Error('Cannot read the repository: remote: Repository not found. The demo device can read only asiusai/openpilot.')
         return { url: DEMO_SOFTWARE_URL, default: DEMO_BRANCHES[0], branches: DEMO_BRANCHES }
       }
-      case 'uninstallSoftware':
+      case 'uninstallStack':
         this.notBusy()
-        if (!this.installed) throw new Error('No software is installed')
+        if (!this.installed) throw new Error('No stack is installed')
         {
           const removed = this.installed.path ?? null
           this.uninstall()
@@ -516,7 +506,12 @@ export class DemoDevice {
         }
       case 'getParams': {
         const values = this.values() as Record<string, unknown>
-        return Object.fromEntries(p.names.filter((name: string) => !AGENT_PARAMS.includes(name)).map((name: string) => [name, values[name] ?? null]))
+        const names = p?.names as string[] | undefined
+        if (!names) {
+          const readBlocked = new Set(['DongleId', 'HardwareSerial', 'IsOffroad'])
+          return Object.fromEntries(Object.entries(values).filter(([name]) => !AGENT_PARAMS.includes(name) && !readBlocked.has(name)))
+        }
+        return Object.fromEntries(names.filter((name: string) => !AGENT_PARAMS.includes(name)).map((name: string) => [name, values[name] ?? null]))
       }
       case 'getSettings': {
         const settings = this.settings()
@@ -533,11 +528,7 @@ export class DemoDevice {
         const settings = this.settings()
         return Object.fromEntries(entries.map(([name]) => [name, settings[name as keyof DeviceSettings]]))
       }
-      case 'getParamCatalog':
-      case 'readParamValue':
-      case 'writeParamValue':
-        return this.parameterMethods(method, p)
-      case 'saveParams': {
+      case 'setParams': {
         // All or nothing, like the openpilot program: check every key before the first write.
         const entries = Object.entries(p.params as Record<string, unknown>)
         const blocked = entries.filter(([name]) => !Object.hasOwn(this.params, name) && name !== 'UpdaterTargetBranch').map(([name]) => name)
@@ -646,24 +637,28 @@ export class DemoDevice {
       }
       case 'getOnboarding':
         return structuredClone(DEMO_ONBOARDING)
-      case 'acceptTerms':
+      case 'setOnboarding': {
         this.parked()
-        if (p.version !== 'demo') throw new Error('Terms version changed')
-        this.params.HasAcceptedTerms = 'demo'
+        const onboarding = p.onboarding
+        if (onboarding === null || onboarding === undefined) {
+          this.params.HasAcceptedTerms = '0'
+          this.params.CompletedTrainingVersion = '0'
+          this.options.changed()
+          return this.setup()
+        }
+        if (onboarding.termsVersion === undefined && onboarding.trainingVersion === undefined) throw new Error('Provide termsVersion or trainingVersion')
+        if (onboarding.termsVersion !== undefined) {
+          if (onboarding.termsVersion !== 'demo') throw new Error('Terms version changed')
+          this.params.HasAcceptedTerms = 'demo'
+        }
+        if (onboarding.trainingVersion !== undefined) {
+          if (!this.setup().termsAccepted || onboarding.trainingVersion !== 'demo') throw new Error('Accept the current terms first')
+          if (typeof onboarding.recordFront !== 'boolean') throw new Error('recordFront is required with trainingVersion')
+          Object.assign(this.params, { CompletedTrainingVersion: 'demo', RecordFront: onboarding.recordFront })
+        }
         this.options.changed()
         return this.setup()
-      case 'completeTraining':
-        this.parked()
-        if (!this.setup().termsAccepted || p.version !== 'demo') throw new Error('Accept the current terms first')
-        Object.assign(this.params, { CompletedTrainingVersion: 'demo', RecordFront: p.recordFront })
-        this.options.changed()
-        return this.setup()
-      case 'resetOnboarding':
-        this.parked()
-        this.params.HasAcceptedTerms = '0'
-        this.params.CompletedTrainingVersion = '0'
-        this.options.changed()
-        return this.setup()
+      }
       case 'checkSoftwareUpdate':
       case 'downloadSoftwareUpdate':
       case 'setUpdateBranch': {
@@ -689,7 +684,6 @@ export class DemoDevice {
         this.metered = false
         this.upload = undefined
         this.navigation.recent = []
-        this.parameterMethods = this.makeParameterEditor()
         this.peers.clear()
         Object.assign(this.params, defaults(), { DemoDriving: false, HasAcceptedTerms: '0', CompletedTrainingVersion: '0', CalibrationParams: null })
         this.calibrationProgress = 0
@@ -722,24 +716,21 @@ export class DemoDevice {
         return this.navigation.preview(p)
       case 'getNavigationRoute':
         return this.navigation.chunk(p.revision, p.offset, p.preview)
-      case 'getNavigationState':
-        return this.navigation.state()
-      case 'getRecentNavDestinations':
+      case 'getRecentNavigationDestinations':
         return structuredClone(this.navigation.recent)
-      case 'setNavDestination':
-        await this.navigation.navigate(p)
+      case 'setNavigationDestination':
+        if (p.destination === null || p.destination === undefined) {
+          this.navigation.stop()
+        } else {
+          await this.navigation.navigate(p.destination)
+        }
         this.options.changed()
         return null
-      case 'clearNavDestination':
-        this.navigation.stop()
-        this.options.changed()
-        return null
-      case 'claimNavigationRequest':
+      case 'claimHttpRequest':
         return { accepted: false }
-      case 'releaseNavigationRequest':
-        return { released: false }
-      case 'writeNavigationResponse':
-        throw new Error('No navigation forwarding request is pending')
+      case 'sendHttpResponse':
+        if (p.cancel) return { cancelled: true }
+        throw new Error('No proxy request is pending')
       case 'requestRouteUpload': {
         if (!this.params.StorageUploadEnabled) throw new Error('Storage uploads are disabled')
         const paths = [...new Set<string>(p.paths)]
@@ -785,7 +776,7 @@ export class DemoDevice {
       this.terminal = { id: p.sessionId, input: '' }
       send('opened')
       // The real app terminal is the owner's login shell (sudo -u vamos -i): no banner, it starts in /data.
-      send('data', { data: encodeParameterChunk(new TextEncoder().encode(this.prompt())) })
+      send('data', { data: toBase64(new TextEncoder().encode(this.prompt())) })
       this.options.changed()
       return true
     }
@@ -797,7 +788,7 @@ export class DemoDevice {
     }
     if (p.action === 'resize') return true
     if (p.action !== 'input' || !p.data) throw new Error('Invalid terminal action')
-    const input = new TextDecoder().decode(decodeParameterChunk(p.data))
+    const input = new TextDecoder().decode(fromBase64(p.data))
     if (input.length + this.terminal.input.length > 16384) throw new Error('Terminal input is too large')
     for (const char of input) {
       if (!this.terminal) return true
@@ -834,13 +825,13 @@ export class DemoDevice {
             output = String(error)
           }
         } else if (line) output = `-bash: ${line.split(' ')[0]}: command not found`
-        send('data', { data: encodeParameterChunk(new TextEncoder().encode(`\r\n${output}${output ? '\r\n' : ''}${this.prompt()}`)) })
+        send('data', { data: toBase64(new TextEncoder().encode(`\r\n${output}${output ? '\r\n' : ''}${this.prompt()}`)) })
       } else if (char === '\x7f' || char === '\b') {
         this.terminal.input = this.terminal.input.slice(0, -1)
-        send('data', { data: encodeParameterChunk(new TextEncoder().encode('\b \b')) })
+        send('data', { data: toBase64(new TextEncoder().encode('\b \b')) })
       } else if (char >= ' ') {
         this.terminal.input += char
-        send('data', { data: encodeParameterChunk(new TextEncoder().encode(char)) })
+        send('data', { data: toBase64(new TextEncoder().encode(char)) })
       }
     }
     return true

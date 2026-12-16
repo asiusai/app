@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { softwareUpdateActive } from './device-status.ts'
+import { softwareUpdateActive, softwareUpdateChecked } from './device-status.ts'
 import { Download, GitBranch, HardDrive, LoaderCircle, Package, RefreshCw, Trash2 } from 'lucide-react'
 import { SoftwareErrorNotice } from './software-error.tsx'
 import { Button, Select } from './ui.tsx'
@@ -19,7 +19,7 @@ const icon = (Icon: typeof Package) => (
 /** One card for the installed program: identity, update status and actions, branch, details, and uninstall. */
 function ProgramCard({ session }: { session: Session }) {
   const { deviceHome, busyRestricted, features, settings } = session
-  const software = deviceHome.software
+  const stack = deviceHome.stack
   const showUpdates = features.show.updates
   const updatesDisabled = busyRestricted || !features.updates
   const [uninstallState, setUninstallState] = useState('')
@@ -29,7 +29,7 @@ function ProgramCard({ session }: { session: Session }) {
     setUninstallState('Uninstalling…')
     setUninstallError('')
     try {
-      await session.callMethod('uninstallSoftware')
+      await session.callMethod('uninstallStack')
       await session.refreshCapabilities()
     } catch (failure) {
       setUninstallError(deviceErrorMessage(failure))
@@ -38,9 +38,9 @@ function ProgramCard({ session }: { session: Session }) {
     }
   }
 
-  if (software === undefined && !showUpdates) return null
+  if (stack === undefined && !showUpdates) return null
 
-  if (software === null) {
+  if (stack === null) {
     return (
       <section className="app-card" aria-label="Installed software">
         <div className="flex items-center gap-3">
@@ -73,17 +73,17 @@ function ProgramCard({ session }: { session: Session }) {
     softwareWaitingForInternet,
     updateProgress,
   } = settings
-  const program = deviceHome.program
+  const running = !!stack?.name
   const updating = showUpdates && (softwareUpdateActive(softwareUpdate) || softwareUpdate.UpdaterState === 'checking...')
-  const title = program?.name ?? softwareName(software) ?? 'Software'
-  const versionText = showUpdates && softwareVersion ? `${softwareVersion}${softwareCommit ? ` · ${softwareCommit}` : ''}` : program?.version || ''
-  const subtitle = software && !program ? (versionText ? `Not running · ${versionText}` : 'Not running') : versionText || (program ? 'Running' : 'Not reported')
-  const activeBranch = softwareTargetBranch || softwareCurrentBranch || software?.branch || ''
+  const title = stack?.name ?? softwareName(stack) ?? 'Software'
+  const versionText = showUpdates && softwareVersion ? `${softwareVersion}${softwareCommit ? ` · ${softwareCommit}` : ''}` : stack?.version || ''
+  const subtitle = stack && !running ? (versionText ? `Not running · ${versionText}` : 'Not running') : versionText || (running ? 'Running' : 'Not reported')
+  const activeBranch = softwareTargetBranch || softwareCurrentBranch || stack?.branch || ''
   const branchOptions = (availableBranches.length ? availableBranches : activeBranch ? [activeBranch] : []).map((branch) => ({ value: branch, label: branch }))
   const badge = !showUpdates
     ? null
     : {
-        tone: softwareFailure ? 'is-error' : softwareUpdateAvailable ? 'is-info' : softwareWaitingForInternet ? '' : softwareDownloadAvailable ? 'is-warning' : 'is-ok',
+        tone: softwareFailure ? 'is-error' : softwareUpdateAvailable ? 'is-info' : softwareWaitingForInternet ? '' : softwareDownloadAvailable ? 'is-warning' : softwareUpdateChecked(softwareUpdate) ? 'is-ok' : '',
         label: updating
           ? String(softwareUpdate.UpdaterState).replaceAll('.', '')
           : softwareFailure
@@ -94,9 +94,11 @@ function ProgramCard({ session }: { session: Session }) {
                 ? 'Waiting for internet'
                 : softwareDownloadAvailable
                   ? 'Available'
-                  : 'Up to date',
+                  : softwareUpdateChecked(softwareUpdate)
+                    ? 'Up to date'
+                    : 'Not checked',
       }
-  const repoShort = softwareName(software)
+  const repoShort = softwareName(stack)
 
   return (
     <>
@@ -138,30 +140,30 @@ function ProgramCard({ session }: { session: Session }) {
           </div>
         ) : null}
 
-        {software || showUpdates ? (
+        {stack || showUpdates ? (
           <dl className="grid gap-2 rounded-xl bg-[var(--sheet-raised)] px-3.5 py-3 text-sm [&>div]:flex [&>div]:items-start [&>div]:justify-between [&>div]:gap-4 [&_dt]:text-[var(--sheet-muted)] [&_dd]:min-w-0 [&_dd]:text-right">
-            {software ? (
+            {stack ? (
               <div>
                 <dt>Repository</dt>
                 <dd className="grid">
                   <span className="font-medium">{repoShort}</span>
-                  {software.url !== `https://github.com/${repoShort}` ? <small className="break-all text-[var(--sheet-muted)]">{software.url}</small> : null}
+                  {stack.url !== `https://github.com/${repoShort}` ? <small className="break-all text-[var(--sheet-muted)]">{stack.url}</small> : null}
                 </dd>
               </div>
             ) : null}
-            {software && (!showUpdates || !branchOptions.length) ? (
+            {stack && (!showUpdates || !branchOptions.length) ? (
               <div>
                 <dt>Branch</dt>
                 <dd className="flex items-center gap-1.5 font-medium">
                   <GitBranch size={14} aria-hidden="true" />
-                  {software.branch || 'Default branch'}
+                  {stack.branch || 'Default branch'}
                 </dd>
               </div>
             ) : null}
-            {software?.installedAt ? (
+            {stack?.installedAt ? (
               <div>
                 <dt>Installed</dt>
-                <dd>{displayMinute(software.installedAt)}</dd>
+                <dd>{displayMinute(stack.installedAt)}</dd>
               </div>
             ) : null}
             {showUpdates ? (
@@ -219,7 +221,7 @@ function ProgramCard({ session }: { session: Session }) {
           </div>
         ) : null}
 
-        {software ? (
+        {stack ? (
           <Button variant="danger" className="w-full" onClick={() => void uninstall()} disabled={busyRestricted || !!uninstallState}>
             {uninstallState ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
             {uninstallState || 'Uninstall'}

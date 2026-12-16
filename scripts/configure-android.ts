@@ -57,10 +57,12 @@ let manifest = await readFile(manifestPath, 'utf8')
 const javaDirectory = new URL('../android/app/src/main/java/ai/asius/app/', import.meta.url)
 await mkdir(javaDirectory, { recursive: true })
 // Remove generated collectors that no longer have a native source.
-for (const file of ['BackgroundConnectionPlugin.java', 'PhoneLocation.java', 'core/PhoneGpsFix.kt']) {
+for (const file of ['BackgroundConnectionPlugin.java', 'PhoneLocation.java', 'core/PhoneGpsFix.kt', 'core/NavigationProxy.kt']) {
   await rm(new URL(file, javaDirectory), { force: true })
 }
-await rm(new URL('../android/app/src/test/java/ai/asius/app/core/PhoneGpsFixTest.kt', import.meta.url), { force: true })
+for (const file of ['PhoneGpsFixTest.kt', 'NavigationProxyTest.kt']) {
+  await rm(new URL(`../android/app/src/test/java/ai/asius/app/core/${file}`, import.meta.url), { force: true })
+}
 for (const file of ['MainActivity.java', 'BackgroundConnectionService.java', 'AppearancePlugin.java', 'DeviceSessionPlugin.kt', 'LocalVideoWifiPlugin.kt']) {
   await copyFile(new URL(`../native/android/${file}`, import.meta.url), new URL(file, javaDirectory))
 }

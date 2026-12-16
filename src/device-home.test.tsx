@@ -5,7 +5,7 @@ import { DrivingAlert } from './driving-hud.tsx'
 import { deviceFeatures } from './device-capabilities.ts'
 import { DEVICE_METHODS } from './device-methods.ts'
 
-const programFeatures = deviceFeatures({ role: 'write', os: { version: '18.17', methods: [] }, program: { name: 'openpilot', version: '0.11.2', methods: Object.keys(DEVICE_METHODS) }, software: { url: 'https://example.com/owner/program.git', branch: 'master' } })
+const softwareFeatures = deviceFeatures({ role: 'write', os: { version: '18.17', methods: [] }, stack: { url: 'https://example.com/owner/program.git', branch: 'master', name: 'openpilot', version: '0.11.2', methods: Object.keys(DEVICE_METHODS) } })
 
 const personality = { value: 1, disabled: false, onChange: () => {} }
 const render = (info: DeviceHomeInfo, selected: number | null = 1) =>
@@ -20,9 +20,8 @@ const render = (info: DeviceHomeInfo, selected: number | null = 1) =>
 const current = (): DeviceHomeInfo => ({
   connected: true,
   softwareUpdate: {},
-  software: { url: 'https://example.com/owner/program.git', branch: 'master' },
-  program: { name: 'openpilot', version: '0.11.2' },
-  features: programFeatures,
+  stack: { url: 'https://example.com/owner/program.git', branch: 'master', name: 'openpilot', version: '0.11.2' },
+  features: softwareFeatures,
   version: '0.11.2',
   liveState: {
     receivedAt: Date.now(),
@@ -125,6 +124,8 @@ test('a staged update shows on Home and opens Software', () => {
   expect(html).toContain('<span class="app-badge is-info">Update ready</span>')
   expect(html).toContain('<dt>openpilot</dt><dd>0.11.2</dd>')
   delete info.softwareUpdate.UpdateAvailable
+  expect(render(info)).toContain('<span class="app-badge ">Not checked</span>')
+  info.softwareUpdate.UpdaterLastFetchTime = '2026-12-03T10:15:00Z'
   expect(render(info)).toContain('Up to date')
   expect(render(info)).not.toContain('Check for updates')
   expect(render(info)).not.toContain('is ready')
@@ -177,21 +178,22 @@ test('Home shows the identified car, installed versions and branch', () => {
 })
 
 
-test('Home shows the connected Wi-Fi name and fresh device readings', () => {
+test('Home shows the connected network name and fresh device readings', () => {
   const info = current()
-  info.wifiName = 'Garage Wi-Fi'
+  info.networkName = 'Garage Wi-Fi'
   info.liveState!.services!.deviceState.cpuTempC = [47.1, 52.3, 50.8]
   info.liveState!.services!.peripheralState = { voltage: 12845 }
   const html = render(info)
   expect(html).toContain('<dt>Device temperature</dt><dd>52 °C</dd>')
   expect(html).toContain('<dt>Supply voltage</dt><dd>12.8 V</dd>')
-  expect(html).toContain('<dt>Wi-Fi</dt><dd>Garage Wi-Fi</dd>')
-  expect(render({ ...info, connected: false })).toContain('<dt>Wi-Fi</dt><dd>—</dd>')
+  expect(html).toContain('<dt>Network</dt><dd>Garage Wi-Fi</dd>')
+  expect(render({ ...info, networkName: 'LAN' })).toContain('<dt>Network</dt><dd>LAN</dd>')
+  expect(render({ ...info, connected: false })).toContain('<dt>Network</dt><dd>—</dd>')
   expect(render({ ...info, connected: false })).toContain('<dt>Supply voltage</dt><dd>—</dd>')
 })
 
 test('Home without software shows no program rows, personality or update status', () => {
-  const info: DeviceHomeInfo = { connected: true, softwareUpdate: {}, software: null, program: null, features: deviceFeatures({ role: 'write', os: { version: '18.17', methods: [] }, program: null, software: null }), osVersion: '18.17', liveState: { receivedAt: Date.now() } }
+  const info: DeviceHomeInfo = { connected: true, softwareUpdate: {}, stack: null, features: deviceFeatures({ role: 'write', os: { version: '18.17', methods: [] }, stack: null }), osVersion: '18.17', liveState: { receivedAt: Date.now() } }
   const html = render(info)
   expect(html).toContain('<dt>Software</dt><dd>None</dd>')
   expect(html).toContain('<dt>VamOS</dt><dd>18.17</dd>')
@@ -215,9 +217,8 @@ test('Home while offline or starting installed software keeps personality, car, 
   const starting: DeviceHomeInfo = {
     connected: true,
     softwareUpdate: {},
-    software: { url: 'https://github.com/asiusai/openpilot', branch: 'master' },
-    program: null,
-    features: deviceFeatures({ role: 'write', os: { version: '18.18', methods: [] }, program: null, software: { url: 'https://github.com/asiusai/openpilot', branch: 'master' } }),
+    stack: { url: 'https://github.com/asiusai/openpilot', branch: 'master', name: null },
+    features: deviceFeatures({ role: 'write', os: { version: '18.18', methods: [] }, stack: { url: 'https://github.com/asiusai/openpilot', branch: 'master', name: null, methods: [] } }),
     osVersion: '18.18',
     liveState: { receivedAt: Date.now() },
   }

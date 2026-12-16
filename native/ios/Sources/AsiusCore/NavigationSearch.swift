@@ -25,7 +25,7 @@ import Foundation
         return place
     }
     public func recent(peer: String) async throws -> [NavigationPlace] {
-        let result = try await session.call(peer: peer, method: "getRecentNavDestinations")
+        let result = try await session.call(peer: peer, method: "getRecentNavigationDestinations")
         try Task.checkCancellation()
         return (result as? [SessionObject] ?? []).prefix(20).compactMap(NavigationPlace.init)
     }
@@ -33,10 +33,10 @@ import Foundation
         try Task.checkCancellation()
         guard session.selectedPeer == peer else { throw SessionError("The selected device changed") }
         // A failure is a JSON-RPC error (DeviceRpcError); success has no data.
-        _ = try await session.call(peer: peer, method: "setNavDestination", params: place.json)
+        _ = try await session.call(peer: peer, method: "setNavigationDestination", params: ["destination": place.json])
         try Task.checkCancellation()
     }
     public func stop(peer: String) async throws {
-        _ = try await session.call(peer: peer, method: "clearNavDestination")
+        _ = try await session.call(peer: peer, method: "setNavigationDestination", params: ["destination": NSNull()])
     }
 }

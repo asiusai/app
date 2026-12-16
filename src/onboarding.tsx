@@ -1,4 +1,4 @@
-import { ExternalLink, LoaderCircle, ScanFace, UserCheck } from 'lucide-react'
+import { ArrowLeft, ExternalLink, LoaderCircle, ScanFace, UserCheck } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
 import type { DeviceHomeInfo } from './device-home.tsx'
@@ -140,7 +140,7 @@ export function SetupFlow({
   const [faceSeen, setFaceSeen] = useState(false)
   const [skipped, setSkipped] = useState(false)
   const rawPages = content?.training.pages ?? []
-  const programName = home.program?.name
+  const programName = home.stack?.name
   // Include the Asius v0 light guide for openpilot before the cabin check when the installed build does not supply one.
   const pages = (() => {
     if (programName !== 'openpilot' || !rawPages.length || rawPages.some((item) => item.lights?.length)) return rawPages
@@ -161,15 +161,15 @@ export function SetupFlow({
   useEffect(() => {
     if (!cabin || !connected) return
     const { client, device } = driverView.current
-    const save = (enabled: boolean) => client.callMethod(device, 'saveParams', { params: { IsDriverViewEnabled: enabled } })
+    const save = (enabled: boolean) => client.callMethod(device, 'setParams', { params: { IsDriverViewEnabled: enabled } })
     void save(true).catch((failure) => setError(deviceErrorMessage(failure)))
     return () => void save(false).catch(() => {})
   }, [cabin, connected])
-  const act = async (method: 'acceptTerms' | 'completeTraining', params: unknown) => {
+  const act = async (onboarding: { termsVersion?: string; trainingVersion?: string; recordFront?: boolean }) => {
     setBusy(true)
     setError('')
     try {
-      onChange(OnboardingStatus.parse(await client.callMethod(device, method, params)))
+      onChange(OnboardingStatus.parse(await client.callMethod(device, 'setOnboarding', { onboarding })))
       return true
     } catch (failure) {
       setError(deviceErrorMessage(failure))
@@ -212,7 +212,7 @@ export function SetupFlow({
       </>
     )
     actions = (
-      <Button variant="primary" className="w-full" disabled={disabled || !accepted} onClick={() => void act('acceptTerms', { version: content.terms.version }).then((done) => done && setPage(0))}>
+      <Button variant="primary" className="w-full" disabled={disabled || !accepted} onClick={() => void act({ termsVersion: content.terms.version }).then((done) => done && setPage(0))}>
         {busy ? 'Saving…' : 'Accept and continue'}
       </Button>
     )
@@ -221,8 +221,8 @@ export function SetupFlow({
     const last = index === pages.length - 1
     const back =
       index > 0 ? (
-        <Button variant="secondary" disabled={busy} onClick={() => setPage(index - 1)}>
-          Back
+        <Button variant="secondary" className="setup-back" aria-label="Back" title="Back" disabled={busy} onClick={() => setPage(index - 1)}>
+          <ArrowLeft size={20} aria-hidden="true" />
         </Button>
       ) : null
     const next = () => {
@@ -242,7 +242,7 @@ export function SetupFlow({
           setBusy(false)
         }
       }
-      await act('completeTraining', { version: content.training.version, recordFront })
+      await act({ trainingVersion: content.training.version, recordFront })
     }
     body = (
       <>
@@ -291,7 +291,7 @@ export function SetupFlow({
     // A program without training pages completes setup after its terms.
     body = <h1>{programName ? `${programName} is ready` : 'Setup is ready'}</h1>
     actions = (
-      <Button variant="primary" className="w-full" disabled={disabled} onClick={() => void act('completeTraining', { version: content.training.version, recordFront: false })}>
+      <Button variant="primary" className="w-full" disabled={disabled} onClick={() => void act({ trainingVersion: content.training.version, recordFront: false })}>
         {busy ? 'Saving…' : 'Finish setup'}
       </Button>
     )

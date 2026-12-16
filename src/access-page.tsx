@@ -17,7 +17,7 @@ export function AccessSettings({
   const { accessVersion, callMethod, client, confirmForgetDevice, forgetDevice, forgetDeviceBusy, forgetDeviceConfirming, forgetDeviceError, setForgetDeviceConfirming, status, to } = session
   return (
     <div className="settings-page">
-      <SettingsField label="Share access" hint="The other app shows a QR code. Scan it and choose its access.">
+      <SettingsField label="Share access">
         <Button variant="secondary" className="w-full" onClick={() => session.setMode('access-scan')}>
           <ScanLine size={18} /> Scan QR
         </Button>

@@ -1,26 +1,27 @@
 import type { DeviceCapabilities } from './device-methods.ts'
 
-/** UI features the installed program provides. Device features from the VamOS agent are always available. */
+/** UI features the installed stack provides. Device features from VamOS are always available. */
 export function deviceFeatures(capabilities?: DeviceCapabilities) {
-  const methods = new Set(capabilities?.program?.methods ?? [])
+  const methods = new Set(capabilities?.stack?.methods ?? [])
   const has = (...names: string[]) => names.every((name) => methods.has(name))
   const live = has('prepareLive', 'startStream')
-  const navigation = has('getNavigationState', 'setNavDestination', 'clearNavDestination')
-  const programSettings = has('getParams', 'saveParams')
-  const parameters = has('getParamCatalog', 'readParamValue', 'writeParamValue')
+  const navigation = has('setNavigationDestination', 'getNavigationRoute')
+  const programSettings = has('getParams', 'setParams')
+  const parameters = programSettings
   const telemetry = has('getMessage')
   const updates = has('checkSoftwareUpdate', 'downloadSoftwareUpdate', 'installSoftwareUpdate', 'setUpdateBranch')
-  // Keep Home and Settings driving UI visible while offline, connecting, or starting installed software.
-  // Hide them only when no software is installed or when a running program explicitly omits those methods.
-  const assumeDriving = !capabilities || (!!capabilities.software && !capabilities.program)
+  const stackRunning = !!capabilities?.stack?.name
+  // Keep Home and Settings driving UI visible while offline, connecting, or starting an installed stack.
+  // Hide them only when no stack is installed or when a running stack explicitly omits those methods.
+  const assumeDriving = !capabilities || (!!capabilities.stack && !stackRunning)
   return {
     /** getCapabilities answered for this device. */
     known: !!capabilities,
-    /** The write role: settings, software, access, terminal. Assumed until getCapabilities answers. Read apps see Live, recordings, and navigation. */
+    /** The write role: settings, stack, access, terminal. Assumed until getCapabilities answers. Read apps see Live, recordings, and navigation. */
     write: !capabilities || capabilities.role === 'write',
-    /** A program is installed. Null while unknown. */
-    softwareInstalled: capabilities ? !!capabilities.software : null,
-    programRunning: !!capabilities?.program,
+    /** A stack is installed. Null while unknown. */
+    stackInstalled: capabilities ? !!capabilities.stack : null,
+    stackRunning,
     programSettings,
     parameters,
     telemetry,
@@ -30,10 +31,10 @@ export function deviceFeatures(capabilities?: DeviceCapabilities) {
     /** Live or navigation: a driving program. */
     drivingHome: live || navigation,
     /** Program terms and training pages. Service registration is a device feature. */
-    onboarding: has('getOnboarding', 'acceptTerms', 'completeTraining', 'resetOnboarding'),
+    onboarding: has('getOnboarding', 'setOnboarding'),
     routeUpload: has('requestRouteUpload', 'getRouteUploadProgress'),
     updates,
-    /** UI visibility: stays on while offline, connecting, or starting up installed software. */
+    /** UI visibility: stays on while offline, connecting, or starting up an installed stack. */
     show: {
       live: assumeDriving || live,
       navigation: assumeDriving || navigation,
@@ -48,5 +49,5 @@ export function deviceFeatures(capabilities?: DeviceCapabilities) {
 
 export type DeviceFeatures = ReturnType<typeof deviceFeatures>
 
-/** The agent lists its methods in getCapabilities (os.methods), a program in program.methods. Unknown until getCapabilities answers. */
-export const hasDeviceMethod = (capabilities: DeviceCapabilities | undefined, method: string) => !!capabilities?.os.methods.includes(method) || !!capabilities?.program?.methods.includes(method)
+/** vamosd lists its methods in getCapabilities (os.methods), installed stack in stack.methods. Unknown until getCapabilities answers. */
+export const hasDeviceMethod = (capabilities: DeviceCapabilities | undefined, method: string) => !!capabilities?.os.methods.includes(method) || !!capabilities?.stack?.methods?.includes(method)

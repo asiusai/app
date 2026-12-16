@@ -52,11 +52,11 @@ const client = {
       return Promise.resolve({networkType:'wifi', metered:'default', wifi:{ssid:peer, status:'connected'}, networks:[{ssid:"Garage",strength:70,secured:true,saved:false,connected:false,connecting:false,passwordRequired:true}], operation:{action:'',ssid:'',state:'idle',error:'',updatedAt:0}, localIp:'', localIps:[]});
     }
     if (method === 'getTailscaleState') return Promise.resolve({running:false, connected:false});
-    if (method === 'getCapabilities') return Promise.resolve({os:{version:'18.17', methods:['getNetworkState', 'getTailscaleState', 'getSettings', 'setSettings']}, program:{name:'Program', version:'1', methods:['getParams', 'saveParams', 'getMessage', 'checkSoftwareUpdate', 'downloadSoftwareUpdate', 'installSoftwareUpdate', 'setUpdateBranch']}, software:{url:'https://example.com/owner/program.git', branch:'master'}});
+    if (method === 'getCapabilities') return Promise.resolve({os:{version:'18.17', methods:['getNetworkState', 'getTailscaleState', 'getSettings', 'setSettings']}, stack:{url:'https://example.com/owner/program.git', branch:'master', name:'Program', version:'1', methods:['getParams', 'setParams', 'getMessage', 'checkSoftwareUpdate', 'downloadSoftwareUpdate', 'installSoftwareUpdate', 'setUpdateBranch']}});
     if (method === 'getParams') return Promise.resolve({UpdaterTargetBranch:'master'});
     if (method === 'getMessage') return Promise.resolve({[params.service]:{}});
-    if (method === 'saveParams' && 'LongitudinalPersonality' in params.params) return new Promise((resolve, reject) => { window.finishPersonalitySave = resolve; window.failPersonalitySave = reject });
-    if (method === 'saveParams') return Promise.resolve(null);
+    if (method === 'setParams' && 'LongitudinalPersonality' in params.params) return new Promise((resolve, reject) => { window.finishPersonalitySave = resolve; window.failPersonalitySave = reject });
+    if (method === 'setParams') return Promise.resolve(null);
     throw Error('Unexpected method: ' + method);
   },
   close() { window.sessionCloseCount++; },

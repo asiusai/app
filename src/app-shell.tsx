@@ -73,7 +73,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
   } = session
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
   // Without a program, the device shows only the setup (Wi-Fi, then software) on Home.
-  const softwareMissing = !!selectedPeer && deviceHome.software === null
+  const softwareMissing = !!selectedPeer && deviceHome.stack === null
   useEffect(() => {
     if (softwareMissing && !['overview', 'pair', 'app-settings'].includes(mode)) setMode('overview')
   }, [softwareMissing, mode, setMode])
@@ -250,7 +250,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                 </div>
               )}
             >
-              {({ resetOnboarding }) => (
+              {({ onboardingReset }) => (
                 <section ref={contentRef} className="app-content flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
                   {!standalonePage && mode !== 'routes' ? (
                     <div className="device-panel-header">
@@ -285,7 +285,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                     ) : mode === 'access' ? (
                       <AccessSettings session={session} />
                     ) : mode === 'developer' ? (
-                      <DeveloperSettings session={session} resetOnboarding={resetOnboarding} />
+                      <DeveloperSettings session={session} onboardingReset={onboardingReset} />
                     ) : mode === 'params' ? (
                       features.show.parameters ? <ParameterEditor key={`params:${to}`} client={client} device={to} disabled={deviceControlsDisabled || !features.parameters} /> : <UnavailableFeature />
                     ) : mode === 'cabana' ? (

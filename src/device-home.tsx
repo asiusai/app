@@ -1,10 +1,10 @@
 import { DrivingPersonality } from './driving-personality.tsx'
 import { Bluetooth, BluetoothOff, CircleAlert, Mic, OctagonAlert, Route, Settings, Share2, TriangleAlert, Wifi } from 'lucide-react'
-import { getDeviceNotices, softwareUpdateProgress, type getDeviceStatus } from './device-status.ts'
+import { getDeviceNotices, softwareUpdateChecked, softwareUpdateProgress, type getDeviceStatus } from './device-status.ts'
 import { brandLogo, carBrand, carDisplayName, savedCar, type DeviceCar } from './car-brands.ts'
 import { describeSoftwareError } from './software-errors.ts'
 import type { DeviceFeatures } from './device-capabilities.ts'
-import type { OsUpdateState, SoftwareInfo, SoftwareInstall } from './device-methods.ts'
+import type { OsUpdateState, StackInfo, StackInstall } from './device-methods.ts'
 import { formatDateTime } from './time-format.ts'
 import { Button } from './ui.tsx'
 
@@ -15,13 +15,13 @@ export type DeviceHomeInfo = Parameters<typeof getDeviceStatus>[0] & {
   osUpdate?: OsUpdateState | null
   deviceType?: string
   car?: DeviceCar
-  wifiName?: string
+  /** Wi-Fi name, or LAN for a wired connection. */
+  networkName?: string
   connectionLabel?: string
   lastReportAt?: number
-  /** Installed software. Null when the device has none; undefined while unknown. */
-  software?: SoftwareInfo | null
-  softwareInstall?: SoftwareInstall | null
-  program?: { name: string; version?: string | null } | null
+  /** Installed stack. Null when the device has none; undefined while unknown. */
+  stack?: StackInfo | null
+  stackInstall?: StackInstall | null
   features?: DeviceFeatures
 }
 
@@ -125,11 +125,11 @@ type Props = {
 }
 
 /** A short name for an installed repository, for example "owner/repo". */
-export const softwareName = (software?: SoftwareInfo | null) => {
-  if (!software?.url) return undefined
-  const path = software.url.replace(/\.git$/, '').replace(/\/+$/, '')
+export const softwareName = (stack?: StackInfo | null) => {
+  if (!stack?.url) return undefined
+  const path = stack.url.replace(/\.git$/, '').replace(/\/+$/, '')
   const parts = path.split(/[/:]/).filter(Boolean)
-  return parts.slice(-2).join('/') || software.url
+  return parts.slice(-2).join('/') || stack.url
 }
 
 /** Installed software and update state. Actions open the Software page. */
@@ -155,19 +155,21 @@ function DeviceInfoCard({ info, live, onOpen }: { info: DeviceHomeInfo; live: bo
               ? { label: 'Update ready', tone: 'is-info' }
               : available
                 ? { label: 'Update available', tone: 'is-warning' }
-                : { label: 'Up to date', tone: 'is-ok' }
+                : softwareUpdateChecked(softwareUpdate)
+                  ? { label: 'Up to date', tone: 'is-ok' }
+                  : { label: 'Not checked', tone: '' }
   const sensors = live ? info.liveState?.services : undefined
   const cpu = sensors?.deviceState?.cpuTempC
   const temperatures: number[] = Array.isArray(cpu) ? cpu.filter(Number.isFinite) : []
   const voltage = sensors?.peripheralState?.voltage
-  const program = info.program
+  const stack = info.stack
   const showTelemetry = info.features ? info.features.show.telemetry : true
   const showCar = info.features ? info.features.show.drivingHome || !!info.car : true
   const rows: [string, string][] = [
     ...(showCar ? ([['Car', carDisplayName(info.car) ?? 'Not identified']] as [string, string][]) : []),
-    ['Software', info.software === null ? 'None' : (softwareName(info.software) ?? 'Not reported')],
-    ['Branch', info.branch || info.software?.branch || 'Not reported'],
-    ...(program || info.version ? ([[program?.name || 'openpilot', info.version || program?.version || 'Not reported']] as [string, string][]) : []),
+    ['Software', stack === null ? 'None' : (softwareName(stack) ?? 'Not reported')],
+    ['Branch', info.branch || stack?.branch || 'Not reported'],
+    ...(stack?.name || info.version ? ([[stack?.name || 'openpilot', info.version || stack?.version || 'Not reported']] as [string, string][]) : []),
     ['VamOS', info.osVersion || 'Not reported'],
     ...(showTelemetry
       ? ([
@@ -175,7 +177,7 @@ function DeviceInfoCard({ info, live, onOpen }: { info: DeviceHomeInfo; live: bo
           ['Supply voltage', Number.isFinite(voltage) && voltage > 0 ? `${(voltage / 1000).toFixed(1)} V` : '—'],
         ] as [string, string][])
       : []),
-    ['Wi-Fi', live && info.wifiName ? info.wifiName : '—'],
+    ['Network', live && info.networkName ? info.networkName : '—'],
   ]
   return (
     <section className="home-info-card" aria-label="Device information">
@@ -206,12 +208,12 @@ export function DeviceHome({ info, onControls, onRoutes, onShare, personality }:
   const updateReady = live && !!info.features?.updates && enabled(info.softwareUpdate?.UpdateAvailable)
   const description = typeof info.softwareUpdate?.UpdaterNewDescription === 'string' ? info.softwareUpdate.UpdaterNewDescription : ''
   const newVersion = description.split(/[\s/]/)[0]
-  const programName = info.program?.name || 'Software'
+  const softwareTitle = info.stack?.name || 'Software'
   return (
     <div className="device-home" aria-label="Device home">
       {updateReady ? (
         <div className="home-update" aria-live="polite">
-          <strong>{newVersion ? `${programName} ${newVersion} is ready` : 'Software update ready'}</strong>
+          <strong>{newVersion ? `${softwareTitle} ${newVersion} is ready` : 'Software update ready'}</strong>
           <Button onClick={() => onControls('software')}>
             Install & restart
           </Button>
@@ -256,7 +258,7 @@ export function DeviceHome({ info, onControls, onRoutes, onShare, personality }:
           </Button>
         ) : null}
       </nav>
-      {info.version || info.osVersion || info.software || info.car || (live && info.wifiName) ? <DeviceInfoCard info={info} live={live} onOpen={() => onControls('software')} /> : null}
+      {info.version || info.osVersion || info.stack || info.car || (live && info.networkName) ? <DeviceInfoCard info={info} live={live} onOpen={() => onControls('software')} /> : null}
     </div>
   )
 }

@@ -81,7 +81,7 @@ final class CarPlaySimulatorPhoneScene: UIResponder, UIWindowSceneDelegate {
             try await self.session.call(peer: self.device.peer, method: "getNavigationRoute", params: ["revision": revision, "offset": offset]) as! SessionObject
         }
         guard route.points.count > 100 else { throw SessionError("Route transfer failed") }
-        _ = try await session.call(peer: device.peer, method: "saveParams", params: ["params": ["IsMetric": false]])
+        _ = try await session.call(peer: device.peer, method: "setParams", params: ["params": ["IsMetric": false]])
         try device.publish()
         let changed = (session.snapshot()["events"] as? [SessionObject])?.first
         guard CarNavigationState(event: changed).metric == false else { throw SessionError("Speed unit confirmation failed") }
@@ -148,15 +148,14 @@ final class CarPlaySimulatorPhoneScene: UIResponder, UIWindowSceneDelegate {
             let next = min(offset + 3072, route.count)
             result = ["revision": revision, "offset": offset, "nextOffset": next, "total": route.count,
                 "done": next == route.count, "chunk": route.subdata(in: offset..<next).base64EncodedString()]
-        case "getRecentNavDestinations": result = places
+        case "getRecentNavigationDestinations": result = places
         case "searchNavigation":
             result = ["suggestions": places.enumerated().map { i, place in
                 ["name": place["name"]!, "full_address": place["address"]!, "mapbox_id": String(i)]
             }]
         case "retrieveNavigationLocation": result = places[Int(params["mapboxId"] as? String ?? "0") ?? 0]
-        case "setNavDestination": destination = params; result = NSNull()
-        case "clearNavDestination": destination = nil; result = NSNull()
-        case "saveParams":
+        case "setNavigationDestination": destination = params["destination"] as? SessionObject; result = NSNull()
+        case "setParams":
             let values = params["params"] as? SessionObject ?? [:]
             if let value = values["IsMetric"] as? Bool { metric = value }
             result = NSNull()

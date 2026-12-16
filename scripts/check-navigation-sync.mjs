@@ -57,14 +57,15 @@ try {
     calls.push({ page: page.url(), method, args })
     if (method === 'searchNavigation') return {suggestions: [{mapbox_id: 'airport', name: 'Airport', place_formatted: 'Tallinn'}]}
     if (method === 'retrieveNavigationLocation') return place
-    if (method === 'getRecentNavDestinations') return [place]
+    if (method === 'getRecentNavigationDestinations') return [place]
     if (method === 'previewNavigation') return {revision:previewRevision, origin:{latitude:59.437, longitude:24.7536}, lastKnown:false}
-    if (method === 'setNavDestination') {
-      assert.equal(args.previewRevision, previewRevision)
+    if (method === 'setNavigationDestination') {
+      if (args?.destination == null) { selected = undefined; navigation = {status:'idle'}; return null }
+      const dest = args.destination
+      assert.equal(dest.previewRevision, previewRevision)
       if (rejectStart) { rejectStart = false; return {success:0, error:'Route preview expired. Refresh the routes.'} }
-      selected = args; route(args.routeIndex ? 'Alternative Road' : 'Airport Road', args.routeIndex); return null
+      selected = dest; route(dest.routeIndex ? 'Alternative Road' : 'Airport Road', dest.routeIndex); return null
     }
-    if (method === 'clearNavDestination') { selected = undefined; navigation = {status:'idle'}; return null }
     if (method === 'getNavigationRoute' || method === 'getNavigationPreview') {
       const revision = method === 'getNavigationPreview' ? previewRevision : navigation.revision
       const data = method === 'getNavigationPreview' ? previewPacked : packed
@@ -90,7 +91,7 @@ try {
   await phone.getByRole('button', {name:/Airport.*Tallinn/}).first().click()
   await phone.getByRole('button', {name:/^(Recommended|Alternative) route/}).first().waitFor()
   assert.equal(selected, undefined)
-  assert.equal(calls.filter(c=>c.method==='setNavDestination').length, 0)
+  assert.equal(calls.filter(c=>c.method==='setNavigationDestination').length, 0)
   assert.equal(await phone.getByRole('button', {name:/^(Recommended|Alternative) route/}).first().getAttribute('aria-pressed'), 'true')
   await phone.getByRole('button', {name:'Cancel route preview'}).click()
   await phone.locator('.navigation-route-time').first().waitFor({state:'detached'})

@@ -1,4 +1,4 @@
-import { identifiedCar, savedCar, saveCar, type DeviceCar } from './car-brands.ts'
+import { identifiedCar, savedCar, saveCar } from './car-brands.ts'
 import { useAppPreferences } from './app-preferences.ts'
 import { useDeviceSettings } from './use-device-settings.ts'
 import { parseRouteLocation, routePath } from './route-location.ts'
@@ -24,8 +24,8 @@ import { LAST_DEVICE_STORAGE_KEY, RELAY_WS_URL, RELAY_DEVICE_TIMEOUT_MS, saveCli
 import { applyPageTheme } from './app-preferences.ts'
 import { devicePagePath, Mode, modeFromPath } from './app-routing.ts'
 export type AppSession = ReturnType<typeof useAppSession>
-// Installing software clones a repository and can take minutes.
-const LONG_METHODS: Record<string, number> = { factoryReset: 180_000, startStream: 40_000, installSoftware: 900_000, getSoftwareBranches: 70_000, uninstallSoftware: 120_000, setStorageHost: 30_000 }
+// Installing a stack clones a repository and can take minutes.
+const LONG_METHODS: Record<string, number> = { factoryReset: 180_000, startStream: 40_000, installStack: 900_000, getStackBranches: 70_000, uninstallStack: 120_000, setStorageHost: 30_000 }
 export function useAppSession({ client, onIdentityReset }: { client: AppClient; onIdentityReset: (client: AppClient) => void }) {
   const location = useLocation()
   const navigate = useNavigate()
@@ -138,13 +138,13 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
       setCapabilitiesError(methodUnavailable(error) ? 'This device runs an unsupported system. Update VamOS to use it with this app.' : error instanceof Error ? error.message : String(error))
     }
   }, [callMethod])
-  // A changed program or installed software can change the available methods.
-  const programKey = deviceDataFresh && liveState ? JSON.stringify([liveState.program?.name, liveState.program?.version, liveState.software?.url, liveState.software?.branch, liveState.software?.installedAt]) : ''
-  // biome-ignore lint/correctness/useExhaustiveDependencies: programKey is the trigger for a fresh capability list
+  // A changed stack can change the available methods.
+  const stackKey = deviceDataFresh && liveState ? JSON.stringify([liveState.stack?.name, liveState.stack?.version, liveState.stack?.url, liveState.stack?.branch, liveState.stack?.installedAt]) : ''
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stackKey is the trigger for a fresh capability list
   useEffect(() => {
     if (status !== 'connected' || !to) return
     void refreshCapabilities()
-  }, [refreshCapabilities, status, to, programKey])
+  }, [refreshCapabilities, status, to, stackKey])
 
   useEffect(() => {
     const routeDevice = location.pathname.split('/').filter(Boolean)[0]
@@ -363,22 +363,6 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   }, [blePairing.expiresAt, blePairing.status])
 
   const peers = Object.keys(client.peers)
-  // Older builds expose the last vehicle through the parameter catalog, even while parked.
-  const legacyCarReport = deviceDataFresh && !!liveState && !('car' in liveState)
-  const [lastReadCar, setLastReadCar] = useState<{ device: string; car: DeviceCar }>()
-  useEffect(() => {
-    if (!to || status !== 'connected' || !legacyCarReport) return
-    const abort = new AbortController()
-    void import('./read-device-car.ts').then(async ({ readDeviceCar }) => {
-      const car = await readDeviceCar(client, to, abort.signal)
-      if (!abort.signal.aborted && car) {
-        saveCar(to, car)
-        setLastReadCar({ device: to, car })
-      }
-    }).catch(() => { /* Keep the last identified vehicle if this device cannot report it. */ })
-    return () => abort.abort()
-  }, [client, to, status, legacyCarReport])
-
   const selectedPeer = to ? client.peers[to] : undefined
 
   const params = settings.shownParams
@@ -495,9 +479,8 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     connected: status === 'connected',
     liveState: deviceDataFresh ? liveState : undefined,
     softwareUpdate,
-    software: liveState?.software !== undefined ? liveState.software : capabilities?.software,
-    softwareInstall: deviceDataFresh ? liveState?.softwareInstall : undefined,
-    program: liveState?.program !== undefined ? liveState.program : capabilities?.program,
+    stack: liveState?.stack !== undefined ? liveState.stack : capabilities?.stack,
+    stackInstall: deviceDataFresh ? liveState?.stackInstall : undefined,
     features,
     version: liveState?.version?.version,
     branch: liveState?.version?.branch,
@@ -505,7 +488,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     osUpdate: liveState?.osUpdate,
     networkName: settings.networkStateError ? undefined : settings.networkName,
     deviceType: selectedPeer?.deviceType ?? liveState?.services?.deviceState?.deviceType,
-    car: identifiedCar(liveState?.car?.brand, liveState?.car?.fingerprint) ?? (lastReadCar?.device === to && legacyCarReport ? lastReadCar.car : savedCar(to)),
+    car: identifiedCar(liveState?.car?.brand, liveState?.car?.fingerprint) ?? savedCar(to),
   }
 
   const activeTab: DeviceTab =

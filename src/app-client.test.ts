@@ -124,9 +124,9 @@ describe('Bluetooth authorization and reconnects', () => {
     app.attachTransport(ble)
     try {
       await app.callMethod(device.publicKey, 'getNavigationRoute', { revision: 'a'.repeat(64), offset: 0 })
-      await app.callMethod(device.publicKey, 'setNavDestination', { latitude: 59.4, longitude: 24.7, name: 'Home', address: 'Tallinn' })
-      await app.callMethod(device.publicKey, 'clearNavDestination')
-      expect(sent).toEqual(['bluetooth:getNavigationRoute', 'bluetooth:setNavDestination', 'bluetooth:clearNavDestination'])
+      await app.callMethod(device.publicKey, 'setNavigationDestination', { destination: { latitude: 59.4, longitude: 24.7, name: 'Home', address: 'Tallinn' } })
+      await app.callMethod(device.publicKey, 'setNavigationDestination', { destination: null })
+      expect(sent).toEqual(['bluetooth:getNavigationRoute', 'bluetooth:setNavigationDestination', 'bluetooth:setNavigationDestination'])
       app.transportConnected = (kind) => kind === 'bluetooth'
       await app.callMethod(device.publicKey, 'getNavigationRoute', { revision: 'a'.repeat(64) })
       expect(sent.at(-1)).toBe('bluetooth:getNavigationRoute')

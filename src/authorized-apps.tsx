@@ -1,11 +1,15 @@
-import { Database, MonitorSmartphone, RefreshCw, Smartphone } from 'lucide-react'
+import { Database, MonitorSmartphone, RefreshCw, Smartphone, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ROLE_LABELS, ROLE_OPTIONS } from './access-roles.tsx'
 import type { AppRole } from './device-methods.ts'
 import { Button, Select } from './ui.tsx'
 
 type AuthorizedPeer = { publicKey: string; label?: string; createdAt?: number; role: AppRole }
 const ROLE_ICONS = { write: Smartphone, read: MonitorSmartphone, storage: Database }
+const COMPACT_ROLES = [
+  { value: 'write' as const, label: 'Write' },
+  { value: 'read' as const, label: 'Read' },
+  { value: 'storage' as const, label: 'Storage' },
+]
 
 export const AuthorizedApps = ({
   appPublicKey,
@@ -111,23 +115,30 @@ export const AuthorizedApps = ({
             const Icon = ROLE_ICONS[peer.role]
             return (
               <div key={peer.publicKey} className="border-b border-(--sheet-border) last:border-b-0">
-                <div className="flex min-h-15 items-center gap-3.5 py-2">
-                  <span className="app-row-icon">
+                <div className="flex min-h-15 items-center gap-2.5 py-2">
+                  <span className="app-row-icon shrink-0">
                     <Icon size={20} />
                   </span>
-                  <span className="app-row-text">
-                    <span className="app-row-label truncate">{name}</span>
-                    <span className="app-row-description truncate">
-                      {ROLE_LABELS[peer.role]} · {peer.publicKey.slice(0, 8)}...{peer.publicKey.slice(-6)}
-                    </span>
-                  </span>
-                  <Button aria-label={`Unpair ${name}`} variant="danger" className="min-h-9 rounded-xl px-3.5 text-sm" onClick={() => setConfirming(peer.publicKey)} disabled={busy || confirming === peer.publicKey}>
-                    Unpair
+                  <span className="app-row-label min-w-0 flex-1 truncate">{name}</span>
+                  {/* The device refuses a change that leaves no app with full access. */}
+                  <Select<AppRole>
+                    ariaLabel={`Access for ${name}`}
+                    className="app-select-compact"
+                    value={peer.role}
+                    disabled={busy}
+                    onChange={(role) => void changeRole(peer.publicKey, role)}
+                    options={COMPACT_ROLES}
+                  />
+                  <Button
+                    aria-label={`Unpair ${name}`}
+                    title={`Unpair ${name}`}
+                    variant="icon"
+                    className="-mr-2 shrink-0 text-(--sheet-muted) hover:text-(--sheet-red)"
+                    onClick={() => setConfirming(peer.publicKey)}
+                    disabled={busy || confirming === peer.publicKey}
+                  >
+                    <X size={17} />
                   </Button>
-                </div>
-                {/* The device refuses a change that leaves no app with full access. */}
-                <div className="pb-3">
-                  <Select<AppRole> ariaLabel={`Access for ${name}`} value={peer.role} disabled={busy} onChange={(role) => void changeRole(peer.publicKey, role)} options={ROLE_OPTIONS} />
                 </div>
                 {confirming === peer.publicKey ? (
                   <div className="grid gap-3 pb-3.5">

@@ -37,7 +37,7 @@ it('carries authenticated status, settings, access, upload requests and terminal
   })
   app.peers[device.publicKey] = { publicKey: device.publicKey }
   const results: Record<string, unknown> = {
-    saveParams: null,
+    setParams: null,
     getNetworkState: {
       networkType: 'none',
       metered: 'default',
@@ -67,7 +67,7 @@ it('carries authenticated status, settings, access, upload requests and terminal
     expect(app.transportConnected('web')).toBe(false)
     await app.startBleSession(bluetooth)
     app.attachTransport(bluetooth)
-    expect(await app.callMethod(device.publicKey, 'saveParams', { params: { IsMetric: true } })).toEqual(results.saveParams)
+    expect(await app.callMethod(device.publicKey, 'setParams', { params: { IsMetric: true } })).toEqual(results.setParams)
     for (const method of ['getNetworkState', 'getParams', 'getAuthorizedPeers', 'requestRouteUpload']) {
       expect(await app.callMethod(device.publicKey, method, method === 'getParams' ? { names: ['UpdaterState'] } : method === 'requestRouteUpload' ? { paths: ['route--0/qlog.zst'] } : undefined)).toEqual(results[method])
     }

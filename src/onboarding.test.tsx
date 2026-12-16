@@ -20,7 +20,7 @@ const status = (termsAccepted: boolean) => ({ termsVersion: '1', trainingVersion
 const home = (face?: boolean): DeviceHomeInfo => ({
   connected: true,
   softwareUpdate: {},
-  program: { name: 'Program' },
+  stack: { name: 'Program' },
   liveState: { receivedAt: Date.now(), services: face === undefined ? {} : { driverMonitoringState: { visionPolicyState: { faceDetected: face } } } },
 })
 const render = (props: { termsAccepted: boolean; page?: number; face?: boolean; networkConnected?: boolean }) =>
@@ -61,7 +61,7 @@ test('setup renders program pages in order without fixed program text', () => {
   expect(data).toContain('Lets Asius read your uploaded recordings.')
   expect(data).toMatch(/role="switch" aria-checked="false"[^>]*>.*?Share data with Asius/s)
   expect(data).toContain('Finish setup')
-  expect(data).toContain('>Back<')
+  expect(data).toContain('aria-label="Back"')
 })
 
 test('cabin check waits for a face, offers Skip, and falls back to the indicator without video', () => {
@@ -81,7 +81,7 @@ test('openpilot setup includes the Device lights guide before the cabin check', 
       client={{} as AppClient}
       device="device"
       status={status(true)}
-      home={{ ...home(false), program: { name: 'openpilot' } }}
+      home={{ ...home(false), stack: { name: 'openpilot' } }}
       connected
       networkConnected={false}
       onChange={() => {}}

@@ -135,7 +135,7 @@ class CarController private constructor(context: Context) {
         val selected = peer
         operation {
             // A failure is a JSON-RPC error; only telemetry confirms the value.
-            core.call(selected, "saveParams", JSONObject().put("params", JSONObject().put(param, enabled)), 10000)
+            core.call(selected, "setParams", JSONObject().put("params", JSONObject().put(param, enabled)), 10000)
             withTimeoutOrNull(5000) {
                 while (peer == selected && value(device) != enabled) delay(100)
             }

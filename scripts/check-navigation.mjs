@@ -22,15 +22,15 @@ let home = {connected, softwareUpdate: {}, liveState: {receivedAt: Date.now(), p
 }}};
 const client = {navigationToken: async () => 'test-proof', callMethod: async (device, method, args) => {
   calls.push(method);
-  if (method === 'saveParams') return {NavigationEnabled: 'ok'};
-  if (method === 'getRecentNavDestinations') return recent;
-  if (method === 'setNavDestination') {
+  if (method === 'setParams') return {NavigationEnabled: 'ok'};
+  if (method === 'getRecentNavigationDestinations') return recent;
+  if (method === 'setNavigationDestination') {
+    if (args?.destination == null) {destination = undefined; return null;}
     if (rejectNext) {rejectNext = false; return {success: 0, error: 'Device rejected destination'};}
-    destination = args;
-    recent = [args, ...recent.filter(p => p.latitude !== args.latitude || p.longitude !== args.longitude)];
+    destination = args.destination;
+    recent = [args.destination, ...recent.filter(p => p.latitude !== args.destination.latitude || p.longitude !== args.destination.longitude)];
     return null;
   }
-  if (method === 'clearNavDestination') {destination = undefined; return null;}
   return {valid: false};
 }};
 const root = ReactDOM.createRoot(document.getElementById('root'));
@@ -201,7 +201,7 @@ try {
   assert.equal(await map.getAttribute('data-following'), 'false')
   await page.locator('.navigation-map[data-following="true"]').waitFor({timeout: 2500})
   assert.equal(await map.getAttribute('data-following'), 'true')
-  assert.equal((await page.evaluate(() => window.navTest.calls())).filter((method) => method === 'setNavDestination').length, 3)
+  assert.equal((await page.evaluate(() => window.navTest.calls())).filter((method) => method === 'setNavigationDestination').length, 3)
   // A restored parked destination must preview without navd or a new selection.
   await page.evaluate(() => {
     window.navTest.started(false)

@@ -525,6 +525,22 @@ select.settings-input {
     pointer-events: none;
     color: var(--sheet-muted, #8b9391);
   }
+  .app-select-compact {
+    flex-shrink: 0;
+  }
+  .app-select-compact .settings-input {
+    width: auto;
+    height: 32px;
+    min-height: 32px;
+    padding: 0 26px 0 10px;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--sheet-muted);
+  }
+  .app-select-compact .app-select-chevron {
+    right: 8px;
+  }
 
   /* <Popover>: a floating panel. The caller sets its position. */
   .app-popover {

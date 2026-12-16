@@ -165,7 +165,7 @@ try {
   await page.getByRole('button', { name: 'Delete route', exact: true }).click()
   await page.getByRole('button', { name: 'Restore route', exact: true }).click()
   await page.locator('.route-selector-list button').first().waitFor()
-  await page.evaluate(() => window.demoClient.callMethod(location.pathname.split('/')[1], 'resetOnboarding'))
+  await page.evaluate(() => window.demoClient.callMethod(location.pathname.split('/')[1], 'setOnboarding', { onboarding: null }))
   // The program provides the terms and training pages with getOnboarding.
   await page.getByRole('heading', { name: 'openpilot terms', exact: true }).waitFor()
   await page.getByRole('checkbox', { name: /I accept/ }).check()

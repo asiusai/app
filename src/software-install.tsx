@@ -3,7 +3,7 @@ import { AlertTriangle, Check, Download, FolderGit2, GitBranch, LoaderCircle, Pa
 import { SettingsField, SettingsInput } from './settings-fields.tsx'
 import { Button, Select } from './ui.tsx'
 import { busyMessage, busyReason, methodUnavailable } from './device-errors.ts'
-import type { SoftwareBranches, SoftwareInstall } from './device-methods.ts'
+import type { StackBranches, StackInstall } from './device-methods.ts'
 import { softwareName } from './device-home.tsx'
 import './onboarding.css'
 
@@ -33,17 +33,17 @@ export const branchErrorMessage = (error: unknown) => {
   return message(error)
 }
 
-type Lookup = { repository: string } & ({ state: 'loading' } | { state: 'ready'; result: SoftwareBranches } | { state: 'error'; error: string; detail: string })
+type Lookup = { repository: string } & ({ state: 'loading' } | { state: 'ready'; result: StackBranches } | { state: 'error'; error: string; detail: string })
 type Target = { url: string; branch?: string }
 
 type Props = {
   install: (url: string, branch?: string) => Promise<unknown>
-  /** The agent's getSoftwareBranches. */
-  branches: (url: string) => Promise<SoftwareBranches>
+  /** The agent's getStackBranches. */
+  branches: (url: string) => Promise<StackBranches>
   connected: boolean
   busy?: string
   /** Install progress from the device live state. */
-  progress?: SoftwareInstall | null
+  progress?: StackInstall | null
   onInstalled: () => void
   /** Back to the Wi-Fi step of the setup. */
   onNetwork?: () => void
@@ -60,7 +60,7 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
   const [target, setTarget] = useState<Target>()
   const [error, setError] = useState<{ message: string; detail: string }>()
   const [dismissed, setDismissed] = useState<string | null>()
-  const cache = useRef(new Map<string, SoftwareBranches>())
+  const cache = useRef(new Map<string, StackBranches>())
   const load = useRef(branches)
   load.current = branches
   const repository = source === 'default' ? DEFAULT_REPOSITORY : url.trim()

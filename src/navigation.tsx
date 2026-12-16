@@ -104,17 +104,27 @@ const CAMERA_NAMES: Record<CameraName, string> = { road: 'Road', wideRoad: 'Wide
 
 type HudProps = { home: DeviceHomeInfo; now: number; speedLimit?: number; camera: boolean; liveCamera: CameraName; onCycleCamera: () => void; onDriverCamera: () => void }
 
+/** The HUD status label, or undefined while the device is onroad (the HUD then shows the speed). */
+export function homeStateLabel(home: DeviceHomeInfo, now: number) {
+  const fresh = home.connected && !!home.liveState?.receivedAt && now - home.liveState.receivedAt < 5000
+  if (fresh && home.liveState?.services?.deviceState?.started === true) return undefined
+  if (!home.connected) return 'Offline'
+  if (!fresh) return 'Connecting'
+  // Installed stack that has not connected yet: the first start downloads and builds it.
+  return home.stack && !home.stack.name ? 'Starting' : 'Parked'
+}
+
 // Speed, road speed limit, and driver monitoring over the map or the camera.
 function HomeHud({ home, now, speedLimit, camera, liveCamera, onCycleCamera, onDriverCamera }: HudProps) {
   const driverCamera = liveCamera === 'driver'
   const vehicle = getHomeVehicleStatus({ ...home, now })
-  const fresh = home.connected && !!home.liveState?.receivedAt && now - home.liveState.receivedAt < 5000
-  const started = fresh && home.liveState?.services?.deviceState?.started === true
+  const state = homeStateLabel(home, now)
+  const started = state === undefined
   const monitoring = InCarState.shape.services.shape.driverMonitoringState.safeParse(home.liveState?.services?.driverMonitoringState)
   const vision = started && monitoring.success && monitoring.data?.activePolicy === 'vision' ? monitoring.data : undefined
   return (
     <div className="home-hud" aria-label="Driving status">
-      {!started ? <strong className="home-state">{!home.connected ? 'Offline' : !fresh ? 'Connecting' : 'Parked'}</strong> : <SpeedReadout speed={vehicle?.speed} unit={vehicle?.unit ?? ''} limit={speedLimit} />}
+      {!started ? <strong className="home-state">{state}</strong> : <SpeedReadout speed={vehicle?.speed} unit={vehicle?.unit ?? ''} limit={speedLimit} />}
       {camera ? <CameraPill cameras={CAMERAS.map((value) => CAMERA_NAMES[value])} current={CAMERAS.indexOf(liveCamera)} onCycle={onCycleCamera} /> : null}
       {vision ? <DriverToggle state={vision} active={camera && driverCamera} label={camera && driverCamera ? 'Show road camera' : 'Show driver camera'} onClick={onDriverCamera} /> : null}
     </div>

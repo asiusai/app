@@ -75,16 +75,16 @@ export async function recentDestinations(client: AppClient, device: string): Pro
   return z
     .array(Destination)
     .max(20)
-    .parse(await client.callMethod(device, 'getRecentNavDestinations'))
+    .parse(await client.callMethod(device, 'getRecentNavigationDestinations'))
 }
 
 export async function sendDestination(client: AppClient, device: string, destination: Destination, selection?: { previewRevision: string; routeIndex: number }) {
   const place = Destination.parse(destination)
-  await client.callMethod(device, 'setNavDestination', { ...place, ...selection })
+  await client.callMethod(device, 'setNavigationDestination', { destination: { ...place, ...selection } })
 }
 
 export async function stopNavigation(client: AppClient, device: string) {
-  await client.callMethod(device, 'clearNavDestination')
+  await client.callMethod(device, 'setNavigationDestination', { destination: null })
 }
 
 export function devicePosition(services: Record<string, any> | undefined, sampledAt?: number, receivedAt?: number): DevicePosition | undefined {

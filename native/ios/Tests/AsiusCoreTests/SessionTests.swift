@@ -180,15 +180,15 @@ final class SessionTests: XCTestCase {
         cancelled.cancel()
         do { try await cancelled.value; XCTFail("Cancelled selection succeeded") }
         catch { XCTAssertTrue(error is CancellationError) }
-        XCTAssertFalse(device.calls.contains { $0["method"] as? String == "setNavDestination" })
+        XCTAssertFalse(device.calls.contains { $0["method"] as? String == "setNavigationDestination" })
 
         device.answer = false
         let pending = Task { try await search.navigate(peer: device.peer, place: place) }
         for _ in 0..<100 {
-            if device.calls.contains(where: { $0["method"] as? String == "setNavDestination" }) { break }
+            if device.calls.contains(where: { $0["method"] as? String == "setNavigationDestination" }) { break }
             try await Task.sleep(nanoseconds: 1_000_000)
         }
-        let request = try XCTUnwrap(device.calls.first { $0["method"] as? String == "setNavDestination" })
+        let request = try XCTUnwrap(device.calls.first { $0["method"] as? String == "setNavigationDestination" })
         pending.cancel()
         try device.deliver(["jsonrpc": "2.0", "id": request["id"]!, "result": NSNull()])
         do { try await pending.value; XCTFail("Late reply resumed cancelled selection") }

@@ -109,8 +109,8 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
 
   const isCurrent = () => isSelectedPeer(selectedPeerKey.current, to)
   const receivedAt = liveState?.receivedAt ?? 0
-  // Program params (saveParams) and VamOS settings (setSettings) are separate namespaces.
-  const programParams = useOptimisticValues(params, receivedAt, to, (updates) => callMethod('saveParams', { params: updates }), append, isCurrent)
+  // Software params (setParams) and VamOS settings (setSettings) are separate namespaces.
+  const programParams = useOptimisticValues(params, receivedAt, to, (updates) => callMethod('setParams', { params: updates }), append, isCurrent)
   const settingValues = useOptimisticValues(deviceSettings, receivedAt, to, (updates) => callMethod('setSettings', { settings: updates }), append, isCurrent)
   const shownParams = programParams.shown
   const shownSettings = settingValues.shown

@@ -24,7 +24,7 @@ test('the web RPC client keeps the JSON-RPC error code', async () => {
     return true
   }
   const api = deviceRpc(transport, 'device')
-  const error = await api.call('uninstallSoftware').catch((failure: unknown) => failure)
+  const error = await api.call('uninstallStack').catch((failure: unknown) => failure)
   expect(error).toBeInstanceOf(DeviceRpcError)
   expect((error as DeviceRpcError).code).toBe(DEVICE_BUSY)
   expect(busyReason(error)).toBe('engaged')

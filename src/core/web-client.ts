@@ -1,6 +1,6 @@
 import { LiveStateDecoder } from './live-state.ts'
 import { LiveStateTiming } from './live-state-timing.ts'
-import { NavigationProxy } from './navigation-proxy.ts'
+import { HttpProxy } from './http-proxy.ts'
 import { BluetoothClient, type BluetoothTransportFactory } from '../device/bluetooth.ts'
 import { RelayClient } from '../device/client.ts'
 import { decodeJWT, PairingToken, parseJSON } from '../device/helpers.ts'
@@ -197,7 +197,7 @@ export class WebAppClient {
   private events = new Set<EventListener>()
   private liveStates = new LiveStateDecoder()
   private liveTiming = new LiveStateTiming()
-  private navigationProxy = new NavigationProxy({
+  private httpProxy = new HttpProxy({
     callMethod: (peer, method, params) => (this.peers[peer] ? this.callMethod(peer, method, params) : Promise.reject(new Error('Unknown device'))),
   })
   private handlers = new Map<string, RpcHandler>()
@@ -520,7 +520,7 @@ export class WebAppClient {
         const state = this.liveStates.receive(from, kind ?? 'web', event.data.payload)
         if (!state) return
         event.data.payload = { ...state, receivedAt: this.liveTiming.receivedAt(from, state.bootId, state.sampledAt) }
-        this.navigationProxy.update(from, state.navigationRequests)
+        this.httpProxy.update(from, state.httpRequests)
       }
       for (const listener of this.events) listener(event.data.name, event.data.payload, from)
       return this.onevent?.(event.data.name, event.data.payload, from)

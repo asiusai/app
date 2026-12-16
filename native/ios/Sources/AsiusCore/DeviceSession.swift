@@ -42,14 +42,11 @@ import Foundation
     private var pending: [String: Pending] = [:]
     private var pairings: [String: Pairing] = [:]
     private let liveStates = LiveStateDecoder()
-    private lazy var navigationProxy = NavigationProxy(call: { [weak self] peer, method, params in
+    private lazy var httpProxy = HttpProxy(call: { [weak self] peer, method, params in
         guard let self else { throw SessionError("Device session closed") }
         try require(self.peers[peer] != nil, "Unknown device")
-        guard let result = try await self.call(peer: peer, method: method, params: params, timeout: 15) as? SessionObject else { throw SessionError("Invalid navigation reply") }
+        guard let result = try await self.call(peer: peer, method: method, params: params, timeout: 15) as? SessionObject else { throw SessionError("Invalid proxy reply") }
         return result
-    }, fetch: { [weak self] path, authorization in
-        guard let http = self?.authenticatedHttp else { throw SessionError("Device session closed") }
-        return try await http.request(service: "navigation", path: path, method: "GET", body: nil, navigationAuthorization: authorization)
     })
     private var latest: [String: SessionObject] = [:]
     private var clockSyncs: [String: Double] = [:]
@@ -349,7 +346,7 @@ import Foundation
             let event: SessionObject = ["name": name, "payload": payload, "from": from, "receivedAt": Self.milliseconds]
             if name == "liveState" && peers[from] != nil {
                 latest[from] = event
-                navigationProxy.update(peer: from, requests: (payload as? SessionObject)?["navigationRequests"])
+                httpProxy.update(peer: from, requests: (payload as? SessionObject)?["httpRequests"])
                 if let label = (payload as? SessionObject)?["deviceName"] as? String, !label.isEmpty, peers[from]?["label"] as? String != label {
                     peers[from]?["label"] = label; try persist()
                 }

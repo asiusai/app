@@ -50,10 +50,10 @@ class NavigationClient(private val session: DeviceSession) {
         val address = destination.getString("address").trim()
         check(name.length in 1..256 && address.length <= 1024) { "Invalid destination description" }
         // A failure is a JSON-RPC error (DeviceRpcException); success has no data.
-        session.call(peer, "setNavDestination", point.json().put("name", name).put("address", address), 10000)
+        session.call(peer, "setNavigationDestination", JSONObject().put("destination", point.json().put("name", name).put("address", address)), 10000)
     }
     suspend fun stop(peer: String) {
-        session.call(peer, "clearNavDestination", null, 10000)
+        session.call(peer, "setNavigationDestination", JSONObject().put("destination", JSONObject.NULL), 10000)
     }
 }
 

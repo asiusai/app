@@ -18,16 +18,16 @@ const {DeviceWorkspace} = await import('/src/device-workspace.tsx');
 import '/src/index.css';
 const {deviceFeatures} = await import('/src/device-capabilities.ts');
 const {AGENT_METHOD_SCHEMAS, DEVICE_METHODS} = await import('/src/device-methods.ts');
-const software = {url:'https://example.com/owner/program.git', branch:'master'};
-const capabilities = {os:{version:'18.17', methods:Object.keys(AGENT_METHOD_SCHEMAS)}, program:{name:'Program', version:'1', methods:Object.keys(DEVICE_METHODS)}, software};
+const stack = {url:'https://example.com/owner/program.git', branch:'master'};
+const capabilities = {os:{version:'18.17', methods:Object.keys(AGENT_METHOD_SCHEMAS)}, stack:{...stack, name:'Program', version:'1', methods:Object.keys(DEVICE_METHODS)}};
 window.calls = [];
 const client = {
   callMethod(device, method, params) {
     window.calls.push({device, method, params});
-    if (method === 'getRecentNavDestinations') return Promise.resolve([]);
+    if (method === 'getRecentNavigationDestinations') return Promise.resolve([]);
     if (method === 'getOnboarding') return Promise.resolve({terms:{version:'1', title:'Terms and services', url:'https://example.com/terms', items:['Read the terms.']}, training:{version:'1', pages:[]}});
-    if (method === 'installSoftware') return new Promise((resolve, reject) => { window.install = {resolve, reject}; });
-    if (method === 'getSoftwareBranches') {
+    if (method === 'installStack') return new Promise((resolve, reject) => { window.install = {resolve, reject}; });
+    if (method === 'getStackBranches') {
       if (params.url === 'asiusai/openpilot') return Promise.resolve({url:'https://github.com/asiusai/openpilot', default:'master', branches:['master', 'release']});
       if (params.url === 'https://example.com/owner/program.git') return Promise.resolve({url:params.url, default:'main', branches:['main', 'beta']});
       return Promise.reject(new Error('Cannot read the repository: fatal: repository not found'));
@@ -36,15 +36,15 @@ const client = {
   },
 };
 const root = ReactDOM.createRoot(document.getElementById('root'));
-let state = {device:'startup-device', connected:true, onboarding:undefined, installed:true, program:'running', softwareInstall:undefined};
+let state = {device:'startup-device', connected:true, onboarding:undefined, installed:true, program:'running', stackInstall:undefined};
 window.renderWorkspace = (next = {}) => {
   state = {...state, ...next};
-  const {device, connected, onboarding, installed, program, softwareInstall} = state;
+  const {device, connected, onboarding, installed, program, stackInstall} = state;
   // program: 'running' reports its methods, 'stopped' is installed but not connected to the agent, 'unknown' has no capability reply yet.
-  const features = deviceFeatures(!installed ? {...capabilities, program:null, software:null} : program === 'stopped' ? {...capabilities, program:null} : program === 'unknown' ? undefined : capabilities);
+  const features = deviceFeatures(!installed ? {...capabilities, stack:null} : program === 'stopped' ? {...capabilities, stack:{...stack, name:null, methods:[]}} : program === 'unknown' ? undefined : capabilities);
   root.render(React.createElement('div', {className:'device-app theme-dark', style:{height:'100dvh', display:'flex', flexDirection:'column'}}, React.createElement(DeviceWorkspace, {
     key:device, enabled:true, client, device, networkConnected:connected,
-    home:{connected, softwareUpdate:{}, software:installed ? software : null, softwareInstall, features, liveState:{receivedAt:Date.now(), onboarding, services:{deviceState:{started:false}}}},
+    home:{connected, softwareUpdate:{}, stack:installed ? stack : null, stackInstall, features, liveState:{receivedAt:Date.now(), onboarding, services:{deviceState:{started:false}}}},
     registration:{registered:true},
     header:(homeView) => React.createElement('div', {style:{height:60, display:'flex', justifyContent:'space-between'}}, 'Asius 1', homeView),
     wifiSetup:(onContinue) => React.createElement('section', {className:'device-setup', 'aria-label':'Wi-Fi step'}, React.createElement('div', {className:'setup-content'}, React.createElement('h1', null, 'Connect to Wi-Fi'), React.createElement('button', {onClick:onContinue}, 'Continue'))),
@@ -136,11 +136,11 @@ try {
   await page.evaluate(() => window.install.resolve({url:'https://example.com/owner/program.git'}))
   await page.waitForFunction(() => window.softwareChanged === 1)
   // Reconnecting while an install runs goes straight to the progress view, not back to Wi-Fi.
-  await page.evaluate(() => window.renderWorkspace({device:'installing-device', connected:true, onboarding:undefined, installed:false, softwareInstall:{state:'installing', url:'https://example.com/owner/program.git', branch:'main'}}))
+  await page.evaluate(() => window.renderWorkspace({device:'installing-device', connected:true, onboarding:undefined, installed:false, stackInstall:{state:'installing', url:'https://example.com/owner/program.git', branch:'main'}}))
   await page.getByText('Installing…').waitFor()
   assert.equal(await page.getByRole('heading', {name:'Connect to Wi-Fi'}).count(), 0)
-  assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.method === 'installSoftware'))).map(call => call.params), [{url:'https://example.com/owner/program.git', branch:'main'}, {url:'https://example.com/owner/program.git', branch:'main'}])
-  assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.method === 'getSoftwareBranches'))).map(call => call.params.url), ['asiusai/openpilot', 'asiusai/openpilot', 'owner/missing', 'https://example.com/owner/program.git'])
+  assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.method === 'installStack'))).map(call => call.params), [{url:'https://example.com/owner/program.git', branch:'main'}, {url:'https://example.com/owner/program.git', branch:'main'}])
+  assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.method === 'getStackBranches'))).map(call => call.params.url), ['asiusai/openpilot', 'asiusai/openpilot', 'owner/missing', 'https://example.com/owner/program.git'])
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({passed:true, stableMap:true, deviceSwitch:true, requiredSetup:true, disconnected:true, programStates:true, chooseSoftware:true}))
 } catch (error) {

@@ -282,7 +282,7 @@ import MapKit
         let selected = peer
         operation {
             // A failure is a JSON-RPC error; only telemetry confirms the value.
-            _ = try await self.session.call(peer: selected, method: "saveParams", params: ["params": [name: enabled]])
+            _ = try await self.session.call(peer: selected, method: "setParams", params: ["params": [name: enabled]])
             let until = ProcessInfo.processInfo.systemUptime + 5
             while ProcessInfo.processInfo.systemUptime < until {
                 try await Task.sleep(nanoseconds: 200_000_000)

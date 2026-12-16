@@ -9,7 +9,7 @@ import type { CameraName } from './webrtc.ts'
 import './device-workspace.css'
 import { ProgramSetup } from './onboarding.tsx'
 import { ServiceRegistration } from './service-registration.tsx'
-import { OnboardingStatus, SoftwareBranches } from './device-methods.ts'
+import { OnboardingStatus, StackBranches } from './device-methods.ts'
 import { ChooseSoftware } from './software-install.tsx'
 import { deviceErrorMessage } from './device-errors.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
@@ -29,7 +29,7 @@ const workspaceLayout = (width: number, height: number) => {
 
 type Props = {
   enabled: boolean
-  children: (actions: { resetOnboarding: ReactNode }) => ReactNode
+  children: (actions: { onboardingReset: ReactNode }) => ReactNode
   /** Receives the Map and Camera switch, shown on Home. */
   header: (homeView: ReactNode) => ReactNode
   /** First setup step without software: connect the device to Wi-Fi. */
@@ -66,9 +66,9 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
   const applySetup = (status: OnboardingStatus) => setSetupReply({ status, at: Date.now() })
   const [setupError, setSetupError] = useState('')
   const [resetBusy, setResetBusy] = useState(false)
-  const softwareMissing = enabled && home.software === null
+  const softwareMissing = enabled && home.stack === null
   const [setupStep, setSetupStep] = useState<'wifi' | 'software'>('wifi')
-  const installing = home.softwareInstall?.state === 'installing'
+  const installing = home.stackInstall?.state === 'installing'
   useEffect(() => {
     if (installing) setSetupStep('software')
   }, [installing])
@@ -82,7 +82,7 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
     if (!window.confirm('Reset terms and training? You will need to accept the terms and complete training again before using this device.')) return
     setResetBusy(true)
     try {
-      applySetup(OnboardingStatus.parse(await client.callMethod(device, 'resetOnboarding')))
+      applySetup(OnboardingStatus.parse(await client.callMethod(device, 'setOnboarding', { onboarding: null })))
       onTab('home')
     } catch (error) {
       setSetupError(deviceErrorMessage(error))
@@ -166,7 +166,7 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
   }, [showRoute, routeSelection])
 
   const content = children({
-    resetOnboarding: !features?.onboarding ? null : (
+    onboardingReset: !features?.onboarding ? null : (
       <div className="settings-footer">
         <Button variant="secondary" className="w-full" disabled={!home.connected || resetBusy || !!busy} onClick={() => void resetSetup()}>
           {resetBusy ? 'Resetting…' : 'Reset terms and training'}
@@ -202,9 +202,9 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
             key={device}
             connected={home.connected}
             busy={busy}
-            progress={home.softwareInstall}
-            branches={async (url) => SoftwareBranches.parse(await client.callMethod(device, 'getSoftwareBranches', { url }, 70_000))}
-            install={(url, branch) => client.callMethod(device, 'installSoftware', { url, ...(branch ? { branch } : {}) }, 900_000)}
+            progress={home.stackInstall}
+            branches={async (url) => StackBranches.parse(await client.callMethod(device, 'getStackBranches', { url }, 70_000))}
+            install={(url, branch) => client.callMethod(device, 'installStack', { url, ...(branch ? { branch } : {}) }, 900_000)}
             onInstalled={onSoftwareChange}
             onNetwork={() => setSetupStep('wifi')}
           />

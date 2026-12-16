@@ -41,22 +41,28 @@ const TailscaleState = z.object({
 const NoParams = z.undefined()
 const req = <Params extends z.ZodTypeAny, Result extends z.ZodTypeAny>(params: Params, result: Result) => ({ params, result })
 
-export const SoftwareInfo = z.object({ url: z.string(), branch: z.string().nullable().optional(), path: z.string().optional(), installedAt: z.number().optional() })
-export type SoftwareInfo = z.infer<typeof SoftwareInfo>
-export const SoftwareInstall = z.object({ state: z.enum(['idle', 'installing', 'installed', 'failed']), url: z.string().optional(), branch: z.string().nullable().optional(), error: z.string().nullable().optional() })
-export type SoftwareInstall = z.infer<typeof SoftwareInstall>
-export const SoftwareBranches = z.object({ url: z.string(), default: z.string().nullable().optional(), branches: z.array(z.string()) })
-export type SoftwareBranches = z.infer<typeof SoftwareBranches>
-export const ProgramInfo = z.object({ name: z.string(), version: z.string().nullable().optional(), methods: z.array(z.string()).default([]) })
+export const StackInfo = z.object({
+  url: z.string().nullable().optional(),
+  branch: z.string().nullable().optional(),
+  path: z.string().optional(),
+  installedAt: z.number().optional(),
+  name: z.string().nullable().optional(),
+  version: z.string().nullable().optional(),
+  methods: z.array(z.string()).optional(),
+})
+export type StackInfo = z.infer<typeof StackInfo>
+export const StackInstall = z.object({ state: z.enum(['idle', 'installing', 'installed', 'failed']), url: z.string().optional(), branch: z.string().nullable().optional(), error: z.string().nullable().optional() })
+export type StackInstall = z.infer<typeof StackInstall>
+export const StackBranches = z.object({ url: z.string(), default: z.string().nullable().optional(), branches: z.array(z.string()) })
+export type StackBranches = z.infer<typeof StackBranches>
 /** Access roles of authorized apps (vamos docs/vamosd.md, "Roles"). Storage apps never connect. */
 export const AppRole = z.enum(['write', 'read', 'storage'])
 export type AppRole = z.infer<typeof AppRole>
 export const DeviceCapabilities = z.object({
-  /** The caller's role. os.methods and program.methods list only the methods that this role may call. */
+  /** The caller's role. os.methods and stack.methods list only the methods that this role may call. */
   role: z.enum(['write', 'read']).default('write'),
   os: z.object({ version: z.string(), methods: z.array(z.string()) }),
-  program: ProgramInfo.nullable(),
-  software: SoftwareInfo.nullable(),
+  stack: StackInfo.nullable(),
 })
 export type DeviceCapabilities = z.infer<typeof DeviceCapabilities>
 /** The vamos-update install state (live state osUpdate). */
@@ -81,21 +87,6 @@ export const DeviceSettings = z.object({
 export type DeviceSettings = z.infer<typeof DeviceSettings>
 export type DeviceSettingName = keyof DeviceSettings
 export const WritableDeviceSettings = DeviceSettings.pick({ SshEnabled: true, PhysicalPasswordLogin: true, ApiHost: true })
-
-export const DeviceParameter = z.object({
-  name: z.string(),
-  type: z.string(),
-  value: z.string().nullable(),
-  defaultValue: z.string().nullable(),
-  isSet: z.boolean().nullable(),
-  size: z.number().int().nonnegative(),
-  revision: z.string(),
-  readOnlyReason: z.string().nullable(),
-})
-export type DeviceParameter = z.infer<typeof DeviceParameter>
-export const ParamCatalog = z.object({ params: z.array(DeviceParameter), next: z.string().nullable(), total: z.number().int().nonnegative(), canEdit: z.boolean() })
-export const ParamChunk = z.object({ chunk: z.string(), nextOffset: z.number().int().nonnegative(), done: z.boolean() })
-export const ParamWriteResult = z.object({ nextOffset: z.number().int().nonnegative(), parameter: DeviceParameter.nullable() })
 
 export const OnboardingStatus = z.object({
   termsVersion: z.string(),
@@ -185,36 +176,46 @@ export const AGENT_METHOD_SCHEMAS = {
   setNetworkMetered: req(z.object({ metered: NetworkMetered }), Done),
   getTimeChallenge: req(NoParams, z.object({ challenge: z.string() })),
   syncTime: req(z.object({ challenge: z.string(), unixTimeMs: z.number().finite() }), z.object({ accepted: z.boolean(), correction: z.string() })),
-  installSoftware: req(z.object({ url: z.string().trim().min(1).max(2048), branch: z.string().trim().min(1).max(255).optional() }), SoftwareInfo),
-  uninstallSoftware: req(NoParams, z.object({ removed: z.string().nullable() })),
-  getSoftwareBranches: req(z.object({ url: z.string().trim().min(1).max(2048) }), SoftwareBranches),
+  installStack: req(z.object({ url: z.string().trim().min(1).max(2048), branch: z.string().trim().min(1).max(255).optional() }), StackInfo),
+  uninstallStack: req(NoParams, z.object({ removed: z.string().nullable() })),
+  getStackBranches: req(z.object({ url: z.string().trim().min(1).max(2048) }), StackBranches),
   factoryReset: req(NoParams, Done),
 } as const
 
-/** Methods of the openpilot program (openpilot/system/asius/methods.py). Other programs provide their own subset; check program.methods. */
-export const PROGRAM_METHOD_SCHEMAS = {
-  getParams: req(z.object({ names: z.array(z.string()).max(256) }), z.record(z.string(), z.unknown())),
-  saveParams: req(z.object({ params: z.record(z.string(), z.unknown()) }), Done),
-  getParamCatalog: req(z.object({ after: z.string().optional(), limit: z.number().int().min(1).max(40).optional() }).optional(), ParamCatalog),
-  readParamValue: req(z.object({ name: z.string(), revision: z.string(), offset: z.number().int().nonnegative().optional() }), ParamChunk),
-  writeParamValue: req(z.object({ name: z.string(), revision: z.string(), uploadId: z.string(), offset: z.number().int().nonnegative(), chunk: z.string(), final: z.boolean(), clear: z.boolean().optional() }), ParamWriteResult),
+/** Methods of openpilot (openpilot/system/asius/methods.py). Other stacks provide their own subset; check stack.methods. */
+export const STACK_METHOD_SCHEMAS = {
+  getParams: req(z.object({ names: z.array(z.string()).max(256).optional() }).optional(), z.record(z.string(), z.unknown())),
+  setParams: req(z.object({ params: z.record(z.string(), z.unknown()) }), Done),
   getMessage: req(z.object({ service: z.string(), timeout: z.number().optional() }), z.record(z.string(), z.unknown())),
 
-  claimNavigationRequest: req(z.object({ requestId: z.string().regex(/^[a-f0-9]{32}$/) }), z.object({ accepted: z.boolean(), lease: z.string().optional(), path: z.string().optional() })),
-  releaseNavigationRequest: req(z.object({ requestId: z.string().regex(/^[a-f0-9]{32}$/), lease: z.string().regex(/^[a-f0-9]{32}$/) }), z.object({ released: z.boolean() })),
-  writeNavigationResponse: req(
+  claimHttpRequest: req(
+    z.object({ requestId: z.string().regex(/^[a-f0-9]{32}$/) }),
+    z.object({
+      accepted: z.boolean(),
+      lease: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+      method: z.enum(['GET', 'POST', 'PUT', 'DELETE']).optional(),
+      url: z.string().url().optional(),
+      headers: z.record(z.string(), z.string()).optional(),
+      body: z.string().optional(),
+    }),
+  ),
+  sendHttpResponse: req(
     z.object({
       requestId: z.string().regex(/^[a-f0-9]{32}$/),
       lease: z.string().regex(/^[a-f0-9]{32}$/),
-      status: z.number().int().min(200).max(599),
-      total: z.number().int().positive().max(8388608),
-      digest: z.string().regex(/^[a-f0-9]{64}$/),
-      offset: z.number().int().nonnegative(),
-      chunk: z.string().max(4096),
+      status: z.number().int().min(200).max(599).optional(),
+      total: z.number().int().positive().max(8388608).optional(),
+      digest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+      offset: z.number().int().nonnegative().optional(),
+      chunk: z.string().max(4096).optional(),
+      cancel: z.boolean().optional(),
     }),
-    z.object({ nextOffset: z.number().int().nonnegative(), done: z.boolean() }),
+    z.object({
+      nextOffset: z.number().int().nonnegative().optional(),
+      done: z.boolean().optional(),
+      cancelled: z.boolean().optional(),
+    }),
   ),
-  getNavigationState: req(NoParams, z.object({ status: z.enum(['idle', 'loading', 'waitingForGps', 'ready', 'error']), destination: NavDestination.optional(), revision: z.string().optional(), error: z.string().optional() }).passthrough()),
   getNavigationRoute: req(NavigationChunkRequest, NavigationChunk),
   previewNavigation: req(NavDestination, z.object({ revision: z.string().regex(/^[a-f0-9]{64}$/), origin: z.object({ latitude: z.number().finite(), longitude: z.number().finite() }), lastKnown: z.boolean() })),
   searchNavigation: req(
@@ -228,23 +229,33 @@ export const PROGRAM_METHOD_SCHEMAS = {
     z.object({ suggestions: z.array(z.object({ mapbox_id: z.string(), name: z.string(), place_formatted: z.string().optional(), full_address: z.string().optional() })).max(6) }),
   ),
   retrieveNavigationLocation: req(z.object({ mapboxId: z.string().min(1).max(2048), session: z.string().min(1).max(128) }), z.object({ latitude: z.number().finite().min(-90).max(90), longitude: z.number().finite().min(-180).max(180) })),
-  setNavDestination: req(
-    NavDestination.extend({
-      previewRevision: z
-        .string()
-        .regex(/^[a-f0-9]{64}$/)
-        .optional(),
-      routeIndex: z.number().int().min(0).max(2).optional(),
+  setNavigationDestination: req(
+    z.object({
+      destination: NavDestination.extend({
+        previewRevision: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+        routeIndex: z.number().int().min(0).max(2).optional(),
+      }).nullable(),
     }),
     Done,
   ),
-  getRecentNavDestinations: req(NoParams, z.array(NavDestination).max(20)),
-  clearNavDestination: req(NoParams, Done),
+  getRecentNavigationDestinations: req(NoParams, z.array(NavDestination).max(20)),
 
   getOnboarding: req(NoParams, ProgramOnboarding),
-  acceptTerms: req(z.object({ version: z.string() }), OnboardingStatus),
-  completeTraining: req(z.object({ version: z.string(), recordFront: z.boolean() }), OnboardingStatus),
-  resetOnboarding: req(NoParams, OnboardingStatus),
+  setOnboarding: req(
+    z.object({
+      onboarding: z
+        .object({
+          termsVersion: z.string().optional(),
+          trainingVersion: z.string().optional(),
+          recordFront: z.boolean().optional(),
+        })
+        .nullable(),
+    }),
+    OnboardingStatus,
+  ),
 
   checkSoftwareUpdate: req(NoParams, Done),
   downloadSoftwareUpdate: req(NoParams, Done),
@@ -279,8 +290,8 @@ export const PROGRAM_METHOD_SCHEMAS = {
   setStorageHost: req(z.object({ storage: z.string(), terms: z.string().optional() }), z.object({ storage: z.string() })),
 } as const
 
-/** Every method the app can call. Agent methods are always there; program methods need a program that registered them. */
-export const DEVICE_METHODS = { ...AGENT_METHOD_SCHEMAS, ...PROGRAM_METHOD_SCHEMAS } as const
+/** Every method the app can call. Agent methods are always there; stack methods need an installed stack that registered them. */
+export const DEVICE_METHODS = { ...AGENT_METHOD_SCHEMAS, ...STACK_METHOD_SCHEMAS } as const
 
 export type DeviceMethod = keyof typeof DEVICE_METHODS
 export type DeviceMethodParams<T extends DeviceMethod> = z.infer<(typeof DEVICE_METHODS)[T]['params']>

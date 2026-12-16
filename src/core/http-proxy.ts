@@ -1,23 +1,31 @@
 import { z } from 'zod'
 import type { AppClient } from '../app-client.ts'
-import { serviceUrl } from './auth-request.ts'
 
 const maximumBytes = 8 * 1024 * 1024
 const requestId = /^[a-f0-9]{32}$/
-export const navigationProxyPath = /^\/v1\/nav\/(?:search|places\/[a-zA-Z0-9._%=-]{1,512}|directions)\?[^\s#\\]*$/
+const ProxyMethod = z.enum(['GET', 'POST', 'PUT', 'DELETE'])
+
+export function isValidProxyUrl(value: string): boolean {
+  if (value.length > 4096) return false
+  try {
+    return new URL(value).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 const Claim = z.object({
   accepted: z.boolean(),
   lease: z.string().regex(requestId).optional(),
-  path: z.string().max(4096).regex(navigationProxyPath).optional(),
-  authorization: z
-    .string()
-    .max(16384)
-    .regex(/^Asius [A-Za-z0-9_-]+$/)
-    .optional(),
+  method: ProxyMethod.optional(),
+  url: z.string().max(4096).refine(isValidProxyUrl).optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+  body: z.string().optional(),
 })
 
 async function boundedBody(response: Response) {
-  if (Number(response.headers.get('content-length')) > maximumBytes || !response.body) throw new Error('Invalid navigation response')
+  if (Number(response.headers.get('content-length')) > maximumBytes) throw new Error('Proxy response is too large')
+  if (!response.body) return new Uint8Array(0)
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
   let length = 0
@@ -26,7 +34,7 @@ async function boundedBody(response: Response) {
       const { done, value } = await reader.read()
       if (done) break
       length += value.byteLength
-      if (length > maximumBytes) throw new Error('Navigation response is too large')
+      if (length > maximumBytes) throw new Error('Proxy response is too large')
       chunks.push(value)
     }
   } finally {
@@ -41,8 +49,15 @@ async function boundedBody(response: Response) {
   return data
 }
 
+function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(value)
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length))
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
 /** Runs in the session, independent of the visible page. Native sessions have their own implementation. */
-export class NavigationProxy {
+export class HttpProxy {
   private attempts = new Map<string, number>()
   private running = new Set<string>()
   constructor(
@@ -66,20 +81,28 @@ export class NavigationProxy {
   }
 
   private async forward(peer: string, requestId: string) {
-    const claim = Claim.parse(await this.client.callMethod(peer, 'claimNavigationRequest', { requestId }))
-    if (!claim.accepted || !claim.lease || !claim.path || !claim.authorization) throw new Error('Invalid navigation claim')
-    const { lease, path, authorization } = claim
+    const claim = Claim.parse(await this.client.callMethod(peer, 'claimHttpRequest', { requestId }))
+    if (!claim.accepted || !claim.lease || !claim.method || !claim.url) throw new Error('Invalid proxy claim')
+    const { lease, method, url, headers, body } = claim
     let complete = false
     try {
-      const response = await this.request(serviceUrl('navigation', path, 'GET'), { headers: { authorization }, signal: AbortSignal.timeout(20_000), redirect: 'error', credentials: 'omit' })
+      const init: RequestInit = {
+        method,
+        headers,
+        signal: AbortSignal.timeout(20_000),
+        redirect: 'error',
+        credentials: 'omit',
+      }
+      if (body !== undefined) init.body = decodeBase64(body)
+      const response = await this.request(url, init)
       const data = await boundedBody(response)
       const packed = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())
-      if (packed.length > maximumBytes) throw new Error('Navigation response is too large')
+      if (packed.length > maximumBytes) throw new Error('Proxy response is too large')
       const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', packed)), (value) => value.toString(16).padStart(2, '0')).join('')
       for (let offset = 0; offset < packed.length; offset += 3072) {
         const part = packed.subarray(offset, offset + 3072)
         const reply = z.object({ nextOffset: z.number(), done: z.boolean() }).parse(
-          await this.client.callMethod(peer, 'writeNavigationResponse', {
+          await this.client.callMethod(peer, 'sendHttpResponse', {
             requestId,
             lease,
             status: response.status,
@@ -89,11 +112,11 @@ export class NavigationProxy {
             chunk: btoa(String.fromCharCode(...part)),
           }),
         )
-        if (reply.nextOffset !== offset + part.length || reply.done !== (reply.nextOffset === packed.length)) throw new Error('Invalid navigation transfer')
+        if (reply.nextOffset !== offset + part.length || reply.done !== (reply.nextOffset === packed.length)) throw new Error('Invalid proxy transfer')
       }
       complete = true
     } finally {
-      if (!complete) await this.client.callMethod(peer, 'releaseNavigationRequest', { requestId, lease }).catch(() => {})
+      if (!complete) await this.client.callMethod(peer, 'sendHttpResponse', { requestId, lease, cancel: true }).catch(() => {})
     }
   }
 }

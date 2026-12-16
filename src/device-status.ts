@@ -42,6 +42,10 @@ export const softwareUpdateActive = (softwareUpdate: Record<string, unknown>) =>
   return ['downloading', 'finalizing', 'installing'].some((phase) => state.includes(phase))
 }
 
+/** The program has fetched or installed an update at least once. Before that, "Up to date" is not known. */
+export const softwareUpdateChecked = (softwareUpdate: Record<string, unknown>) =>
+  [softwareUpdate.UpdaterLastFetchTime, softwareUpdate.LastUpdateTime].some((value) => value !== undefined && value !== null && value !== '')
+
 export const softwareUpdateProgress = (softwareUpdate: Record<string, unknown>) => (softwareUpdateActive(softwareUpdate) ? percent(softwareUpdate.UpdaterProgress) : undefined)
 
 type StatusInput = {

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { DeviceHomeInfo } from './device-home.tsx'
-import { NavigationGuidance, navigationState } from './navigation.tsx'
+import { homeStateLabel, NavigationGuidance, navigationState } from './navigation.tsx'
 import { devicePosition, NavigationInstruction, recentDestinations, sendDestination } from './navigation-api.ts'
 import type { AppClient } from './app-client.ts'
 import { parseRouteLocation } from './route-location.ts'
@@ -86,13 +86,13 @@ test('navigation sends descriptions and reads history from the selected device',
   const client = {
     callMethod: async (...args: unknown[]) => {
       calls.push(args)
-      return args[1] === 'getRecentNavDestinations' ? [place] : args[1] === 'saveParams' ? { NavigationEnabled: 'ok' } : { success: 1 }
+      return args[1] === 'getRecentNavigationDestinations' ? [place] : args[1] === 'setParams' ? { NavigationEnabled: 'ok' } : { success: 1 }
     },
   } as unknown as AppClient
   await sendDestination(client, 'device-a', place)
-  expect(calls[0]).toEqual(['device-a', 'setNavDestination', place])
+  expect(calls[0]).toEqual(['device-a', 'setNavigationDestination', { destination: place }])
   expect(await recentDestinations(client, 'device-b')).toEqual([place])
-  expect(calls[1]).toEqual(['device-b', 'getRecentNavDestinations'])
+  expect(calls[1]).toEqual(['device-b', 'getRecentNavigationDestinations'])
 })
 
 test('navigation uses the freshest valid receiver and rejects expired coordinates', () => {
@@ -246,4 +246,16 @@ test('prediction follows a nearby route bend and refuses a road with the opposit
   motion.reset()
   motion.moveTo({ latitude: 0, longitude: 0, heading: 270, speed: 10, sampleTime: 1 }, 0, route)
   expect(motion.sample(1000)!.longitude).toBeLessThan(0)
+})
+
+test('home status says Starting until the installed software connects', () => {
+  const now = 1_000_000
+  const stack = { url: 'https://github.com/asiusai/openpilot', branch: 'master', path: '/data/openpilot', installedAt: 1, name: null }
+  const home: DeviceHomeInfo = { connected: true, softwareUpdate: {}, stack, liveState: { receivedAt: now } }
+  expect(homeStateLabel(home, now)).toBe('Starting')
+  expect(homeStateLabel({ ...home, stack: { ...stack, name: 'openpilot', version: '1.0' } }, now)).toBe('Parked')
+  expect(homeStateLabel({ ...home, stack: null }, now)).toBe('Parked')
+  expect(homeStateLabel({ ...home, liveState: { receivedAt: now - 6000 } }, now)).toBe('Connecting')
+  expect(homeStateLabel({ ...home, connected: false }, now)).toBe('Offline')
+  expect(homeStateLabel({ ...home, stack: { ...stack, name: 'openpilot' }, liveState: { receivedAt: now, services: { deviceState: { started: true } } } } as DeviceHomeInfo, now)).toBeUndefined()
 })
