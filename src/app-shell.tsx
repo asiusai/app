@@ -64,6 +64,11 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
     to,
   } = session
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
+  // Without a program, only the software choice and Wi-Fi are usable on the device.
+  const softwareMissing = !!selectedPeer && deviceHome.software === null
+  useEffect(() => {
+    if (softwareMissing && !['overview', 'network', 'pair', 'app-settings'].includes(mode)) setMode('overview')
+  }, [softwareMissing, mode, setMode])
   const toggleDeviceMenu = () => setDeviceMenuOpen(open => !open)
   const reportedPersonality = params.LongitudinalPersonality
   const personalityValue = (typeof reportedPersonality === 'number' || typeof reportedPersonality === 'string') && /^[012]$/.test(String(reportedPersonality)) ? Number(reportedPersonality) : undefined
@@ -242,8 +247,8 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                     <div className="device-panel-header">
                       {activeTab === 'settings' ? (
                         <BackButton
-                          label={mode === 'access-scan' || mode === 'access-qr' ? 'Back to Access' : mode === 'device-settings' ? 'Back to Home' : 'Back to settings'}
-                          onClick={() => setMode(mode === 'access-scan' || mode === 'access-qr' ? 'access' : mode === 'device-settings' ? 'overview' : 'device-settings')}
+                          label={mode === 'access-scan' || mode === 'access-qr' ? 'Back to Access' : mode === 'device-settings' || softwareMissing ? 'Back to Home' : 'Back to settings'}
+                          onClick={() => setMode(mode === 'access-scan' || mode === 'access-qr' ? 'access' : mode === 'device-settings' || softwareMissing ? 'overview' : 'device-settings')}
                         />
                       ) : null}
                       <h1>{pageTitle}</h1>

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, Download, FolderGit2, GitBranch, LoaderCircle, Package, RotateCcw } from 'lucide-react'
+import { AlertTriangle, Check, Download, FolderGit2, GitBranch, LoaderCircle, Package, RotateCcw, Wifi } from 'lucide-react'
 import { SettingsField, SettingsInput } from './settings-fields.tsx'
 import { Button, Select } from './ui.tsx'
 import { busyMessage, busyReason, methodUnavailable } from './device-errors.ts'
@@ -45,12 +45,12 @@ type Props = {
   /** Install progress from the device live state. */
   progress?: SoftwareInstall | null
   onInstalled: () => void
-  /** Device sections that need no program, below the choice. */
-  children?: ReactNode
+  /** Opens the device Wi-Fi settings when the device cannot read the repository. */
+  onNetwork?: () => void
 }
 
 /** The device has no software. The user chooses a repository and a branch, then installs it. */
-export function ChooseSoftware({ install, branches, connected, busy, progress, onInstalled, children }: Props) {
+export function ChooseSoftware({ install, branches, connected, busy, progress, onInstalled, onNetwork }: Props) {
   const [source, setSource] = useState<'default' | 'other'>('default')
   const [url, setUrl] = useState('')
   const [lookup, setLookup] = useState<Lookup>()
@@ -187,10 +187,18 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
                       <p>{current.detail}</p>
                     </details>
                   ) : null}
-                  <Button variant="secondary" className="justify-self-start" onClick={() => setReload((value) => value + 1)}>
-                    <RotateCcw size={16} aria-hidden="true" />
-                    Try again
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="secondary" onClick={() => setReload((value) => value + 1)}>
+                      <RotateCcw size={16} aria-hidden="true" />
+                      Try again
+                    </Button>
+                    {onNetwork ? (
+                      <Button variant="secondary" onClick={onNetwork}>
+                        <Wifi size={16} aria-hidden="true" />
+                        Wi-Fi settings
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
               ) : (
                 <BranchPlaceholder busy>Reading branches…</BranchPlaceholder>
@@ -207,7 +215,6 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
             </Button>
           </>
         )}
-        {children}
       </div>
     </section>
   )

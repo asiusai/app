@@ -97,9 +97,9 @@ try {
   await page.evaluate(() => window.renderWorkspace({device:'empty-device', connected:true, onboarding:undefined, installed:false}))
   await page.getByRole('heading', {name:'Choose software'}).waitFor()
   assert.equal(await page.locator('.navigation-map').count(), 0)
-  // Device sections that need no program stay on Home.
-  await page.getByRole('button', {name:'Drives'}).waitFor()
-  await page.getByRole('button', {name:'Settings'}).waitFor()
+  // Without software, Home is only the software choice: no shortcuts, no device details.
+  for (const name of ['Drives', 'Settings', 'Share']) assert.equal(await page.getByRole('button', {name}).count(), 0, name)
+  assert.equal(await page.locator('.device-home').count(), 0)
   assert(await page.getByRole('radio', {name:/openpilot/}).isChecked())
   const branch = page.getByRole('combobox', {name:'Branch'})
   await branch.waitFor()

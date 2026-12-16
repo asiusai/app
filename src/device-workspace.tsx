@@ -188,7 +188,7 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
         {registrationRequired && showHome ? (
           <ServiceRegistration key={device} client={client} device={device} connected={home.connected} onRegistered={registration.complete} />
         ) : softwareMissing && showHome ? (
-          // Without a program, Home offers software and keeps the device sections that need none.
+          // Without a program, Home is only the full-screen software choice.
           <ChooseSoftware
             key={device}
             connected={home.connected}
@@ -197,9 +197,8 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
             branches={async (url) => SoftwareBranches.parse(await client.callMethod(device, 'getSoftwareBranches', { url }, 70_000))}
             install={(url, branch) => client.callMethod(device, 'installSoftware', { url, ...(branch ? { branch } : {}) }, 900_000)}
             onInstalled={onSoftwareChange}
-          >
-            <DeviceHome info={home} onControls={onSettings} onRoutes={onRoute} onShare={onShare} personality={personality} />
-          </ChooseSoftware>
+            onNetwork={() => onSettings('network')}
+          />
         ) : null}
         {drivingHome && !setupRequired && !registrationRequired && homeOpened ? (
           <NavigationHome
