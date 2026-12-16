@@ -264,7 +264,7 @@ export function SetupFlow({
             {error}
           </p>
         ) : null}
-        {actions}
+        {actions ? <div className="setup-footer">{actions}</div> : null}
       </div>
     </section>
   )

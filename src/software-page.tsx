@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { SettingsField } from './settings-fields.tsx'
 import { softwareUpdateActive } from './device-status.ts'
 import { Download, GitBranch, HardDrive, LoaderCircle, Package, RefreshCw, Trash2 } from 'lucide-react'
 import { SoftwareErrorNotice } from './software-error.tsx'
@@ -18,76 +17,222 @@ const icon = (Icon: typeof Package) => (
   </span>
 )
 
-/** The installed program from the device's software.json, with the uninstall action. */
-function InstalledSoftware({ session }: { session: Session }) {
-  const { deviceHome, busyRestricted } = session
+/** One card for the installed program: identity, update status and actions, branch, details, and uninstall. */
+function ProgramCard({ session }: { session: Session }) {
+  const { deviceHome, busyRestricted, features, settings } = session
   const software = deviceHome.software
-  const [state, setState] = useState('')
-  const [error, setError] = useState('')
+  const showUpdates = features.show.updates
+  const updatesDisabled = busyRestricted || !features.updates
+  const [uninstallState, setUninstallState] = useState('')
+  const [uninstallError, setUninstallError] = useState('')
   async function uninstall() {
     if (!window.confirm('Uninstall the software from this device? The device stops the program and deletes its files. Settings, Wi-Fi and paired apps stay.')) return
-    setState('Uninstalling…')
-    setError('')
+    setUninstallState('Uninstalling…')
+    setUninstallError('')
     try {
       await session.callMethod('uninstallSoftware')
       await session.refreshCapabilities()
     } catch (failure) {
-      setError(deviceErrorMessage(failure))
+      setUninstallError(deviceErrorMessage(failure))
     } finally {
-      setState('')
+      setUninstallState('')
     }
   }
-  if (software === undefined) return null
-  const program = deviceHome.program
-  return (
-    <section className="app-card" aria-label="Installed software">
-      <div className="flex items-center gap-3">
-        {icon(Package)}
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-medium">{software ? (program?.name ?? softwareName(software)) : 'No software installed'}</div>
-          <div className="mt-0.5 truncate text-sm text-[var(--sheet-muted)]">{software ? (program ? `Running${program.version ? ` · ${program.version}` : ''}` : 'Not running') : 'Choose a program to install from a Git repository.'}</div>
+
+  if (software === undefined && !showUpdates) return null
+
+  if (software === null) {
+    return (
+      <section className="app-card" aria-label="Installed software">
+        <div className="flex items-center gap-3">
+          {icon(Package)}
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-medium">No software installed</div>
+            <div className="mt-0.5 truncate text-sm text-[var(--sheet-muted)]">Choose a program to install from a Git repository.</div>
+          </div>
         </div>
-      </div>
-      {software ? (
-        <dl className="grid gap-2 rounded-xl bg-[var(--sheet-raised)] px-3.5 py-3 text-sm [&>div]:flex [&>div]:items-start [&>div]:justify-between [&>div]:gap-4 [&_dt]:text-[var(--sheet-muted)] [&_dd]:min-w-0 [&_dd]:text-right">
-          <div>
-            <dt>Repository</dt>
-            <dd className="grid">
-              <span className="font-medium">{softwareName(software)}</span>
-              {software.url !== `https://github.com/${softwareName(software)}` ? <small className="break-all text-[var(--sheet-muted)]">{software.url}</small> : null}
-            </dd>
-          </div>
-          <div>
-            <dt>Branch</dt>
-            <dd className="flex items-center gap-1.5 font-medium">
-              <GitBranch size={14} aria-hidden="true" />
-              {software.branch || 'Default branch'}
-            </dd>
-          </div>
-          {software.installedAt ? (
-            <div>
-              <dt>Installed</dt>
-              <dd>{displayMinute(software.installedAt)}</dd>
-            </div>
-          ) : null}
-        </dl>
-      ) : null}
-      {software ? (
-        <Button variant="danger" className="w-full" onClick={() => void uninstall()} disabled={busyRestricted || !!state}>
-          {state ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
-          {state || 'Uninstall'}
-        </Button>
-      ) : (
         <Button variant="primary" className="w-full" onClick={() => session.setMode('overview')}>
           Choose software
         </Button>
-      )}
-      {error ? (
-        <p className="app-notice is-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </section>
+      </section>
+    )
+  }
+
+  const {
+    availableBranches,
+    softwareUpdate,
+    softwareAction,
+    softwareBusy,
+    softwareCommit,
+    softwareCurrentBranch,
+    softwareDownloadAvailable,
+    softwareFailure,
+    softwareReleaseNotes,
+    softwareTargetBranch,
+    softwareUpdateAvailable,
+    softwareVersion,
+    softwareWaitingForInternet,
+    updateProgress,
+  } = settings
+  const program = deviceHome.program
+  const updating = showUpdates && (softwareUpdateActive(softwareUpdate) || softwareUpdate.UpdaterState === 'checking...')
+  const title = program?.name ?? softwareName(software) ?? 'Software'
+  const versionText = showUpdates && softwareVersion ? `${softwareVersion}${softwareCommit ? ` · ${softwareCommit}` : ''}` : program?.version || ''
+  const subtitle = software && !program ? (versionText ? `Not running · ${versionText}` : 'Not running') : versionText || (program ? 'Running' : 'Not reported')
+  const activeBranch = softwareTargetBranch || softwareCurrentBranch || software?.branch || ''
+  const branchOptions = (availableBranches.length ? availableBranches : activeBranch ? [activeBranch] : []).map((branch) => ({ value: branch, label: branch }))
+  const badge = !showUpdates
+    ? null
+    : {
+        tone: softwareFailure ? 'is-error' : softwareUpdateAvailable ? 'is-info' : softwareWaitingForInternet ? '' : softwareDownloadAvailable ? 'is-warning' : 'is-ok',
+        label: updating
+          ? String(softwareUpdate.UpdaterState).replaceAll('.', '')
+          : softwareFailure
+            ? 'Update failed'
+            : softwareUpdateAvailable
+              ? 'Ready'
+              : softwareWaitingForInternet
+                ? 'Waiting for internet'
+                : softwareDownloadAvailable
+                  ? 'Available'
+                  : 'Up to date',
+      }
+  const repoShort = softwareName(software)
+
+  return (
+    <>
+      {showUpdates ? <SoftwareErrorNotice error={softwareFailure} /> : null}
+      <section className="app-card" aria-label="Installed software">
+        <div className="flex items-center gap-3">
+          {icon(Package)}
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-medium">{title}</div>
+            <div className="mt-0.5 truncate text-sm text-[var(--sheet-muted)]">{subtitle}</div>
+          </div>
+          {badge ? <span className={`app-badge ${badge.tone}`}>{badge.label}</span> : null}
+        </div>
+
+        {showUpdates && updateProgress !== undefined ? (
+          <div>
+            <div className="mb-2 flex justify-between text-xs text-[var(--sheet-muted)]">
+              <span>Updating software</span>
+              <span>{updateProgress}%</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--sheet-raised)]">
+              <div className="h-full rounded-full bg-[var(--sheet-green)] transition-[width]" style={{ width: `${updateProgress}%` }} />
+            </div>
+          </div>
+        ) : null}
+
+        {showUpdates ? (
+          <div className="flex gap-2">
+            <Button variant="secondary" className="flex-1" onClick={() => void softwareAction('check', 'checkSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
+              <RefreshCw size={16} className={softwareBusy === 'check' ? 'animate-spin' : ''} /> {softwareBusy === 'check' ? 'Checking…' : 'Check'}
+            </Button>
+            {softwareUpdateAvailable ? (
+              <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('install', 'installSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
+                <Package size={16} /> Install & restart
+              </Button>
+            ) : softwareDownloadAvailable ? (
+              <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('download', 'downloadSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
+                <Download size={16} /> {softwareBusy === 'download' ? 'Starting…' : 'Download'}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+
+        {showUpdates && branchOptions.length ? (
+          <div className="grid gap-1.5">
+            <label className="text-xs font-medium text-[var(--sheet-muted)]">Branch</label>
+            <Select
+              ariaLabel="Branch"
+              value={activeBranch}
+              onChange={(branch) => {
+                if (branch !== softwareTargetBranch) void softwareAction('branch', 'setUpdateBranch', { branch })
+              }}
+              disabled={updatesDisabled || !!softwareBusy || updating}
+              options={branchOptions}
+            />
+          </div>
+        ) : null}
+
+        {software || showUpdates ? (
+          <dl className="grid gap-2 rounded-xl bg-[var(--sheet-raised)] px-3.5 py-3 text-sm [&>div]:flex [&>div]:items-start [&>div]:justify-between [&>div]:gap-4 [&_dt]:text-[var(--sheet-muted)] [&_dd]:min-w-0 [&_dd]:text-right">
+            {software ? (
+              <div>
+                <dt>Repository</dt>
+                <dd className="grid">
+                  <span className="font-medium">{repoShort}</span>
+                  {software.url !== `https://github.com/${repoShort}` ? <small className="break-all text-[var(--sheet-muted)]">{software.url}</small> : null}
+                </dd>
+              </div>
+            ) : null}
+            {software && (!showUpdates || !branchOptions.length) ? (
+              <div>
+                <dt>Branch</dt>
+                <dd className="flex items-center gap-1.5 font-medium">
+                  <GitBranch size={14} aria-hidden="true" />
+                  {software.branch || 'Default branch'}
+                </dd>
+              </div>
+            ) : null}
+            {software?.installedAt ? (
+              <div>
+                <dt>Installed</dt>
+                <dd>{displayMinute(software.installedAt)}</dd>
+              </div>
+            ) : null}
+            {showUpdates ? (
+              <div>
+                <dt>Last checked</dt>
+                <dd>{displayMinute(softwareUpdate.UpdaterLastFetchTime ?? softwareUpdate.LastUpdateTime)}</dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : null}
+
+        {showUpdates && softwareReleaseNotes.length ? (
+          <div className="border-t border-[var(--sheet-border)] pt-3">
+            {softwareReleaseNotes.map((block, index) =>
+              block.kind === 'h1' ? (
+                <h3 key={index} className="mb-2 mt-4 text-base font-semibold text-[var(--sheet-text)] first:mt-0">
+                  {block.text}
+                </h3>
+              ) : block.kind === 'h2' ? (
+                <h4 key={index} className="mb-1.5 mt-3 text-sm font-semibold text-[var(--sheet-text)]">
+                  {block.text}
+                </h4>
+              ) : block.kind === 'h3' ? (
+                <h5 key={index} className="mb-1 mt-2.5 text-sm font-semibold text-[var(--sheet-label)]">
+                  {block.text}
+                </h5>
+              ) : block.kind === 'li' ? (
+                <div key={index} className="flex gap-2 py-0.5 text-sm leading-5 text-[var(--sheet-muted)]">
+                  <span className="text-[var(--sheet-dim)]">•</span>
+                  <span>{block.text}</span>
+                </div>
+              ) : (
+                <p key={index} className="mb-2 text-sm leading-5 text-[var(--sheet-muted)]">
+                  {block.text}
+                </p>
+              ),
+            )}
+          </div>
+        ) : null}
+
+        {software ? (
+          <Button variant="danger" className="w-full" onClick={() => void uninstall()} disabled={busyRestricted || !!uninstallState}>
+            {uninstallState ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
+            {uninstallState || 'Uninstall'}
+          </Button>
+        ) : null}
+        {uninstallError ? (
+          <p className="app-notice is-error" role="alert">
+            {uninstallError}
+          </p>
+        ) : null}
+      </section>
+    </>
   )
 }
 
@@ -149,7 +294,11 @@ function SystemUpdate({ session }: { session: Session }) {
           </Button>
         ) : null}
       </div>
-      {result ? <p role="status" className="text-sm text-[var(--sheet-muted)]">{result}</p> : null}
+      {result ? (
+        <p role="status" className="text-sm text-[var(--sheet-muted)]">
+          {result}
+        </p>
+      ) : null}
       {osUpdate?.state === 'failed' && osUpdate.error ? (
         <p className="app-notice is-error" role="alert">
           {osUpdate.error}
@@ -164,133 +313,8 @@ function SystemUpdate({ session }: { session: Session }) {
   )
 }
 
-/** Updates of the installed program, when it provides them. */
-function ProgramUpdates({ session }: { session: Session }) {
-  const { busyRestricted, features, settings } = session
-  const updatesDisabled = busyRestricted || !features.updates
-  const {
-    availableBranches,
-    softwareUpdate,
-    softwareAction,
-    softwareBusy,
-    softwareCommit,
-    softwareCurrentBranch,
-    softwareDownloadAvailable,
-    softwareFailure,
-    softwareReleaseNotes,
-    softwareTargetBranch,
-    softwareUpdateAvailable,
-    softwareVersion,
-    softwareWaitingForInternet,
-    updateProgress,
-  } = settings
-  const updating = softwareUpdateActive(softwareUpdate) || softwareUpdate.UpdaterState === 'checking...'
-  return (
-    <>
-      <SoftwareErrorNotice error={softwareFailure} />
-      <section className="app-card" aria-label="Program updates">
-        <div className="flex items-center gap-3">
-          {icon(Download)}
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-medium">{softwareVersion}</div>
-            <div className="mt-0.5 flex items-center gap-1.5 truncate text-sm text-[var(--sheet-muted)]">
-              <GitBranch size={13} /> {softwareCurrentBranch}
-              {softwareCommit ? ` · ${softwareCommit}` : ''}
-            </div>
-          </div>
-          <span className={`app-badge ${softwareFailure ? 'is-error' : softwareUpdateAvailable ? 'is-info' : softwareWaitingForInternet ? '' : softwareDownloadAvailable ? 'is-warning' : 'is-ok'}`}>
-            {updating
-              ? String(softwareUpdate.UpdaterState).replaceAll('.', '')
-              : softwareFailure
-                ? 'Update failed'
-                : softwareUpdateAvailable
-                  ? 'Ready'
-                  : softwareWaitingForInternet
-                    ? 'Waiting for internet'
-                    : softwareDownloadAvailable
-                      ? 'Available'
-                      : 'Up to date'}
-          </span>
-        </div>
-
-        {updateProgress !== undefined ? (
-          <div>
-            <div className="mb-2 flex justify-between text-xs text-[var(--sheet-muted)]">
-              <span>Updating software</span>
-              <span>{updateProgress}%</span>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--sheet-raised)]">
-              <div className="h-full rounded-full bg-[var(--sheet-green)] transition-[width]" style={{ width: `${updateProgress}%` }} />
-            </div>
-          </div>
-        ) : null}
-
-        <div className="flex gap-2">
-          <Button variant="secondary" className="flex-1" onClick={() => void softwareAction('check', 'checkSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
-            <RefreshCw size={16} className={softwareBusy === 'check' ? 'animate-spin' : ''} /> {softwareBusy === 'check' ? 'Checking…' : 'Check'}
-          </Button>
-          {softwareUpdateAvailable ? (
-            <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('install', 'installSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
-              <Package size={16} /> Install & restart
-            </Button>
-          ) : softwareDownloadAvailable ? (
-            <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('download', 'downloadSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
-              <Download size={16} /> {softwareBusy === 'download' ? 'Starting…' : 'Download'}
-            </Button>
-          ) : null}
-        </div>
-
-        <div className="border-t border-[var(--sheet-border)] pt-3 text-xs text-[var(--sheet-muted)]">Last checked: {displayMinute(softwareUpdate.UpdaterLastFetchTime ?? softwareUpdate.LastUpdateTime)}</div>
-      </section>
-
-      <SettingsField label="Update branch">
-        <Select
-          ariaLabel="Update branch"
-          value={softwareTargetBranch}
-          onChange={(branch) => {
-            if (branch !== softwareTargetBranch) void softwareAction('branch', 'setUpdateBranch', { branch })
-          }}
-          disabled={updatesDisabled || !!softwareBusy || updating}
-          options={(availableBranches.length ? availableBranches : [softwareTargetBranch]).map((branch) => ({ value: branch, label: branch }))}
-        />
-      </SettingsField>
-
-      {softwareReleaseNotes.length ? (
-        <section>
-          <div>
-            {softwareReleaseNotes.map((block, index) =>
-              block.kind === 'h1' ? (
-                <h3 key={index} className="mb-2 mt-5 text-lg font-semibold text-[var(--sheet-text)] first:mt-0">
-                  {block.text}
-                </h3>
-              ) : block.kind === 'h2' ? (
-                <h4 key={index} className="mb-1.5 mt-4 text-base font-semibold text-[var(--sheet-text)]">
-                  {block.text}
-                </h4>
-              ) : block.kind === 'h3' ? (
-                <h5 key={index} className="mb-1 mt-3 text-sm font-semibold text-[var(--sheet-label)]">
-                  {block.text}
-                </h5>
-              ) : block.kind === 'li' ? (
-                <div key={index} className="flex gap-2 py-0.5 text-sm leading-5 text-[var(--sheet-muted)]">
-                  <span className="text-[var(--sheet-dim)]">•</span>
-                  <span>{block.text}</span>
-                </div>
-              ) : (
-                <p key={index} className="mb-2 text-sm leading-5 text-[var(--sheet-muted)]">
-                  {block.text}
-                </p>
-              ),
-            )}
-          </div>
-        </section>
-      ) : null}
-    </>
-  )
-}
-
 export function SoftwareSettings({ session }: { session: Session }) {
-  const { busyRestricted, deviceBusy, features } = session
+  const { busyRestricted, deviceBusy } = session
   const [resetState, setResetState] = useState('')
   const [resetError, setResetError] = useState('')
   async function factoryReset() {
@@ -316,8 +340,7 @@ export function SoftwareSettings({ session }: { session: Session }) {
     <section className="device-settings-section" aria-label="Software settings">
       <div className="settings-page">
         {deviceBusy ? <p className="settings-hint">{busyMessage(deviceBusy)}</p> : null}
-        <InstalledSoftware session={session} />
-        {features.show.updates ? <ProgramUpdates session={session} /> : null}
+        <ProgramCard session={session} />
         <SystemUpdate session={session} />
         <section className="settings-footer">
           <Button variant="danger" className="w-full" onClick={() => void factoryReset()} disabled={busyRestricted || !!resetState}>

@@ -40,10 +40,12 @@ export function SetupWifi({ session, onContinue }: { session: Session; onContinu
             Connect to the device to continue.
           </p>
         ) : null}
-        <Button variant="primary" className="w-full" disabled={!online} onClick={onContinue}>
-          {online ? 'Continue' : connected ? 'Waiting for internet…' : 'Waiting for device…'}
-          {online ? <ArrowRight size={18} aria-hidden="true" /> : null}
-        </Button>
+        <div className="setup-footer">
+          <Button variant="primary" className="w-full" disabled={!online} onClick={onContinue}>
+            {online ? 'Continue' : connected ? 'Waiting for internet…' : 'Waiting for device…'}
+            {online ? <ArrowRight size={18} aria-hidden="true" /> : null}
+          </Button>
+        </div>
       </div>
     </section>
   )

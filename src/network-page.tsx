@@ -101,7 +101,7 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
   return (
     <section className="device-settings-section" aria-label="Network settings">
       <div className="settings-page network-settings">
-        <section className="wifi-current" aria-label="Current connection">
+        <section className="wifi-card" aria-label="Wi-Fi">
           <div className="wifi-current-heading">
             <span className="wifi-current-icon">{wiredNetwork ? <EthernetPort size={23} /> : <Wifi size={23} />}</span>
             <div className="min-w-0 flex-1">
@@ -140,60 +140,60 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
               </SettingsField>
             </div>
           )}
-        </section>
-        <section aria-label="Wi-Fi networks" className="wifi-networks">
-          <div className="wifi-list-heading">
-            <h2 className="settings-label">Wi-Fi networks</h2>
-            <Button className="wifi-scan" onClick={() => void networkAction('refresh', 'refreshNetworks')} disabled={locked}>
-              <RefreshCw size={15} className={networkBusy === 'refresh' ? 'animate-spin' : ''} />
-              Scan
-            </Button>
-          </div>
-          {(networkError || networkStateError) && (
-            <div className="wifi-feedback" role="alert">
-              <span>{networkError || networkStateError}</span>
-              <IconButton
-                label="Dismiss network error"
-                onClick={() => {
-                  setNetworkError('')
-                  setNetworkStateError('')
-                }}
-              >
-                <X size={15} />
-              </IconButton>
+          <div aria-label="Wi-Fi networks" className="wifi-networks">
+            <div className="wifi-list-heading">
+              <h3 className="settings-label">Wi-Fi networks</h3>
+              <Button className="wifi-scan" onClick={() => void networkAction('refresh', 'refreshNetworks')} disabled={locked}>
+                <RefreshCw size={15} className={networkBusy === 'refresh' ? 'animate-spin' : ''} />
+                Scan
+              </Button>
             </div>
-          )}
-          {pending && (
-            <p className="wifi-operation" role="status">
-              <LoaderCircle size={15} className="animate-spin" />
-              {status !== 'connected' || networkStateError ? 'Waiting for the device…' : `${operation.action === 'connect' ? 'Connecting to' : operation.action === 'forget' ? 'Forgetting' : 'Disconnecting from'} ${operation.ssid}…`}
-            </p>
-          )}
-          {saved.length > 0 && (
-            <section>
-              <h3>Saved</h3>
-              <div className="wifi-list">{networkRows(saved)}</div>
-            </section>
-          )}
-          {available.length > 0 && (
-            <section>
-              <h3>Available</h3>
-              <div className="wifi-list">{networkRows(showAll ? available : available.slice(0, 5))}</div>
-              {available.length > 5 && (
-                <Button
-                  className="wifi-more"
+            {(networkError || networkStateError) && (
+              <div className="wifi-feedback" role="alert">
+                <span>{networkError || networkStateError}</span>
+                <IconButton
+                  label="Dismiss network error"
                   onClick={() => {
-                    setShowAll(!showAll)
-                    setJoining('')
-                    setPassword('')
+                    setNetworkError('')
+                    setNetworkStateError('')
                   }}
                 >
-                  {showAll ? 'Show fewer' : `Show all ${available.length} networks`}
-                </Button>
-              )}
-            </section>
-          )}
-          {!nearby.length && <p className="text-sm text-[var(--sheet-muted)]">{!networkState ? 'Waiting for network status…' : 'No other networks in range.'}</p>}
+                  <X size={15} />
+                </IconButton>
+              </div>
+            )}
+            {pending && (
+              <p className="wifi-operation" role="status">
+                <LoaderCircle size={15} className="animate-spin" />
+                {status !== 'connected' || networkStateError ? 'Waiting for the device…' : `${operation.action === 'connect' ? 'Connecting to' : operation.action === 'forget' ? 'Forgetting' : 'Disconnecting from'} ${operation.ssid}…`}
+              </p>
+            )}
+            {saved.length > 0 && (
+              <div className="wifi-group">
+                <h4>Saved</h4>
+                <div className="wifi-list">{networkRows(saved)}</div>
+              </div>
+            )}
+            {available.length > 0 && (
+              <div className="wifi-group">
+                <h4>Available</h4>
+                <div className="wifi-list">{networkRows(showAll ? available : available.slice(0, 5))}</div>
+                {available.length > 5 && (
+                  <Button
+                    className="wifi-more"
+                    onClick={() => {
+                      setShowAll(!showAll)
+                      setJoining('')
+                      setPassword('')
+                    }}
+                  >
+                    {showAll ? 'Show fewer' : `Show all ${available.length} networks`}
+                  </Button>
+                )}
+              </div>
+            )}
+            {!nearby.length && <p className="text-sm text-[var(--sheet-muted)]">{!networkState ? 'Waiting for network status…' : 'No other networks in range.'}</p>}
+          </div>
         </section>
 
         {!setup && (

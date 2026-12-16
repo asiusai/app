@@ -216,16 +216,20 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
                 {busyMessage(busy)}
               </p>
             ) : null}
-            <Button variant="primary" className="w-full" disabled={!connected || !!busy || !result || !branch} onClick={() => result && branch && void run({ url: result.url, branch })}>
-              <Download size={18} aria-hidden="true" />
-              {`Install ${source === 'default' ? 'openpilot' : softwareName({ url: repository }) || 'software'}`}
-            </Button>
-            {onNetwork ? (
-              <Button variant="secondary" className="w-full" onClick={onNetwork}>
-                <ArrowLeft size={18} aria-hidden="true" />
-                Back to Wi-Fi
-              </Button>
-            ) : null}
+            <div className="setup-footer">
+              <div className="setup-actions">
+                {onNetwork ? (
+                  <Button variant="secondary" onClick={onNetwork}>
+                    <ArrowLeft size={18} aria-hidden="true" />
+                    Back to Wi-Fi
+                  </Button>
+                ) : null}
+                <Button variant="primary" disabled={!connected || !!busy || !result || !branch} onClick={() => result && branch && void run({ url: result.url, branch })}>
+                  <Download size={18} aria-hidden="true" />
+                  {`Install ${source === 'default' ? 'openpilot' : softwareName({ url: repository }) || 'software'}`}
+                </Button>
+              </div>
+            </div>
           </>
         )}
       </div>
@@ -309,16 +313,18 @@ function InstallFailure({ target, failure, disabled, onRetry, onChange }: { targ
           ) : null}
         </div>
       </div>
-      <div className="setup-actions">
-        <Button variant="secondary" onClick={onChange}>
-          Change software
-        </Button>
-        {onRetry ? (
-          <Button variant="primary" onClick={onRetry} disabled={disabled}>
-            <RotateCcw size={16} aria-hidden="true" />
-            Try again
+      <div className="setup-footer">
+        <div className="setup-actions">
+          <Button variant="secondary" onClick={onChange}>
+            Change software
           </Button>
-        ) : null}
+          {onRetry ? (
+            <Button variant="primary" onClick={onRetry} disabled={disabled}>
+              <RotateCcw size={16} aria-hidden="true" />
+              Try again
+            </Button>
+          ) : null}
+        </div>
       </div>
     </>
   )

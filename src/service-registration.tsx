@@ -140,10 +140,12 @@ export function ServiceRegistration({ client, device, connected, onRegistered }:
             Connect to the device over Bluetooth to continue.
           </p>
         ) : null}
-        <Button variant="primary" className="w-full" disabled={(hosted && !accepted) || !connected || busy} onClick={() => void start()}>
-          {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : null}
-          {busy ? 'Connecting…' : 'Continue'}
-        </Button>
+        <div className="setup-footer">
+          <Button variant="primary" className="w-full" disabled={(hosted && !accepted) || !connected || busy} onClick={() => void start()}>
+            {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : null}
+            {busy ? 'Connecting…' : 'Continue'}
+          </Button>
+        </div>
       </div>
     </section>
   )

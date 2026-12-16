@@ -2,20 +2,33 @@
 .device-setup {
   position: absolute;
   inset: 0;
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: calc(var(--device-header-height, 76px) + 16px) 16px 40px;
+  padding: calc(var(--device-header-height, 76px) + 16px) 16px 0;
   background: var(--sheet-bg);
   color: var(--sheet-text);
 }
 .setup-content {
+  width: 100%;
   max-width: 34rem;
   margin: 0 auto;
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding-bottom: env(safe-area-inset-bottom);
+}
+.setup-footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0 calc(16px + env(safe-area-inset-bottom));
+  background: var(--sheet-bg);
 }
 /* Setup has no left back button; keep embedded settings aligned with the setup header. */
 .device-setup .settings-page {
