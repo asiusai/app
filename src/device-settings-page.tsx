@@ -19,8 +19,8 @@ const DEVELOPER_TOOLS = [
 
 export function SettingsMenu({ session }: { session: Pick<AppSession, 'setMode' | 'features'> }) {
   const { setMode, features } = session
-  // Parameters and Cabana need methods of the installed program.
-  const tools = DEVELOPER_TOOLS.filter(([target]) => (target === 'params' ? features.parameters : target === 'cabana' ? features.live : true))
+  // Parameters and Cabana stay visible unless no software is installed or a running program omits them.
+  const tools = DEVELOPER_TOOLS.filter(([target]) => (target === 'params' ? features.show.parameters : target === 'cabana' ? features.show.live : true))
   return (
     <div className="settings-menu">
       <div className="device-section-links">

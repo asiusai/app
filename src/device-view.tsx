@@ -240,7 +240,8 @@ export function DeviceView({ client, device, networkConnected, home, camera, onC
   useEffect(() => () => void local?.release(), [local])
   const startLocal = () => setLocal(new LocalVideoConnection(client, device))
   const offline = !online || !networkConnected
-  const live = local !== undefined || (!stopped && online && home.connected)
+  const liveReady = home.features ? home.features.live : true
+  const live = liveReady && (local !== undefined || (!stopped && online && home.connected))
   return (
     <section ref={pane} className="device-camera-pane" aria-label="Device live view">
       {live ? (
@@ -248,13 +249,13 @@ export function DeviceView({ client, device, networkConnected, home, camera, onC
       ) : (
         <div className="device-live-idle">
           <Camera size={34} className="text-[var(--sheet-muted)]" aria-hidden="true" />
-          <p>{!home.connected ? 'Device not connected' : !online ? 'Connect this phone or browser to the internet to see live video.' : !networkConnected ? 'Connect the device to the internet to see live video.' : 'Connecting video'}</p>
-          {home.connected && offline && canUseLocalVideo(client, device) ? (
+          <p>{!home.connected ? 'Device not connected' : !liveReady ? 'Waiting for camera…' : !online ? 'Connect this phone or browser to the internet to see live video.' : !networkConnected ? 'Connect the device to the internet to see live video.' : 'Connecting video'}</p>
+          {home.connected && liveReady && offline && canUseLocalVideo(client, device) ? (
             <Button variant="primary" onClick={startLocal}>
               Use device Wi-Fi
             </Button>
           ) : null}
-          {home.connected && online && !networkConnected ? (
+          {home.connected && liveReady && online && !networkConnected ? (
             <Button variant={canUseLocalVideo(client, device) ? 'secondary' : 'primary'} onClick={() => onControls('network')}>
               Open network settings
             </Button>

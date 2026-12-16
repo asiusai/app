@@ -166,7 +166,8 @@ function SystemUpdate({ session }: { session: Session }) {
 
 /** Updates of the installed program, when it provides them. */
 function ProgramUpdates({ session }: { session: Session }) {
-  const { busyRestricted, settings } = session
+  const { busyRestricted, features, settings } = session
+  const updatesDisabled = busyRestricted || !features.updates
   const {
     availableBranches,
     softwareUpdate,
@@ -225,15 +226,15 @@ function ProgramUpdates({ session }: { session: Session }) {
         ) : null}
 
         <div className="flex gap-2">
-          <Button variant="secondary" className="flex-1" onClick={() => void softwareAction('check', 'checkSoftwareUpdate')} disabled={busyRestricted || !!softwareBusy || updating}>
+          <Button variant="secondary" className="flex-1" onClick={() => void softwareAction('check', 'checkSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
             <RefreshCw size={16} className={softwareBusy === 'check' ? 'animate-spin' : ''} /> {softwareBusy === 'check' ? 'Checking…' : 'Check'}
           </Button>
           {softwareUpdateAvailable ? (
-            <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('install', 'installSoftwareUpdate')} disabled={busyRestricted || !!softwareBusy || updating}>
+            <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('install', 'installSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
               <Package size={16} /> Install & restart
             </Button>
           ) : softwareDownloadAvailable ? (
-            <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('download', 'downloadSoftwareUpdate')} disabled={busyRestricted || !!softwareBusy || updating}>
+            <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('download', 'downloadSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
               <Download size={16} /> {softwareBusy === 'download' ? 'Starting…' : 'Download'}
             </Button>
           ) : null}
@@ -249,7 +250,7 @@ function ProgramUpdates({ session }: { session: Session }) {
           onChange={(branch) => {
             if (branch !== softwareTargetBranch) void softwareAction('branch', 'setUpdateBranch', { branch })
           }}
-          disabled={busyRestricted || !!softwareBusy || updating}
+          disabled={updatesDisabled || !!softwareBusy || updating}
           options={(availableBranches.length ? availableBranches : [softwareTargetBranch]).map((branch) => ({ value: branch, label: branch }))}
         />
       </SettingsField>
@@ -316,7 +317,7 @@ export function SoftwareSettings({ session }: { session: Session }) {
       <div className="settings-page">
         {deviceBusy ? <p className="settings-hint">{busyMessage(deviceBusy)}</p> : null}
         <InstalledSoftware session={session} />
-        {features.updates ? <ProgramUpdates session={session} /> : null}
+        {features.show.updates ? <ProgramUpdates session={session} /> : null}
         <SystemUpdate session={session} />
         <section className="settings-footer">
           <Button variant="danger" className="w-full" onClick={() => void factoryReset()} disabled={busyRestricted || !!resetState}>

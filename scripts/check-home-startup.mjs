@@ -80,15 +80,18 @@ try {
   await page.getByRole('textbox', {name:'Search destinations'}).waitFor()
   assert.equal(await page.getByRole('heading', {name:'Terms and services'}).count(), 0)
 
-  // Installed software keeps the Home map and status, also before the capability reply and while the program is stopped.
-  // The camera and destination search need the program methods.
+  // Installed software keeps the full Home driving UI (map, camera switch, search, personality, shortcuts)
+  // also before the capability reply and while the program is stopped, without firing program RPCs until ready.
   for (const program of ['unknown', 'stopped']) {
+    const beforeCalls = await page.evaluate(() => window.calls.length)
     await page.evaluate(program => window.renderWorkspace({device:'program-' + program, connected:true, onboarding:undefined, program}), program)
     await page.locator('.navigation-map').waitFor()
     await page.locator('.home-hud').waitFor()
+    await page.getByRole('textbox', {name:'Search destinations'}).waitFor()
+    await page.getByRole('button', {name:'Camera', exact:true}).waitFor()
     await page.getByRole('button', {name:'Drives'}).waitFor()
-    assert.equal(await page.getByRole('textbox', {name:'Search destinations'}).count(), 0, program)
-    assert.equal(await page.getByRole('button', {name:'Camera', exact:true}).count(), 0, program)
+    await page.waitForTimeout(100)
+    assert.equal(await page.evaluate(() => window.calls.length), beforeCalls, program + ' must not call program RPCs before ready')
   }
   await page.evaluate(() => window.renderWorkspace({device:'program-running', program:'running'}))
   await page.getByRole('textbox', {name:'Search destinations'}).waitFor()

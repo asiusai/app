@@ -23,8 +23,8 @@ export function DeveloperSettings({
           {systemDeveloperSettings.map(([key, label]) => (
             <ToggleRow key={key} label={label} checked={asBool(shownSettings[key] ?? key === 'PhysicalPasswordLogin')} disabled={busyRestricted} onChange={(checked) => void saveSettings({ [key]: checked })} />
           ))}
-          {features.programSettings
-            ? developerSettings.map(([key, label]) => <ToggleRow key={key} label={label} checked={asBool(params[key])} disabled={deviceControlsDisabled} onChange={(checked) => void saveParams({ [key]: checked })} />)
+          {features.show.programSettings
+            ? developerSettings.map(([key, label]) => <ToggleRow key={key} label={label} checked={asBool(params[key])} disabled={deviceControlsDisabled || !features.programSettings} onChange={(checked) => void saveParams({ [key]: checked })} />)
             : null}
         </div>
       </section>

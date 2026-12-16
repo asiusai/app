@@ -128,11 +128,11 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
   useEffect(() => {
     if (showHome || sidebar) setHomeOpened(true)
   }, [showHome, sidebar])
-  // Home keeps the map and status section whenever software is installed or not yet known.
-  // The camera and destination search appear when the program provides their methods.
+  // Home keeps the full driving layout (map, camera switch, search, controls) whenever software is
+  // installed or not yet known, and hides them only when no software is installed or a running program omits them.
   const drivingHome = !softwareMissing
-  const liveAvailable = drivingHome && !!features?.live
-  const showLive = !setupRequired && showHome && view === 'camera' && liveAvailable
+  const liveVisible = drivingHome && (features ? features.show.live : true)
+  const showLive = !setupRequired && showHome && view === 'camera' && liveVisible
   const showRoute = activeTab === 'routes' && !!routePreview
   const [landscape, setLandscape] = useState(() => matchMedia('(orientation: landscape) and (pointer: coarse)').matches)
   useEffect(() => {
@@ -180,7 +180,7 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
     ),
   })
   if (!enabled) return <div className="flex min-h-0 flex-1 flex-col">{content}</div>
-  const viewSwitch = showHome && liveAvailable && !setupRequired && !registrationRequired ? (
+  const viewSwitch = showHome && liveVisible && !setupRequired && !registrationRequired ? (
     <ViewSwitch view={view} label="Top view" onMap={() => setView('map')} onCamera={() => (view === 'camera' ? cycleCamera() : setView('camera'))} />
   ) : null
   return (
@@ -219,7 +219,8 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
             sidebar={sidebar ? sidebarElement : null}
             viewSwitch={sidebar ? viewSwitch : null}
             camera={showLive}
-            search={!!features?.navigation}
+            search={features ? features.show.navigation : true}
+            searchReady={!!features?.navigation}
             liveCamera={liveCamera}
             onSwipeCamera={swipeCamera}
             onCycleCamera={cycleCamera}

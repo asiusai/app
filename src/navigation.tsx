@@ -128,8 +128,10 @@ type Props = {
   active: boolean
   /** Shows the live camera instead of the map in the top view. */
   camera: boolean
-  /** The program provides destination search and routes. */
+  /** Show the destination search field and routes on Home. */
   search: boolean
+  /** The running program provides the navigation RPC methods right now. */
+  searchReady?: boolean
   liveCamera: CameraName
   onSwipeCamera: (step: 1 | -1) => void
   onCycleCamera: () => void
@@ -146,7 +148,7 @@ function HomeSheet({ sidebar, children }: { sidebar?: HTMLElement | null; childr
   return sidebar ? createPortal(sheet, sidebar) : sheet
 }
 
-export default function NavigationHome({ client, device, home, active, camera, search, liveCamera, onSwipeCamera, onCycleCamera, onDriverCamera, onNavigate, sidebar, viewSwitch, liveView, children }: Props) {
+export default function NavigationHome({ client, device, home, active, camera, search, searchReady = search, liveCamera, onSwipeCamera, onCycleCamera, onDriverCamera, onNavigate, sidebar, viewSwitch, liveView, children }: Props) {
   const [now, setNow] = useState(Date.now)
   const swipeTarget = useRef(onSwipeCamera)
   swipeTarget.current = onSwipeCamera
@@ -249,7 +251,7 @@ export default function NavigationHome({ client, device, home, active, camera, s
   }, [searchOpen, busy, draft])
   // biome-ignore lint/correctness/useExhaustiveDependencies: recentAttempt explicitly retries a failed device read
   useEffect(() => {
-    if (!active || !search || !showDestinations || !home.connected) return
+    if (!active || !searchReady || !showDestinations || !home.connected) return
     let cancelled = false
     setRecent({ device })
     void recentDestinations(client, device)
@@ -262,11 +264,11 @@ export default function NavigationHome({ client, device, home, active, camera, s
     return () => {
       cancelled = true
     }
-  }, [client, device, active, search, showDestinations, home.connected, recentAttempt])
+  }, [client, device, active, searchReady, showDestinations, home.connected, recentAttempt])
   useEffect(() => {
     setResults([])
     setSearched(false)
-    if (!active || !searchOpen || query.trim().length < 3) {
+    if (!active || !searchOpen || !searchReady || !home.connected || query.trim().length < 3) {
       setSearching(false)
       return
     }
@@ -290,7 +292,7 @@ export default function NavigationHome({ client, device, home, active, camera, s
       clearTimeout(timer)
       abort.abort()
     }
-  }, [client, query, active, searchOpen, device])
+  }, [client, query, active, searchOpen, searchReady, home.connected, device])
   // A revision binds geometry, directions, speed limits and estimates to one device route.
   // biome-ignore lint/correctness/useExhaustiveDependencies: restart transfers only when revision or destination identity changes
   useEffect(() => {
@@ -647,6 +649,10 @@ export default function NavigationHome({ client, device, home, active, camera, s
                   !home.connected ? (
                     <p className="navigation-empty" role="status">
                       Connect to the device to load recent destinations.
+                    </p>
+                  ) : !searchReady ? (
+                    <p className="navigation-empty" role="status">
+                      Waiting for navigation…
                     </p>
                   ) : recent?.device !== device || (!recent.places && !recent.error) ? (
                     <p className="navigation-empty" role="status">

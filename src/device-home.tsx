@@ -136,36 +136,40 @@ export const softwareName = (software?: SoftwareInfo | null) => {
 function DeviceInfoCard({ info, live, onOpen }: { info: DeviceHomeInfo; live: boolean; onOpen: () => void }) {
   const softwareUpdate = info.softwareUpdate ?? {}
   const updates = !!info.features?.updates
+  const showUpdates = info.features ? info.features.show.updates : true
   const progress = live && updates ? softwareUpdateProgress(softwareUpdate) : undefined
   const issue = live && updates ? describeSoftwareError(softwareUpdate.LastUpdateException) : undefined
   const ready = live && updates && enabled(softwareUpdate.UpdateAvailable)
   const available = live && updates && enabled(softwareUpdate.UpdaterFetchAvailable)
-  const status = !updates
+  const status = !showUpdates
     ? undefined
     : !live
       ? { label: 'Offline', tone: '' }
-      : progress !== undefined
-        ? { label: `Updating ${progress}%`, tone: 'is-info' }
-        : issue && issue.kind !== 'network'
-          ? { label: 'Update failed', tone: 'is-error' }
-          : ready
-            ? { label: 'Update ready', tone: 'is-info' }
-            : available
-              ? { label: 'Update available', tone: 'is-warning' }
-              : { label: 'Up to date', tone: 'is-ok' }
+      : !updates
+        ? undefined
+        : progress !== undefined
+          ? { label: `Updating ${progress}%`, tone: 'is-info' }
+          : issue && issue.kind !== 'network'
+            ? { label: 'Update failed', tone: 'is-error' }
+            : ready
+              ? { label: 'Update ready', tone: 'is-info' }
+              : available
+                ? { label: 'Update available', tone: 'is-warning' }
+                : { label: 'Up to date', tone: 'is-ok' }
   const sensors = live ? info.liveState?.services : undefined
   const cpu = sensors?.deviceState?.cpuTempC
   const temperatures: number[] = Array.isArray(cpu) ? cpu.filter(Number.isFinite) : []
   const voltage = sensors?.peripheralState?.voltage
   const program = info.program
-  const telemetry = !!info.features?.telemetry
+  const showTelemetry = info.features ? info.features.show.telemetry : true
+  const showCar = info.features ? info.features.show.drivingHome || !!info.car : true
   const rows: [string, string][] = [
-    ...(info.features?.drivingHome || info.car ? ([['Car', carDisplayName(info.car) ?? 'Not identified']] as [string, string][]) : []),
+    ...(showCar ? ([['Car', carDisplayName(info.car) ?? 'Not identified']] as [string, string][]) : []),
     ['Software', info.software === null ? 'None' : (softwareName(info.software) ?? 'Not reported')],
     ['Branch', info.branch || info.software?.branch || 'Not reported'],
-    ...(program ? ([[program.name, info.version || program.version || 'Not reported']] as [string, string][]) : []),
+    ...(program || info.version ? ([[program?.name || 'openpilot', info.version || program?.version || 'Not reported']] as [string, string][]) : []),
     ['VamOS', info.osVersion || 'Not reported'],
-    ...(telemetry
+    ...(showTelemetry
       ? ([
           ['Device temperature', temperatures.length ? `${Math.round(Math.max(...temperatures))} °C` : '—'],
           ['Supply voltage', Number.isFinite(voltage) && voltage > 0 ? `${(voltage / 1000).toFixed(1)} V` : '—'],
@@ -231,9 +235,9 @@ export function DeviceHome({ info, onControls, onRoutes, onShare, personality }:
           })}
         </div>
       ) : null}
-      {info.features?.programSettings ? (
+      {(info.features ? info.features.show.programSettings : true) ? (
         <div className="home-personality">
-          <DrivingPersonality value={personality.value} disabled={!live || personality.disabled || personality.value === undefined} onChange={personality.onChange} />
+          <DrivingPersonality value={personality.value} disabled={!live || !info.features?.programSettings || personality.disabled || personality.value === undefined} onChange={personality.onChange} />
         </div>
       ) : null}
       <nav className="home-shortcuts" aria-label="Device shortcuts">

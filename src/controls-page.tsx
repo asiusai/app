@@ -9,7 +9,9 @@ import { CalibrationDetails } from './calibration-details.tsx'
 export function ControlsSettings({ session }: { session: Pick<AppSession, 'to' | 'deviceControlsDisabled' | 'deviceDataFresh' | 'busyRestricted' | 'features' | 'liveState' | 'params' | 'settings'> }) {
   const { deviceControlsDisabled, deviceDataFresh, busyRestricted, features, liveState, params, settings } = session
   const { deviceName, saveDeviceName, saveParams } = settings
-  if (!features.programSettings)
+  const programDisabled = deviceControlsDisabled || !features.programSettings
+  const programBusyDisabled = busyRestricted || !features.programSettings
+  if (!features.show.programSettings)
     return (
       <div className="settings-page">
         <SaveField key={session.to} label="Device name" id="device-name" value={deviceName} maxLength={40} disabled={deviceControlsDisabled} onSave={saveDeviceName} />
@@ -20,7 +22,7 @@ export function ControlsSettings({ session }: { session: Pick<AppSession, 'to' |
       <SettingsField label="Driving personality">
         <DrivingPersonality
           value={Number(params.LongitudinalPersonality)}
-          disabled={deviceControlsDisabled}
+          disabled={programDisabled}
           onChange={(value) => void saveParams({ LongitudinalPersonality: value })}
         />
       </SettingsField>
@@ -31,13 +33,13 @@ export function ControlsSettings({ session }: { session: Pick<AppSession, 'to' |
         {generalSettings.map(([key, label]) => {
           if ((key === 'VoiceAlertsEnabled' || key === 'AlwaysOnDM') && params[key] === undefined) return null
           const enabled = asBool(params[key])
-          return <ToggleRow key={key} label={label} checked={enabled} disabled={deviceControlsDisabled} onChange={(checked) => void saveParams({ [key]: checked })} />
+          return <ToggleRow key={key} label={label} checked={enabled} disabled={programDisabled} onChange={(checked) => void saveParams({ [key]: checked })} />
         })}
         <ToggleRow
           label="Share data with Asius"
           description={SHARE_DATA_DESCRIPTION}
           checked={asBool(params.ShareDrivingData)}
-          disabled={deviceControlsDisabled}
+          disabled={programDisabled}
           onChange={(checked) => void saveParams({ ShareDrivingData: checked })}
         />
       </section>
@@ -47,7 +49,7 @@ export function ControlsSettings({ session }: { session: Pick<AppSession, 'to' |
           <Select
             ariaLabel="Initial max speed"
             value={initialCruiseSpeedOptions(asBool(params.IsMetric), Number(params.InitialCruiseSpeedKph)).value}
-            disabled={deviceControlsDisabled}
+            disabled={programDisabled}
             onChange={(value) => void saveParams({ InitialCruiseSpeedKph: value })}
             options={initialCruiseSpeedOptions(asBool(params.IsMetric), Number(params.InitialCruiseSpeedKph)).options}
           />
@@ -73,7 +75,7 @@ export function ControlsSettings({ session }: { session: Pick<AppSession, 'to' |
                 OnroadCycleRequested: true,
               })
             }
-            disabled={deviceControlsDisabled}
+            disabled={programDisabled}
           >
             <RotateCcw size={18} />
             Reset calibration
@@ -83,11 +85,11 @@ export function ControlsSettings({ session }: { session: Pick<AppSession, 'to' |
 
       <section className="settings-footer" aria-label="Device power">
         <div className="flex gap-3">
-          <Button variant="secondary" className="flex-1 sm:min-w-40 sm:flex-none" onClick={() => void saveParams({ DoReboot: true })} disabled={busyRestricted}>
+          <Button variant="secondary" className="flex-1 sm:min-w-40 sm:flex-none" onClick={() => void saveParams({ DoReboot: true })} disabled={programBusyDisabled}>
             <RefreshCw size={18} />
             Reboot
           </Button>
-          <Button variant="danger" className="flex-1 sm:min-w-40 sm:flex-none" onClick={() => void saveParams({ DoShutdown: true })} disabled={busyRestricted}>
+          <Button variant="danger" className="flex-1 sm:min-w-40 sm:flex-none" onClick={() => void saveParams({ DoShutdown: true })} disabled={programBusyDisabled}>
             <Power size={18} />
             Power off
           </Button>

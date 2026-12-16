@@ -278,9 +278,9 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                     ) : mode === 'developer' ? (
                       <DeveloperSettings session={session} resetOnboarding={resetOnboarding} />
                     ) : mode === 'params' ? (
-                      features.parameters ? <ParameterEditor key={`params:${to}`} client={client} device={to} disabled={deviceControlsDisabled} /> : <UnavailableFeature />
+                      features.show.parameters ? <ParameterEditor key={`params:${to}`} client={client} device={to} disabled={deviceControlsDisabled || !features.parameters} /> : <UnavailableFeature />
                     ) : mode === 'cabana' ? (
-                      features.live ? <LiveCabana key={to} client={client} device={to} connected={relayDeviceConnected} /> : <UnavailableFeature />
+                      features.show.live ? <LiveCabana key={to} client={client} device={to} connected={relayDeviceConnected && features.live} /> : <UnavailableFeature />
                     ) : mode === 'ssh' ? (
                       <BrowserSsh
                         client={client}

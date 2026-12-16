@@ -201,6 +201,35 @@ test('Home without software shows no program rows, personality or update status'
   expect(html).not.toContain('Supply voltage')
 })
 
+test('Home while offline or starting installed software keeps personality, car, temperature, voltage and Offline badge', () => {
+  const offline: DeviceHomeInfo = { connected: false, softwareUpdate: {}, features: deviceFeatures(undefined), osVersion: '18.17', version: '0.11.2', branch: 'master' }
+  const offlineHtml = render(offline, null)
+  expect(offlineHtml).toContain('Driving personality')
+  expect(offlineHtml.match(/aria-pressed="false" disabled=""/g)).toHaveLength(3)
+  expect(offlineHtml).toContain('<dt>Car</dt><dd>Not identified</dd>')
+  expect(offlineHtml).toContain('<dt>Branch</dt><dd>master<span class="app-badge ">Offline</span></dd>')
+  expect(offlineHtml).toContain('<dt>openpilot</dt><dd>0.11.2</dd>')
+  expect(offlineHtml).toContain('<dt>Device temperature</dt><dd>—</dd>')
+  expect(offlineHtml).toContain('<dt>Supply voltage</dt><dd>—</dd>')
+
+  const starting: DeviceHomeInfo = {
+    connected: true,
+    softwareUpdate: {},
+    software: { url: 'https://github.com/asiusai/openpilot', branch: 'master' },
+    program: null,
+    features: deviceFeatures({ os: { version: '18.18', methods: [] }, program: null, software: { url: 'https://github.com/asiusai/openpilot', branch: 'master' } }),
+    osVersion: '18.18',
+    liveState: { receivedAt: Date.now() },
+  }
+  const startingHtml = render(starting, null)
+  expect(startingHtml).toContain('Driving personality')
+  expect(startingHtml.match(/aria-pressed="false" disabled=""/g)).toHaveLength(3)
+  expect(startingHtml).toContain('<dt>Car</dt>')
+  expect(startingHtml).toContain('<dt>Device temperature</dt><dd>—</dd>')
+  expect(startingHtml).toContain('<dt>Supply voltage</dt><dd>—</dd>')
+  expect(startingHtml).not.toContain('Up to date')
+})
+
 test('Home shows no busy card and keeps its controls enabled while the device is busy', () => {
   const info = current()
   info.softwareUpdate.UpdateAvailable = 1

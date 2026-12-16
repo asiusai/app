@@ -6,15 +6,22 @@ export function deviceFeatures(capabilities?: DeviceCapabilities) {
   const has = (...names: string[]) => names.every((name) => methods.has(name))
   const live = has('prepareLive', 'startStream')
   const navigation = has('getNavigationState', 'setNavDestination', 'clearNavDestination')
+  const programSettings = has('getParams', 'saveParams')
+  const parameters = has('getParamCatalog', 'readParamValue', 'writeParamValue')
+  const telemetry = has('getMessage')
+  const updates = has('checkSoftwareUpdate', 'downloadSoftwareUpdate', 'installSoftwareUpdate', 'setUpdateBranch')
+  // Keep Home and Settings driving UI visible while offline, connecting, or starting installed software.
+  // Hide them only when no software is installed or when a running program explicitly omits those methods.
+  const assumeDriving = !capabilities || (!!capabilities.software && !capabilities.program)
   return {
     /** getCapabilities answered for this device. */
     known: !!capabilities,
     /** A program is installed. Null while unknown. */
     softwareInstalled: capabilities ? !!capabilities.software : null,
     programRunning: !!capabilities?.program,
-    programSettings: has('getParams', 'saveParams'),
-    parameters: has('getParamCatalog', 'readParamValue', 'writeParamValue'),
-    telemetry: has('getMessage'),
+    programSettings,
+    parameters,
+    telemetry,
     live,
     localVideo: live && has('startLocalVideo', 'renewLocalVideo', 'stopLocalVideo', 'startLocalStream'),
     navigation,
@@ -23,7 +30,17 @@ export function deviceFeatures(capabilities?: DeviceCapabilities) {
     /** Program terms and training pages. Service registration is a device feature. */
     onboarding: has('getOnboarding', 'acceptTerms', 'completeTraining', 'resetOnboarding'),
     routeUpload: has('requestRouteUpload', 'getRouteUploadProgress'),
-    updates: has('checkSoftwareUpdate', 'downloadSoftwareUpdate', 'installSoftwareUpdate', 'setUpdateBranch'),
+    updates,
+    /** UI visibility: stays on while offline, connecting, or starting up installed software. */
+    show: {
+      live: assumeDriving || live,
+      navigation: assumeDriving || navigation,
+      programSettings: assumeDriving || programSettings,
+      parameters: assumeDriving || parameters,
+      telemetry: assumeDriving || telemetry,
+      updates: assumeDriving || updates,
+      drivingHome: assumeDriving || live || navigation,
+    },
   }
 }
 
