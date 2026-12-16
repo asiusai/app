@@ -48,7 +48,12 @@ export type SoftwareInstall = z.infer<typeof SoftwareInstall>
 export const SoftwareBranches = z.object({ url: z.string(), default: z.string().nullable().optional(), branches: z.array(z.string()) })
 export type SoftwareBranches = z.infer<typeof SoftwareBranches>
 export const ProgramInfo = z.object({ name: z.string(), version: z.string().nullable().optional(), methods: z.array(z.string()).default([]) })
+/** Access roles of authorized apps (vamos docs/agent.md, "Roles"). Storage apps never connect. */
+export const AppRole = z.enum(['write', 'read', 'storage'])
+export type AppRole = z.infer<typeof AppRole>
 export const DeviceCapabilities = z.object({
+  /** The caller's role. os.methods and program.methods list only the methods that this role may call. */
+  role: z.enum(['write', 'read']),
   os: z.object({ version: z.string(), methods: z.array(z.string()) }),
   program: ProgramInfo.nullable(),
   software: SoftwareInfo.nullable(),
@@ -161,12 +166,15 @@ export const AGENT_METHOD_SCHEMAS = {
           publicKey: z.string(),
           label: z.string().nullable().optional(),
           createdAt: z.unknown().optional(),
+          role: AppRole,
         }),
       ),
     }),
   ),
   removeAuthorizedPeer: req(z.object({ publicKey: z.string() }), z.object({ removed: z.boolean() })),
-  getPairingUrl: req(NoParams, z.string()),
+  setPeerRole: req(z.object({ publicKey: z.string(), role: AppRole }), z.object({ publicKey: z.string(), role: AppRole })),
+  addStoragePeer: req(z.object({ publicKey: z.string(), storagePublicKey: z.string(), label: z.string() }), z.object({ publicKey: z.string(), role: AppRole })),
+  getPairingUrl: req(z.object({ role: z.enum(['write', 'read']) }), z.string()),
   setGithubUsername: req(z.object({ username: z.string() }), z.object({ username: z.string().nullable() })),
   getTailscaleState: req(NoParams, TailscaleState),
   configureTailscale: req(z.object({ disconnect: z.boolean().optional() }).optional(), z.string().nullable()),
@@ -243,7 +251,7 @@ export const PROGRAM_METHOD_SCHEMAS = {
 
   getOnboarding: req(NoParams, ProgramOnboarding),
   acceptTerms: req(z.object({ version: z.string() }), OnboardingStatus),
-  completeTraining: req(z.object({ version: z.string(), recordFront: z.boolean(), shareDrivingData: z.boolean() }), OnboardingStatus),
+  completeTraining: req(z.object({ version: z.string(), recordFront: z.boolean() }), OnboardingStatus),
   resetOnboarding: req(NoParams, OnboardingStatus),
 
   checkSoftwareUpdate: req(NoParams, Done),

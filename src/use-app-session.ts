@@ -86,7 +86,8 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   const bluetoothConnected = !!selectedBluetoothState?.connected
   const status =
     relayDeviceConnected || bluetoothConnected ? 'connected' : webTransportState.connecting || selectedBluetoothState?.connecting ? 'connecting' : webTransportState.error || selectedBluetoothState?.error ? 'error' : 'disconnected'
-  const deviceControlsDisabled = status !== 'connected' || !to
+  // Device settings need the write role. A read app (a car screen) sees Live, recordings, and navigation only.
+  const deviceControlsDisabled = status !== 'connected' || !to || !features.write
 
   const callMethod = useCallback(
     async (method: string, params?: unknown) => {

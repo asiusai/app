@@ -5,7 +5,7 @@ import { DrivingAlert } from './driving-hud.tsx'
 import { deviceFeatures } from './device-capabilities.ts'
 import { DEVICE_METHODS } from './device-methods.ts'
 
-const programFeatures = deviceFeatures({ os: { version: '18.17', methods: [] }, program: { name: 'openpilot', version: '0.11.2', methods: Object.keys(DEVICE_METHODS) }, software: { url: 'https://example.com/owner/program.git', branch: 'master' } })
+const programFeatures = deviceFeatures({ role: 'write', os: { version: '18.17', methods: [] }, program: { name: 'openpilot', version: '0.11.2', methods: Object.keys(DEVICE_METHODS) }, software: { url: 'https://example.com/owner/program.git', branch: 'master' } })
 
 const personality = { value: 1, disabled: false, onChange: () => {} }
 const render = (info: DeviceHomeInfo, selected: number | null = 1) =>
@@ -191,7 +191,7 @@ test('Home shows the connected Wi-Fi name and fresh device readings', () => {
 })
 
 test('Home without software shows no program rows, personality or update status', () => {
-  const info: DeviceHomeInfo = { connected: true, softwareUpdate: {}, software: null, program: null, features: deviceFeatures({ os: { version: '18.17', methods: [] }, program: null, software: null }), osVersion: '18.17', liveState: { receivedAt: Date.now() } }
+  const info: DeviceHomeInfo = { connected: true, softwareUpdate: {}, software: null, program: null, features: deviceFeatures({ role: 'write', os: { version: '18.17', methods: [] }, program: null, software: null }), osVersion: '18.17', liveState: { receivedAt: Date.now() } }
   const html = render(info)
   expect(html).toContain('<dt>Software</dt><dd>None</dd>')
   expect(html).toContain('<dt>VamOS</dt><dd>18.17</dd>')
@@ -217,7 +217,7 @@ test('Home while offline or starting installed software keeps personality, car, 
     softwareUpdate: {},
     software: { url: 'https://github.com/asiusai/openpilot', branch: 'master' },
     program: null,
-    features: deviceFeatures({ os: { version: '18.18', methods: [] }, program: null, software: { url: 'https://github.com/asiusai/openpilot', branch: 'master' } }),
+    features: deviceFeatures({ role: 'write', os: { version: '18.18', methods: [] }, program: null, software: { url: 'https://github.com/asiusai/openpilot', branch: 'master' } }),
     osVersion: '18.18',
     liveState: { receivedAt: Date.now() },
   }

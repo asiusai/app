@@ -48,7 +48,7 @@ it('carries authenticated status, settings, access, upload requests and terminal
       localIps: [],
     },
     getParams: { UpdaterState: 'idle' },
-    getAuthorizedPeers: { peers: [{ publicKey: app.publicKey }] },
+    getAuthorizedPeers: { peers: [{ publicKey: app.publicKey, role: 'write' }] },
     requestRouteUpload: { queued: ['route--0/qlog.zst'], uploaded: [] },
   }
   const received: any[] = []

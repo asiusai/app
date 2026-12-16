@@ -34,6 +34,13 @@ function UnavailableFeature() {
   return <p className="app-notice">The installed software does not provide this page.</p>
 }
 
+/** Pages that need the write role. The device refuses their methods for a read app. */
+const WRITE_MODES = new Set(['controls', 'network', 'software', 'access', 'access-scan', 'access-qr', 'developer', 'params', 'ssh'])
+
+function NeedsFullAccess() {
+  return <p className="app-notice">This app can view this device and set the navigation. Ask the owner for full access to open this page.</p>
+}
+
 export function AppShell(props: { client: AppClient; onIdentityReset: (client: AppClient) => void }) {
   const session = useAppSession(props)
   const {
@@ -171,7 +178,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
               onRoute={(route) => navigate(route ? routePath(to!, route) : `/${to}/routes`)}
               activeTab={activeTab}
               onTab={(tab) => setMode(tab === 'home' ? 'overview' : tab === 'settings' ? 'device-settings' : tab)}
-              onShare={() => setMode('access')}
+              onShare={features.write ? () => setMode('access') : undefined}
               wifiSetup={(onContinue) => <SetupWifi session={session} onContinue={onContinue} />}
               personality={{
                 value: personalityValue,
@@ -261,7 +268,9 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                       <PairingPage session={session} />
                     ) : mode === 'app-settings' ? (
                       <AppSettingsPage session={session} />
-                    ) : !selectedPeer || mode === 'overview' ? null : mode === 'routes' ? (
+                    ) : !selectedPeer || mode === 'overview' ? null : !features.write && WRITE_MODES.has(mode) ? (
+                      <NeedsFullAccess />
+                    ) : mode === 'routes' ? (
                       routeSelector
                     ) : mode === 'device-settings' ? (
                       <SettingsMenu session={session} />

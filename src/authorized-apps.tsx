@@ -1,8 +1,12 @@
-import { RefreshCw, Smartphone } from 'lucide-react'
+import { Database, MonitorSmartphone, RefreshCw, Smartphone } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button } from './ui.tsx'
+import { ROLE_LABELS } from './access-roles.tsx'
+import type { AppRole } from './device-methods.ts'
+import { Button, Select } from './ui.tsx'
 
-type AuthorizedPeer = { publicKey: string; label?: string; createdAt?: number }
+type AuthorizedPeer = { publicKey: string; label?: string; createdAt?: number; role: AppRole }
+const ROLE_ICONS = { write: Smartphone, read: MonitorSmartphone, storage: Database }
+const ROLE_OPTIONS = (['write', 'read', 'storage'] as const).map((role) => ({ value: role, label: ROLE_LABELS[role] }))
 
 export const AuthorizedApps = ({
   appPublicKey,
@@ -44,6 +48,20 @@ export const AuthorizedApps = ({
       generation.current++
     }
   }, [refresh])
+
+  const changeRole = async (publicKey: string, role: AppRole) => {
+    const request = generation.current
+    setBusy(true)
+    setError('')
+    try {
+      await callMethod('setPeerRole', { publicKey, role })
+      if (request === generation.current) setPeers((current) => current?.map((peer) => (peer.publicKey === publicKey ? { ...peer, role } : peer)))
+    } catch (error) {
+      if (request === generation.current) setError(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (request === generation.current) setBusy(false)
+    }
+  }
 
   const unpair = async (publicKey: string) => {
     const request = generation.current
@@ -87,26 +105,33 @@ export const AuthorizedApps = ({
           {peers?.map((peer) => {
             const isSelf = peer.publicKey === appPublicKey
             const name = isSelf ? 'This app' : nameForPeer(peer)
+            const Icon = ROLE_ICONS[peer.role]
             return (
               <div key={peer.publicKey} className="border-b border-(--sheet-border) last:border-b-0">
                 <div className="flex min-h-15 items-center gap-3.5 py-2">
                   <span className="app-row-icon">
-                    <Smartphone size={20} />
+                    <Icon size={20} />
                   </span>
                   <span className="app-row-text">
                     <span className="app-row-label truncate">{name}</span>
                     <span className="app-row-description truncate">
-                      {peer.publicKey.slice(0, 8)}...{peer.publicKey.slice(-6)}
+                      {ROLE_LABELS[peer.role]} · {peer.publicKey.slice(0, 8)}...{peer.publicKey.slice(-6)}
                     </span>
                   </span>
                   <Button aria-label={`Unpair ${name}`} variant="danger" className="min-h-9 rounded-xl px-3.5 text-sm" onClick={() => setConfirming(peer.publicKey)} disabled={busy || confirming === peer.publicKey}>
                     Unpair
                   </Button>
                 </div>
+                {/* This app keeps its own role: a lower role would lock it out of this page. */}
+                {isSelf ? null : (
+                  <div className="pb-3">
+                    <Select<AppRole> ariaLabel={`Access for ${name}`} value={peer.role} disabled={busy} onChange={(role) => void changeRole(peer.publicKey, role)} options={ROLE_OPTIONS} />
+                  </div>
+                )}
                 {confirming === peer.publicKey ? (
                   <div className="grid gap-3 pb-3.5">
                     <p className="settings-hint text-[13px]">
-                      {isSelf ? 'Revoke this app’s access and forget this device? You will need to pair again to reconnect.' : `Revoke access for ${name}? It will need to pair again to control this device.`}
+                      {isSelf ? 'Revoke this app’s access and forget this device? You will need to pair again to reconnect.' : `Revoke access for ${name}? It will need to pair again to use this device.`}
                     </p>
                     <div className="grid grid-cols-2 gap-3">
                       <Button variant="secondary" onClick={() => setConfirming(undefined)} disabled={busy}>

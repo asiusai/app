@@ -7,6 +7,7 @@ import { deviceErrorMessage } from './device-errors.ts'
 import { OnboardingStatus, ProgramOnboarding, type OnboardingPage } from './device-methods.ts'
 import { SHARE_DATA_DESCRIPTION } from './settings-format.tsx'
 import { DeviceLights } from './setup-steps.tsx'
+import { setAsiusSharing } from './asius-sharing.ts'
 import { Button, ToggleRow } from './ui.tsx'
 import './onboarding.css'
 
@@ -228,7 +229,21 @@ export function SetupFlow({
       setError('')
       setPage(index + 1)
     }
-    const finish = () => void act('completeTraining', { version: content.training.version, recordFront, shareDrivingData: shareData })
+    const finish = async () => {
+      if (shareData) {
+        setBusy(true)
+        setError('')
+        try {
+          await setAsiusSharing((method, params) => client.callMethod(device, method, params), true)
+        } catch (failure) {
+          setError(deviceErrorMessage(failure))
+          return
+        } finally {
+          setBusy(false)
+        }
+      }
+      await act('completeTraining', { version: content.training.version, recordFront })
+    }
     body = (
       <>
         <h1>{current.title}</h1>
@@ -261,7 +276,7 @@ export function SetupFlow({
       <>
         <div className="setup-actions">
           {back}
-          <Button variant="primary" disabled={disabled || !ready} onClick={last ? finish : next}>
+          <Button variant="primary" disabled={disabled || !ready} onClick={last ? () => void finish() : next}>
             {busy ? 'Saving…' : last ? 'Finish setup' : 'Next'}
           </Button>
         </div>
@@ -276,7 +291,7 @@ export function SetupFlow({
     // A program without training pages completes setup after its terms.
     body = <h1>{programName ? `${programName} is ready` : 'Setup is ready'}</h1>
     actions = (
-      <Button variant="primary" className="w-full" disabled={disabled} onClick={() => void act('completeTraining', { version: content.training.version, recordFront: false, shareDrivingData: false })}>
+      <Button variant="primary" className="w-full" disabled={disabled} onClick={() => void act('completeTraining', { version: content.training.version, recordFront: false })}>
         {busy ? 'Saving…' : 'Finish setup'}
       </Button>
     )

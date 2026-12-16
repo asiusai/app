@@ -154,7 +154,7 @@ test('demo Wi-Fi, updates, reboot, calibration and setup have confirmed state tr
   await call('resetOnboarding')
   expect(device.snapshot().onboarding.complete).toBe(false)
   await call('acceptTerms', { version: 'demo' })
-  await call('completeTraining', { version: 'demo', recordFront: true, shareDrivingData: false })
+  await call('completeTraining', { version: 'demo', recordFront: true })
   expect(device.snapshot().onboarding.complete).toBe(true)
   await save({ DemoDriving: true, CalibrationParams: null })
   expect(device.snapshot().services.extrinsicsCalibration?.calPerc).toBe(0)
@@ -250,12 +250,12 @@ test('demo CAN replay preserves frames, applies acknowledgement backpressure and
 
 test('time challenges, invitations, revocation and uploads enforce their lifecycle', async () => {
   const { device, call, save, advance } = setup()
-  await expect(call('getPairingUrl')).rejects.toThrow('Device is busy: engaged')
+  await expect(call('getPairingUrl', { role: 'read' })).rejects.toThrow('Device is busy: engaged')
   await save({ DemoDriving: false })
   const challenge = (await call('getTimeChallenge')) as { challenge: string }
   expect(await call('syncTime', { ...challenge, unixTimeMs: Date.now() })).toMatchObject({ accepted: true })
   await expect(call('syncTime', { ...challenge, unixTimeMs: Date.now() })).rejects.toThrow('already used')
-  const invitation = (await call('getPairingUrl')) as string
+  const invitation = (await call('getPairingUrl', { role: 'read' })) as string
   expect(demoInvitation(new URLSearchParams(new URL(invitation).hash.slice(1)).get('token')!)?.publicKey).toBe(DEMO_DEVICE_PUBLIC_KEY)
   expect(demoInvitation('real-device-token')).toBeUndefined()
   const paths = ['recordings/demo-drive/files/0/fcamera.mp4']

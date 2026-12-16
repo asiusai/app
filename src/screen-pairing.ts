@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { Address } from './device/helpers.ts'
 import type { AppClient, AppPeer } from './app-client.ts'
+import type { InviteRole } from './access-roles.tsx'
 
 export const SCREEN_PAIRING_EVENT = 'screen-pairing'
 export const SCREEN_PAIRING_SECONDS = 300
@@ -125,12 +126,13 @@ export class ScreenPairingSession {
   }
 }
 
-export const approveScreenPairing = async (client: AppClient, device: string, request: ScreenPairingRequest, signal: AbortSignal) => {
+/** The device signs the role into the invitation. A car screen gets the read role. */
+export const approveScreenPairing = async (client: AppClient, device: string, request: ScreenPairingRequest, role: InviteRole, signal: AbortSignal) => {
   Request.parse(request)
   if (request.publicKey === client.publicKey) throw new Error('This is this app’s own QR code. Choose Show QR in the other app.')
   if (!client.peers[device]) throw new Error('Select a device paired with this phone')
   if (signal.aborted) throw new Error('Pairing cancelled')
-  const pairingUrl = await client.callMethod(device, 'getPairingUrl', undefined, 30_000)
+  const pairingUrl = await client.callMethod(device, 'getPairingUrl', { role }, 30_000)
   if (typeof pairingUrl !== 'string' || !pairingTokenFromUrl(pairingUrl)) throw new Error('The device did not return a pairing link. Try again.')
   if (signal.aborted) throw new Error('Pairing cancelled')
   await client.openRelayRoom(request.publicKey, request.requestId, true)
@@ -203,7 +205,7 @@ export class AccessShareSession {
   private recipient?: string
   private pairingUrl?: string
   private sending = false
-  constructor(private client: AppClient, device: string, private onEnd: (used: boolean) => void) {
+  constructor(private client: AppClient, device: string, role: InviteRole, private onEnd: (used: boolean) => void) {
     if (!client.peers[device]) throw new Error('Select a device paired with this app')
     shares.get(client)?.close()
     shares.set(client, this)
@@ -214,7 +216,7 @@ export class AccessShareSession {
     })
     this.timer = setTimeout(() => { this.close(); onEnd(false) }, SCREEN_PAIRING_SECONDS * 1000)
     this.ready = (async () => {
-      const url = await client.callMethod(device, 'getPairingUrl', undefined, 30_000)
+      const url = await client.callMethod(device, 'getPairingUrl', { role }, 30_000)
       if (this.closed) return
       if (typeof url !== 'string' || !pairingTokenFromUrl(url)) throw new Error('The device did not return an access code.')
       this.pairingUrl = url

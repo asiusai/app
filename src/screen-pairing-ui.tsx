@@ -4,6 +4,7 @@ import type { AppClient, AppPeer } from './app-client.ts'
 import { PairingQRCode, QRScanner } from './pairing-qr.tsx'
 import { approveScreenPairing, parseScreenPairingUrl, ScreenPairingSession, type ScreenPairingRequest, type ScreenPairingState, screenPairingUrl } from './screen-pairing.ts'
 import { SetupSteps, StepError, StepStatus } from './setup-steps.tsx'
+import { type InviteRole, RolePicker } from './access-roles.tsx'
 import { Button } from './ui.tsx'
 
 export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPaired: (peer: AppPeer) => void }) => {
@@ -66,6 +67,7 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
+  const [role, setRole] = useState<InviteRole>('read')
   const operation = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => operation.current?.abort(), [])
   const approve = async () => {
@@ -75,7 +77,7 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
     setBusy(true)
     setError('')
     try {
-      await approveScreenPairing(client, device, request, controller.signal)
+      await approveScreenPairing(client, device, request, role, controller.signal)
       if (!controller.signal.aborted) setDone(true)
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure))
@@ -118,12 +120,13 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
           },
           {
             title: done ? 'App connected' : 'Allow access',
-            detail: done ? undefined : `The other app can view cameras and recordings and change settings on ${deviceName}. You can remove it in Access.`,
+            detail: done ? undefined : `Choose what the other app can do on ${deviceName}. You can change or remove it in Access.`,
             state: done ? 'done' : !scanned ? 'todo' : scanned && error ? 'error' : 'active',
             children: done ? (
               <StepStatus tone="success">The other app now has access to {deviceName}.</StepStatus>
             ) : (
               <>
+                {scanned ? <RolePicker value={role} onChange={setRole} disabled={busy} /> : null}
                 {busy ? <StepStatus busy>Waiting for the other app</StepStatus> : !connected ? <StepStatus tone="warning">Connect to {deviceName} to allow access. The device must not be busy.</StepStatus> : null}
                 {scanned && error ? <StepError message={error} /> : null}
               </>

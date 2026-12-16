@@ -120,7 +120,7 @@ type Props = {
   info: DeviceHomeInfo
   onControls: (section?: 'software' | 'network') => void
   onRoutes: (route?: string) => void
-  onShare: () => void
+  onShare?: () => void
   personality: Personality
 }
 
@@ -249,10 +249,12 @@ export function DeviceHome({ info, onControls, onRoutes, onShare, personality }:
           <Settings size={16} />
           Settings
         </Button>
-        <Button onClick={onShare}>
-          <Share2 size={16} />
-          Share
-        </Button>
+        {onShare ? (
+          <Button onClick={onShare}>
+            <Share2 size={16} />
+            Share
+          </Button>
+        ) : null}
       </nav>
       {info.version || info.osVersion || info.software || info.car || (live && info.wifiName) ? <DeviceInfoCard info={info} live={live} onOpen={() => onControls('software')} /> : null}
     </div>

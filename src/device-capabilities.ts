@@ -16,6 +16,8 @@ export function deviceFeatures(capabilities?: DeviceCapabilities) {
   return {
     /** getCapabilities answered for this device. */
     known: !!capabilities,
+    /** The write role: settings, software, access, terminal. Assumed until getCapabilities answers. Read apps see Live, recordings, and navigation. */
+    write: !capabilities || capabilities.role === 'write',
     /** A program is installed. Null while unknown. */
     softwareInstalled: capabilities ? !!capabilities.software : null,
     programRunning: !!capabilities?.program,

@@ -15,7 +15,7 @@ test('device features stay off until a program registers their methods, while UI
     programSettings: false,
     show: { live: true, navigation: true, programSettings: true, parameters: true, telemetry: true, updates: true, drivingHome: true },
   })
-  const empty = deviceFeatures({ os, program: null, software: null })
+  const empty = deviceFeatures({ role: 'write', os, program: null, software: null })
   expect(empty).toMatchObject({
     known: true,
     softwareInstalled: false,
@@ -25,14 +25,14 @@ test('device features stay off until a program registers their methods, while UI
     onboarding: false,
     show: { live: false, navigation: false, programSettings: false, parameters: false, telemetry: false, updates: false, drivingHome: false },
   })
-  const stopped = deviceFeatures({ os, program: null, software })
+  const stopped = deviceFeatures({ role: 'write', os, program: null, software })
   expect(stopped).toMatchObject({
     softwareInstalled: true,
     programRunning: false,
     live: false,
     show: { live: true, navigation: true, programSettings: true, parameters: true, telemetry: true, updates: true, drivingHome: true },
   })
-  const partial = deviceFeatures({ os, program: { name: 'tool', methods: ['getParams', 'saveParams'] }, software })
+  const partial = deviceFeatures({ role: 'write', os, program: { name: 'tool', methods: ['getParams', 'saveParams'] }, software })
   expect(partial).toMatchObject({
     programRunning: true,
     programSettings: true,
@@ -42,16 +42,16 @@ test('device features stay off until a program registers their methods, while UI
     drivingHome: false,
     show: { live: false, navigation: false, programSettings: true, parameters: false, telemetry: false, updates: false, drivingHome: false },
   })
-  const noPages = deviceFeatures({ os, program: { name: 'tool', methods: ['acceptTerms', 'completeTraining', 'resetOnboarding'] }, software })
+  const noPages = deviceFeatures({ role: 'write', os, program: { name: 'tool', methods: ['acceptTerms', 'completeTraining', 'resetOnboarding'] }, software })
   expect(noPages.onboarding).toBe(false)
-  const full = deviceFeatures({ os, program: { name: 'openpilot', methods: Object.keys(DEVICE_METHODS) }, software })
+  const full = deviceFeatures({ role: 'write', os, program: { name: 'openpilot', methods: Object.keys(DEVICE_METHODS) }, software })
   expect(Object.entries(full).filter(([key]) => key !== 'show').every(([, value]) => value === true)).toBe(true)
   expect(Object.values(full.show).every((value) => value === true)).toBe(true)
 })
 
 test('getCapabilities lists the agent and program methods', () => {
-  const capabilities = { os, program: { name: 'tool', methods: ['getMessage'] }, software }
-  const bare = { os, program: null, software: null }
+  const capabilities = { role: 'write' as const, os, program: { name: 'tool', methods: ['getMessage'] }, software }
+  const bare = { role: 'write' as const, os, program: null, software: null }
   expect(hasDeviceMethod(bare, 'getNetworkState')).toBe(true)
   expect(hasDeviceMethod(bare, 'installSoftware')).toBe(true)
   // Service registration is device-level: the agent signs it without a program.
@@ -62,4 +62,11 @@ test('getCapabilities lists the agent and program methods', () => {
   // A newer agent method needs no app list.
   expect(hasDeviceMethod({ ...bare, os: { ...os, methods: ['futureMethod'] } }, 'futureMethod')).toBe(true)
   expect(hasDeviceMethod(undefined, 'getNetworkState')).toBe(false)
+})
+
+test('a read app has no write features', () => {
+  const read = deviceFeatures({ role: 'read', os, program: { name: 'openpilot', methods: ['setNavDestination', 'getNavigationState', 'clearNavDestination'] }, software })
+  expect(read.write).toBe(false)
+  expect(read.navigation).toBe(true)
+  expect(deviceFeatures({ role: 'write', os, program: null, software }).write).toBe(true)
 })

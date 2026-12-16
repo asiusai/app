@@ -45,7 +45,7 @@ type Props = {
   routeSelection: string
   onRoute: (route?: string) => void
   onSettings: (section?: 'software' | 'network') => void
-  onShare: () => void
+  onShare?: () => void
   /** Called after software was installed or removed. */
   onSoftwareChange: () => void
   /** getCapabilities failed, so program features stay hidden. */

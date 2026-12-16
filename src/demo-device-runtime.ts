@@ -134,7 +134,6 @@ const defaults = () => ({
   GsmApn: '',
   LongitudinalPersonality: 1,
   StorageUploadEnabled: true,
-  ShareDrivingData: false,
   HasAcceptedTerms: 'demo',
   CompletedTrainingVersion: 'demo',
   GithubUsername: '',
@@ -151,7 +150,7 @@ const defaults = () => ({
   OnroadCycleRequested: false,
 })
 const defaultUpdater = () => ({ UpdaterState: 'idle', UpdaterProgress: 0, UpdateAvailable: false, UpdaterFetchAvailable: false, UpdateFailedCount: 0, UpdaterAvailableBranches: ['master', 'staging'], LastUpdateException: '' })
-type Peer = { publicKey: string; label: string; createdAt: number }
+type Peer = { publicKey: string; label: string; createdAt: number; role: 'write' | 'read' | 'storage' }
 type StreamParams = { sdp: string; cameras: ('road' | 'wideRoad' | 'driver')[]; bridgeServicesOut: string[]; enabled?: boolean; inCar?: boolean }
 type Options = {
   publicKey: string
@@ -237,7 +236,7 @@ export class DemoDevice {
     if (busy) throw new DeviceRpcError(`Device is busy: ${busy}`, DEVICE_BUSY, { reason: busy })
   }
   addPeer(publicKey: string, label = 'Demo app') {
-    this.peers.set(publicKey, { publicKey, label, createdAt: Date.now() / 1000 })
+    this.peers.set(publicKey, { publicKey, label, createdAt: Date.now() / 1000, role: 'write' })
   }
   private parked() {
     if (this.driving) throw new Error('Turn DemoDriving off in Settings > Developer > Parameters first.')
@@ -484,7 +483,7 @@ export class DemoDevice {
       case 'getVersion':
         return this.snapshot().version
       case 'getCapabilities':
-        return { os: { version: OS_VERSION, methods: AGENT_METHODS }, program: this.installed ? { name: DEMO_PROGRAM, version: this.version, methods: PROGRAM_METHODS } : null, software: this.installed }
+        return { role: 'write', os: { version: OS_VERSION, methods: AGENT_METHODS }, program: this.installed ? { name: DEMO_PROGRAM, version: this.version, methods: PROGRAM_METHODS } : null, software: this.installed }
       case 'getSoftware':
         return { installed: this.installed, install: { state: this.installing ? 'installing' : this.installed ? 'installed' : 'idle' } }
       case 'installSoftware': {
@@ -617,6 +616,21 @@ export class DemoDevice {
       }
       case 'getAuthorizedPeers':
         return { peers: [...this.peers.values()] }
+      case 'setPeerRole': {
+        const peer = this.peers.get(p.publicKey)
+        if (!peer) throw new Error('This app is not authorized')
+        peer.role = p.role
+        this.options.changed()
+        return peer
+      }
+      case 'addStoragePeer': {
+        const existing = this.peers.get(p.publicKey)
+        if (existing && existing.role !== 'storage') throw new Error('This key already has device access. Change its role instead.')
+        const peer: Peer = { publicKey: p.publicKey, label: p.label, createdAt: existing?.createdAt ?? Date.now() / 1000, role: 'storage' }
+        this.peers.set(p.publicKey, peer)
+        this.options.changed()
+        return peer
+      }
       case 'removeAuthorizedPeer': {
         const removed = this.peers.delete(p.publicKey)
         this.options.changed()
@@ -657,7 +671,7 @@ export class DemoDevice {
       case 'completeTraining':
         this.parked()
         if (!this.setup().termsAccepted || p.version !== 'demo') throw new Error('Accept the current terms first')
-        Object.assign(this.params, { CompletedTrainingVersion: 'demo', RecordFront: p.recordFront, ShareDrivingData: p.shareDrivingData })
+        Object.assign(this.params, { CompletedTrainingVersion: 'demo', RecordFront: p.recordFront })
         this.options.changed()
         return this.setup()
       case 'resetOnboarding':

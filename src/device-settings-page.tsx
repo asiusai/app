@@ -10,6 +10,8 @@ export const DEVICE_SETTINGS_SECTIONS = [
   ['app-settings', 'App settings', Settings],
 ] as const
 
+const WRITE_SECTIONS = new Set<string>(['controls', 'network', 'access', 'software'])
+
 const DEVELOPER_TOOLS = [
   ['developer', 'Developer settings', Code2],
   ['params', 'Parameters', Variable],
@@ -20,11 +22,16 @@ const DEVELOPER_TOOLS = [
 export function SettingsMenu({ session }: { session: Pick<AppSession, 'setMode' | 'features'> }) {
   const { setMode, features } = session
   // Parameters and Cabana stay visible unless no software is installed or a running program omits them.
-  const tools = DEVELOPER_TOOLS.filter(([target]) => (target === 'params' ? features.show.parameters : target === 'cabana' ? features.show.live : true))
+  const tools = DEVELOPER_TOOLS.filter(([target]) =>
+    target === 'cabana' ? features.show.live : !features.write ? false : target === 'params' ? features.show.parameters : true,
+  )
+  // A read app (a car screen) has app settings and Cabana only. The device decides; this only hides what it refuses.
+  const sections = DEVICE_SETTINGS_SECTIONS.filter(([target]) => features.write || !WRITE_SECTIONS.has(target))
   return (
     <div className="settings-menu">
+      {features.write ? null : <p className="app-notice">This app can view this device and set the navigation. Ask the owner for full access to change settings.</p>}
       <div className="device-section-links">
-        {DEVICE_SETTINGS_SECTIONS.map(([target, label, Icon]) => (
+        {sections.map(([target, label, Icon]) => (
           <Button key={target} onClick={() => setMode(target)}>
             <span className="section-link-icon">
               <Icon size={20} />
@@ -36,6 +43,7 @@ export function SettingsMenu({ session }: { session: Pick<AppSession, 'setMode' 
           </Button>
         ))}
       </div>
+      {tools.length ? (
       <section className="device-settings-section" aria-labelledby="developer-tools">
         <h2 id="developer-tools">Developer</h2>
         <div className="device-section-links">
@@ -52,6 +60,7 @@ export function SettingsMenu({ session }: { session: Pick<AppSession, 'setMode' 
           ))}
         </div>
       </section>
+      ) : null}
     </div>
   )
 }

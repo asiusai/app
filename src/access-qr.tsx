@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AppClient, AppPeer } from './app-client.ts'
 import { shortKey } from './app-state.ts'
+import { type InviteRole, RolePicker } from './access-roles.tsx'
 import { AccessShareSession, accessShareUrl, parseAccessShareUrl, ScreenPairingSession } from './screen-pairing.ts'
 import { PairingQRCode, QRScanner } from './pairing-qr.tsx'
 import { SetupSteps, StepError, StepStatus } from './setup-steps.tsx'
@@ -12,6 +13,7 @@ export function ShareAccessQR({ client, device, enabled }: { client: AppClient; 
   const [generation, setGeneration] = useState(0)
   const [expired, setExpired] = useState(false)
   const [used, setUsed] = useState(false)
+  const [role, setRole] = useState<InviteRole>('write')
   // biome-ignore lint/correctness/useExhaustiveDependencies: explicitly replace an expired or consumed invitation
   useEffect(() => {
     let current = true
@@ -21,7 +23,7 @@ export function ShareAccessQR({ client, device, enabled }: { client: AppClient; 
     setUsed(false)
     let session: AccessShareSession | undefined
     if (enabled) {
-      session = new AccessShareSession(client, device, (used) => {
+      session = new AccessShareSession(client, device, role, (used) => {
         if (current) {
           setUrl('')
           setUsed(used)
@@ -40,17 +42,22 @@ export function ShareAccessQR({ client, device, enabled }: { client: AppClient; 
       current = false
       session?.close()
     }
-  }, [client, device, enabled, generation])
+  }, [client, device, enabled, generation, role])
   const failed = !!error || expired
   return (
     <div className="setup-page">
       <SetupSteps
         label="Access sharing steps"
         steps={[
+          {
+            title: 'Choose access',
+            state: used ? 'done' : 'active',
+            children: used ? null : <RolePicker value={role} onChange={setRole} />,
+          },
           { title: 'Open Scan QR in the other app', detail: 'In the other app, open With QR code > Scan QR.', state: used ? 'done' : 'active' },
           {
             title: 'Scan this code',
-            detail: 'The code works once, for 5 minutes. It gives full access to this device.',
+            detail: 'The code works once, for 5 minutes.',
             state: used ? 'done' : failed ? 'error' : enabled ? 'active' : 'todo',
             children: !enabled ? (
               <StepStatus tone="warning">Connect to the device to share access. The device must not be busy.</StepStatus>
@@ -156,7 +163,7 @@ export function ReceiveAccessQR({ client, initialUrl, onPaired }: { client: AppC
           },
           {
             title: 'Connect',
-            detail: 'Tap Connect. This app gets access to cameras, recordings, and settings.',
+            detail: 'Tap Connect. The other app chose what this app can do on the device.',
             state: error && errorStep === 2 ? 'error' : device ? 'active' : 'todo',
             children: device ? (
               <>
