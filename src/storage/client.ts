@@ -26,6 +26,7 @@ import {
 import { canonicalJSON as stableBody } from './crypto.ts'
 import type { StorageIdentity, StorageReader } from './key-wrap.ts'
 import { signIdentity } from '../device/session.ts'
+import { STORAGE_PROTOCOL } from '../protocols.ts'
 
 export type StorageClientOptions = {
   baseUrl: string
@@ -122,7 +123,7 @@ export class StorageClient {
     const routes = await Promise.all(
       page.entries.map(async (entry) => {
         if (entry.expired && entry.routeId) {
-          return { v: 2, owner, routeId: entry.routeId, summary: { version: 1, routeId: entry.routeId, status: 'deleted', startTime: null }, etag: entry.etag, createdAt: 0, updatedAt: entry.updatedAt }
+          return { v: STORAGE_PROTOCOL, owner, routeId: entry.routeId, summary: { version: 1, routeId: entry.routeId, status: 'deleted', startTime: null }, etag: entry.etag, createdAt: 0, updatedAt: entry.updatedAt }
         }
         const key = `${owner}/${entry.path}`
         const cached = this.summaries.get(key)
@@ -137,7 +138,7 @@ export class StorageClient {
         this.summaries.delete(key)
         this.summaries.set(key, { etag: entry.etag, summary })
         if (this.summaries.size > 200) this.summaries.delete(this.summaries.keys().next().value!)
-        return { v: 2, owner, routeId: summary.routeId, summary, etag: entry.etag, createdAt: summary.startTime ?? 0, updatedAt: entry.updatedAt, ...(isPlain(entry) ? { encryption: NO_ENCRYPTION } : {}) }
+        return { v: STORAGE_PROTOCOL, owner, routeId: summary.routeId, summary, etag: entry.etag, createdAt: summary.startTime ?? 0, updatedAt: entry.updatedAt, ...(isPlain(entry) ? { encryption: NO_ENCRYPTION } : {}) }
       }),
     )
     return RouteListResponse.parse({ owner, routes, cursor: page.cursor })
@@ -367,7 +368,7 @@ export class StorageOwnerClient extends StorageClient {
       unwrapKey: (document, keyId) => unwrapAccessKey({ document, keyId, identity: options.identity }),
       request: async (method, path, body) => {
         const proof = {
-          v: 2,
+          v: STORAGE_PROTOCOL,
           scope: 'asius-storage-request-pq-v1',
           identity: options.identity.publicKey,
           signingKey: options.identity.signingPublicKey,

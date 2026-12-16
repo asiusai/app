@@ -31,16 +31,9 @@ class CarDeviceTest {
         assertNull(CarDeviceState.from(event().put("receivedAt", System.currentTimeMillis() - 6000), connected).metric)
         assertEquals("Unavailable", CarDeviceState.from(null, connected).health)
     }
-    @Test fun absentGpuIsAStatusAndStaleStateDoesNotInventFaults() {
+    @Test fun staleStateDoesNotInventFaults() {
         val event = event()
-        val device = event.getJSONObject("payload").getJSONObject("services").getJSONObject("deviceState")
-        device.put("chestnutPresent", false)
-        val state = CarDeviceState.from(event, link(bluetooth = true))
-        assertEquals(false, state.gpu)
-        assertTrue(state.notices.isEmpty())
-        device.put("chestnutPresent", true)
-        assertEquals(true, CarDeviceState.from(event, link(internet = true)).gpu)
-        assertNull(CarDeviceState.from(event, link()).gpu)
+        assertTrue(CarDeviceState.from(event, link(bluetooth = true)).notices.isEmpty())
         assertTrue(CarDeviceState.from(event, link()).notices.isEmpty())
     }
     @Test fun criticalDrivingAlertsAndFailedProcessesAreVisibleWithoutNormalBrakeWarnings() {

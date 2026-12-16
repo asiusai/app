@@ -1,5 +1,6 @@
 import { base58ToBytes, bytesToBase58, fromBase64Url, toBase64Url } from './device/crypto'
 import { BLE_MAX_MESSAGE_BYTES } from './bluetooth-framing'
+import { BLUETOOTH_PROTOCOL, SESSION_PROTOCOL } from './protocols.ts'
 
 // Compact Bluetooth representation of the authenticated v7 envelope.
 // Signatures and AEAD still authenticate the complete, unchanged session object.
@@ -13,11 +14,11 @@ function check(condition: unknown): asserts condition {
 
 export const encodeBleMessage = (text: string): Uint8Array => {
   const outer = JSON.parse(text)
-  if (outer.type === 'hello' && outer.v === 1) return encoder.encode(text)
+  if (outer.type === 'hello' && outer.v === BLUETOOTH_PROTOCOL) return encoder.encode(text)
   check(outer.type === 'peer' && typeof outer.payload === 'string')
   const value = JSON.parse(outer.payload)
   const kind = types.indexOf(value.type)
-  check(kind >= 0 && value.v === 7 && value.transport === 'bluetooth' && value.from === outer.from && value.to === outer.to)
+  check(kind >= 0 && value.v === SESSION_PROTOCOL && value.transport === 'bluetooth' && value.from === outer.from && value.to === outer.to)
   const parts = [new Uint8Array([MAGIC, kind + 1]), base58ToBytes(value.from), base58ToBytes(value.to)]
   const add = (field: string, size?: number) => {
     check(typeof value[field] === 'string')
@@ -52,7 +53,7 @@ export const decodeBleMessage = (packet: Uint8Array): string => {
   if (packet[0] !== MAGIC) {
     const text = decoder.decode(packet)
     const value = JSON.parse(text)
-    check(value.type === 'hello' && value.v === 1)
+    check(value.type === 'hello' && value.v === BLUETOOTH_PROTOCOL)
     return text
   }
   const kind = packet[1] - 1
@@ -65,7 +66,7 @@ export const decodeBleMessage = (packet: Uint8Array): string => {
     return result
   }
   const from = bytesToBase58(take(32)), to = bytesToBase58(take(32))
-  const value: Record<string, string | number> = { v: 7, type: types[kind], from, to, transport: 'bluetooth' }
+  const value: Record<string, string | number> = { v: SESSION_PROTOCOL, type: types[kind], from, to, transport: 'bluetooth' }
   const read = (field: string, size: number) => { value[field] = toBase64Url(take(size)) }
   if (kind === 2) {
     read('sid', 48)

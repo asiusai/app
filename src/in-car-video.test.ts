@@ -141,7 +141,7 @@ test('live telemetry and camera selection share the video-only peer connection',
   const app = {
     callMethod: async (_: string, method: string, params: unknown) => {
       methods.push(method)
-      expect(params).toMatchObject({ cameras: ['driver'], bridge_services_out: [], inCar: true })
+      expect(params).toMatchObject({ cameras: ['driver'], bridgeServicesOut: [], inCar: true })
       expect(params).not.toHaveProperty('cabana')
       expect(params).not.toHaveProperty('privateLive')
       return { sdp: 'answer', type: 'answer' }

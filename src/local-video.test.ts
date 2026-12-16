@@ -3,7 +3,7 @@ import type { AppClient } from './app-client.ts'
 import { LocalVideoConnection } from './local-video.ts'
 
 const details = { ssid: 'Asius-Live-test', password: 'test-password-only', lease: 'a'.repeat(48), address: '192.168.43.1' }
-const request = { sdp: 'offer', cameras: ['road' as const], bridge_services_out: [], inCar: true }
+const request = { sdp: 'offer', cameras: ['road' as const], bridgeServicesOut: [], inCar: true }
 
 function setup() {
   const calls: [string, unknown][] = []

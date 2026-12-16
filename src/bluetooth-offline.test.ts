@@ -37,22 +37,15 @@ it('carries authenticated status, settings, access, upload requests and terminal
   })
   app.peers[device.publicKey] = { publicKey: device.publicKey }
   const results: Record<string, unknown> = {
-    saveParams: { IsMetric: 'ok' },
+    saveParams: null,
     getNetworkState: {
-      capabilities: { hotspot: false, cellular: false },
-      currentNetworkMetered: 0,
-      gsmApn: '',
-      gsmMetered: false,
-      gsmRoaming: false,
+      networkType: 'none',
+      metered: 'default',
+      wifi: { ssid: null, status: 'disconnected' },
+      networks: [],
+      operation: { action: '', ssid: '', state: 'idle', error: '', updatedAt: 0 },
       localIp: '',
       localIps: [],
-      networkMetered: false,
-      networkType: 0,
-      networks: [],
-      tetheringActive: false,
-      tetheringPassword: '',
-      tetheringSsid: '',
-      wifi: {},
     },
     getParams: { UpdaterState: 'idle' },
     getAuthorizedPeers: { peers: [{ publicKey: app.publicKey }] },
@@ -61,20 +54,20 @@ it('carries authenticated status, settings, access, upload requests and terminal
   const received: any[] = []
   const verificationErrors: string[] = []
   device.onerror = bluetooth.onerror = (error) => verificationErrors.push(error)
-  app.athena.sendText = async () => {
+  app.relay.sendText = async () => {
     throw new Error('Internet must not be used')
   }
   device.onmessage = (text, from) => {
     const body = JSON.parse(text)
     received.push(body)
-    const reply = body.type === 'ble-session' ? { type: 'ble-session', ready: true, requestId: body.requestId } : body.type === 'event' ? body : { jsonrpc: '2.0', id: body.id, result: results[body.method] }
+    const reply = body.type === 'ble-session' ? { type: 'ble-session', ready: true, id: body.id } : body.type === 'event' ? body : { jsonrpc: '2.0', id: body.id, result: results[body.method] }
     void device.sendText(from, JSON.stringify(reply))
   }
   try {
     expect(app.transportConnected('web')).toBe(false)
     await app.startBleSession(bluetooth)
     app.attachTransport(bluetooth)
-    expect(await app.callMethod(device.publicKey, 'saveParams', { params_to_update: { IsMetric: true } })).toEqual(results.saveParams)
+    expect(await app.callMethod(device.publicKey, 'saveParams', { params: { IsMetric: true } })).toEqual(results.saveParams)
     for (const method of ['getNetworkState', 'getParams', 'getAuthorizedPeers', 'requestRouteUpload']) {
       expect(await app.callMethod(device.publicKey, method, method === 'getParams' ? { names: ['UpdaterState'] } : method === 'requestRouteUpload' ? { paths: ['route--0/qlog.zst'] } : undefined)).toEqual(results[method])
     }
@@ -94,7 +87,7 @@ it('carries authenticated status, settings, access, upload requests and terminal
     await app.sendEvent(device.publicKey, 'terminal', { action: 'open', session: 'test' })
     expect(await terminal).toEqual({ action: 'open', session: 'test' })
     const count = received.length
-    await expect(app.callMethod(device.publicKey, 'startStream', { sdp: 'test', cameras: [], bridge_services_out: ['can'] })).rejects.toThrow('Connect to the internet')
+    await expect(app.callMethod(device.publicKey, 'startStream', { sdp: 'test', cameras: [], bridgeServicesOut: ['can'] })).rejects.toThrow('Connect to the internet')
     expect(received).toHaveLength(count)
     expect(verificationErrors).toEqual([])
   } finally {

@@ -16,7 +16,7 @@ internal object EncryptedMessage {
         val value = header.get("n")
         require(value is Number && value.toDouble() == value.toLong().toDouble()) { "Invalid message counter" }
         val n = value.toLong()
-        require(n in 1 until (1L shl 20) && header.getInt("v") == 7 && header.getString("type") == "data") { "Invalid encrypted message" }
+        require(n in 1 until (1L shl 20) && header.getInt("v") == Protocols.SESSION && header.getString("type") == "data") { "Invalid encrypted message" }
         val nonce = java.nio.ByteBuffer.allocate(12).putLong(0).putInt(n.toInt()).array()
         return Cipher.getInstance("AES/GCM/NoPadding").run {
             init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
@@ -52,7 +52,7 @@ class SecureSession(private val identity: SessionCrypto, private val transport: 
     private fun bytes(value: Any) = SessionCrypto.canonical(value).toByteArray(Charsets.UTF_8)
     private fun digest(value: Any) = MessageDigest.getInstance("SHA-384").digest(bytes(value))
     private fun sign(value: JSONObject): JSONObject = value.put("sig", SessionCrypto.b64(identity.sign("asius-session-xwing-v1\n".toByteArray() + bytes(value))))
-    private fun hello(kind: String, peer: String, kem: ByteArray) = JSONObject().put("v", 7).put("type", kind).put("from", identity.publicKey).put("to", peer)
+    private fun hello(kind: String, peer: String, kem: ByteArray) = JSONObject().put("v", Protocols.SESSION).put("type", kind).put("from", identity.publicKey).put("to", peer)
         .put("transport", transport).put("nonce", SessionCrypto.b64(SessionCrypto.random(32))).put("kem", SessionCrypto.b64(kem)).put("key", identity.signingPublicKey)
     @Synchronized fun begin(peer: String): JSONObject {
         SessionCrypto.unbase58(peer); prune(); check(pending.size < 32) { "Too many pending sessions" }
@@ -72,7 +72,7 @@ class SecureSession(private val identity: SessionCrypto, private val transport: 
         check(usable(channel, size)) { "Session key usage limit reached" }
         channel.bytesUsed += size
         channel.created = now()
-        val header = JSONObject().put("v", 7).put("type", "data").put("from", identity.publicKey).put("to", peer).put("transport", transport).put("sid", channel.sid).put("n", ++channel.tx)
+        val header = JSONObject().put("v", Protocols.SESSION).put("type", "data").put("from", identity.publicKey).put("to", peer).put("transport", transport).put("sid", channel.sid).put("n", ++channel.tx)
         return EncryptedMessage.encrypt(channel.send, header, text)
     }
     @Synchronized fun receive(message: JSONObject): Result {
@@ -83,7 +83,7 @@ class SecureSession(private val identity: SessionCrypto, private val transport: 
             require(transport == "web" && usable(channel))
             return Result(peer, text = (channel.status ?: error("Status key is missing")).receive(message, now()), ready = true)
         }
-        require(message.getInt("v") == 7 && message.getString("to") == identity.publicKey && message.getString("transport") == transport && peer != identity.publicKey) { "Invalid session context" }
+        require(message.getInt("v") == Protocols.SESSION && message.getString("to") == identity.publicKey && message.getString("transport") == transport && peer != identity.publicKey) { "Invalid session context" }
         SessionCrypto.unbase58(peer)
         val type = message.getString("type")
         if (type == "data") {

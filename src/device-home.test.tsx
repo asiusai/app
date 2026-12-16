@@ -3,9 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { DeviceHome, DeviceIndicators, IssueBadge, deviceIssues, drivingNotices, lastConnected, type DeviceHomeInfo } from './device-home.tsx'
 import { DrivingAlert } from './driving-hud.tsx'
 import { deviceFeatures } from './device-capabilities.ts'
-import { OPENPILOT_METHODS } from './openpilot-methods.ts'
+import { DEVICE_METHODS } from './device-methods.ts'
 
-const programFeatures = deviceFeatures({ os: { version: '18.17' }, program: { name: 'openpilot', version: '0.11.2', methods: Object.keys(OPENPILOT_METHODS) }, software: { url: 'https://example.com/owner/program.git', branch: 'master' } })
+const programFeatures = deviceFeatures({ os: { version: '18.17', methods: [] }, program: { name: 'openpilot', version: '0.11.2', methods: Object.keys(DEVICE_METHODS) }, software: { url: 'https://example.com/owner/program.git', branch: 'master' } })
 
 const personality = { value: 1, disabled: false, onChange: () => {} }
 const render = (info: DeviceHomeInfo, selected: number | null = 1) =>
@@ -142,49 +142,16 @@ test('Home shows incomplete saved calibration while parked until live calibratio
   expect(render(info)).not.toContain('Calibration incomplete')
 })
 
-test('header indicators show Chestnut and recording only from fresh state', () => {
+test('header indicators show recording only from fresh state', () => {
   const info = current()
   info.liveState!.params = { RecordAudio: true }
-  info.liveState!.gpu = 'active'
-  info.liveState!.services!.deviceState = { started: true, chestnutPresent: true }
-  const html = render(info)
-  expect(html).toContain('Chestnut: big model running')
-  expect(html).toContain('Recording audio on the device')
-  info.liveState!.services!.deviceState = { started: false, chestnutPresent: false }
-  const parked = render(info)
-  expect(parked).not.toContain('Chestnut: big model running')
-  expect(parked).not.toContain('Recording audio on the device')
-  info.liveState!.services!.deviceState = { started: true, chestnutPresent: true }
+  info.liveState!.services!.deviceState = { started: true }
+  expect(render(info)).toContain('Recording audio on the device')
+  info.liveState!.services!.deviceState = { started: false }
+  expect(render(info)).not.toContain('Recording audio on the device')
+  info.liveState!.services!.deviceState = { started: true }
   info.liveState!.receivedAt! -= 10000
-  expect(render(info)).not.toContain('home-gpu')
-})
-
-test.each([
-  ['active', 'chestnut_green.png', 'big model running'],
-  ['loading', 'chestnut.png', 'loading big model'],
-  ['ready', 'chestnut.png', 'connected: ready'],
-  ['failed', 'chestnut_orange.png', 'error'],
-  ['uncompiled', 'chestnut_orange.png', 'model files missing'],
-  ['unknown', 'chestnut.png', 'status unavailable'],
-])('Chestnut state %s has a distinct accessible status', (gpu, icon, label) => {
-  const info = current()
-  info.liveState!.gpu = gpu
-  info.liveState!.services!.deviceState.chestnutPresent = true
-  const html = render(info)
-  expect(html).toContain(`/in-car/${icon}`)
-  expect(html).toContain(label)
-  expect(html.includes('home-gpu is-loading')).toBe(gpu === 'loading')
-})
-
-test('USB presence alone never shows Chestnut', () => {
-  const info = current()
-  const device = info.liveState!.services!.deviceState
-  device.usbState = { connected: true }
-  device.chestnutPresent = false
-  info.liveState!.gpu = 'disconnected'
-  expect(render(info)).not.toContain('home-gpu')
-  info.liveState!.gpu = 'failed'
-  expect(render(info)).toContain('chestnut_orange.png')
+  expect(render(info)).not.toContain('Recording audio on the device')
 })
 
 test('last connected describes how long ago the device reported', () => {
@@ -224,7 +191,7 @@ test('Home shows the connected Wi-Fi name and fresh device readings', () => {
 })
 
 test('Home without software shows no program rows, personality or update status', () => {
-  const info: DeviceHomeInfo = { connected: true, softwareUpdate: {}, software: null, program: null, features: deviceFeatures({ os: { version: '18.17' }, program: null, software: null }), osVersion: '18.17', liveState: { receivedAt: Date.now() } }
+  const info: DeviceHomeInfo = { connected: true, softwareUpdate: {}, software: null, program: null, features: deviceFeatures({ os: { version: '18.17', methods: [] }, program: null, software: null }), osVersion: '18.17', liveState: { receivedAt: Date.now() } }
   const html = render(info)
   expect(html).toContain('<dt>Software</dt><dd>None</dd>')
   expect(html).toContain('<dt>VamOS</dt><dd>18.17</dd>')

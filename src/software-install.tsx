@@ -3,7 +3,7 @@ import { AlertTriangle, Check, Download, FolderGit2, GitBranch, LoaderCircle, Pa
 import { SettingsField, SettingsInput } from './settings-fields.tsx'
 import { Button, Select } from './ui.tsx'
 import { busyMessage, busyReason, methodUnavailable } from './device-errors.ts'
-import type { SoftwareBranches, SoftwareInstall } from './openpilot-methods.ts'
+import type { SoftwareBranches, SoftwareInstall } from './device-methods.ts'
 import { softwareName } from './device-home.tsx'
 import './onboarding.css'
 
@@ -18,24 +18,19 @@ export const validRepository = (value: string) => {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+/** Device messages are for people: the app shows them as they are and matches only error codes. */
 export const installErrorMessage = (error: unknown) => {
   const busy = busyReason(error)
   if (busy) return busyMessage(busy)
   if (methodUnavailable(error)) return 'This device cannot install software. Update VamOS first.'
-  const text = message(error)
-  if (/launch\.sh/i.test(text)) return 'The repository has no launch.sh file in its root folder. The device removed the download.'
-  if (/clone|git|repository|not found|could not read|authentication/i.test(text)) return 'The device could not download the repository.'
-  return text
+  return message(error)
 }
 
 export const branchErrorMessage = (error: unknown) => {
   const busy = busyReason(error)
   if (busy) return busyMessage(busy)
   if (methodUnavailable(error)) return 'This device cannot read branches. Update VamOS first.'
-  const text = message(error)
-  if (/https:\/\/ Git repository URL|owner\/repository/i.test(text)) return 'Enter owner/repository or an https:// Git URL.'
-  if (/cannot read the repository|timed out/i.test(text)) return 'The device cannot read this repository. Check the name. The repository must be public, and the device must be online.'
-  return text
+  return message(error)
 }
 
 type Lookup = { repository: string } & ({ state: 'loading' } | { state: 'ready'; result: SoftwareBranches } | { state: 'error'; error: string; detail: string })

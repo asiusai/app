@@ -349,7 +349,7 @@ class DeviceSession private constructor(private val context: Context) {
             if (pair) {
                 val confirmation = CompletableDeferred<JSONObject>(); pairings[peer] = confirmation
                 try {
-                    send(peer, JSONObject().put("type", "ble-pair-request").put("publicKey", publicKey).put("storagePublicKey", recordingKeys!!.publicKey).put("requestId", UUID.randomUUID().toString()).put("label", "Android app").toString(), "bluetooth", true)
+                    send(peer, JSONObject().put("type", "ble-pair-request").put("publicKey", publicKey).put("storagePublicKey", recordingKeys!!.publicKey).put("id", UUID.randomUUID().toString()).put("label", "Android app").toString(), "bluetooth", true)
                     withTimeout(20000) { confirmation.await() }
                 } finally { pairings.remove(peer) }
             } else {
@@ -394,10 +394,10 @@ class DeviceSession private constructor(private val context: Context) {
         if (kind == "bluetooth") lastBleReceive = SystemClock.elapsedRealtime()
         emit("activity", JSONObject().put("kind", kind).put("peer", from))
         val message = JSONObject(text)
-        val id = message.optString("id").ifEmpty { message.optString("requestId") }
+        val id = message.optString("id")
         val waiting = pending[id]
         if (waiting != null && waiting.peer == from && waiting.kind == kind) {
-            if (message.has("error")) waiting.result.completeExceptionally(IllegalStateException(message.optJSONObject("error")?.optString("message") ?: message.optString("error")))
+            if (message.has("error")) waiting.result.completeExceptionally(DeviceRpcException.from(message.opt("error")))
             else if (message.optString("type") == "ble-session") { check(message.optBoolean("ready")); waiting.result.complete(true) }
             else if (message.optString("jsonrpc") == "2.0" && message.has("result")) waiting.result.complete(message.opt("result"))
             return
@@ -406,10 +406,14 @@ class DeviceSession private constructor(private val context: Context) {
             "pair-response" -> {
                 val confirmation = pairings[from] ?: return
                 check(message.getString("publicKey") == from)
-                val peer = JSONObject().put("publicKey", from).put("label", message.optString("name").ifEmpty { message.optString("device-type", "Device") }).put("deviceType", message.optString("device-type"))
+                val peer = JSONObject().put("publicKey", from).put("label", message.optString("name").ifEmpty { "Device" }).put("deviceType", message.optString("deviceType"))
                 peers.put(from, peer); persist(); confirmation.complete(peer); emit("paired", JSONObject().put("peer", peer))
             }
-            "ble-error" -> { pairings[from]?.completeExceptionally(IllegalStateException(message.optString("error"))); emit("pairError", message.put("from", from)) }
+            "ble-error" -> {
+                val error = DeviceRpcException.from(message.opt("error"))
+                pairings[from]?.completeExceptionally(error)
+                emit("pairError", JSONObject().put("from", from).put("message", error.message).put("code", error.code ?: JSONObject.NULL))
+            }
             "event" -> {
                 val name = message.getString("name")
                 if (name == "liveState" && !peers.has(from)) return
@@ -472,7 +476,7 @@ class DeviceSession private constructor(private val context: Context) {
     }
     private suspend fun request(peer: String, body: JSONObject, kind: String, timeout: Long, handshake: Boolean = false): Any? {
         val id = UUID.randomUUID().toString()
-        body.put(if (body.optString("type") == "ble-session") "requestId" else "id", id)
+        body.put("id", id)
         val result = CompletableDeferred<Any?>(); pending[id] = Pending(peer, kind, result)
         try {
             return withTimeout(timeout) {

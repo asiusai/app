@@ -1,11 +1,11 @@
-import { OPENPILOT_METHODS, type OpenpilotMethod, type OpenpilotParams, type OpenpilotResponse } from '../openpilot-methods.ts'
+import { DEVICE_METHODS, type DeviceMethod, type DeviceMethodParams, type DeviceMethodResult } from '../device-methods.ts'
 import type { TransportClient } from './transport.ts'
-import { DeviceRpcError } from '../device-errors.ts'
+import { rpcError } from '../device-errors.ts'
 
-type CallArgs<M extends OpenpilotMethod> = undefined extends OpenpilotParams<M> ? [params?: OpenpilotParams<M>, timeout?: number] : [params: OpenpilotParams<M>, timeout?: number]
-type Pending = { method: OpenpilotMethod; resolve: (result: never) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
+type CallArgs<M extends DeviceMethod> = undefined extends DeviceMethodParams<M> ? [params?: DeviceMethodParams<M>, timeout?: number] : [params: DeviceMethodParams<M>, timeout?: number]
+type Pending = { method: DeviceMethod; resolve: (result: never) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
 
-export const openpilot = (client: TransportClient, device: string) => {
+export const deviceRpc = (client: TransportClient, device: string) => {
   const pending = new Map<string, Pending>()
   const previousOnMessage = client.onmessage
 
@@ -22,20 +22,20 @@ export const openpilot = (client: TransportClient, device: string) => {
 
     clearTimeout(request.timer)
     pending.delete(message.id)
-    if (message.error) return request.reject(new DeviceRpcError(message.error.message ?? 'Device method failed', Number.isInteger(message.error.code) ? message.error.code : undefined))
+    if (message.error) return request.reject(rpcError(message.error) ?? new Error('Device method failed'))
 
     try {
-      request.resolve(OPENPILOT_METHODS[request.method].result.parse(message.result) as never)
+      request.resolve(DEVICE_METHODS[request.method].result.parse(message.result) as never)
     } catch (error) {
       request.reject(error instanceof Error ? error : new Error(String(error)))
     }
   }
   client.onmessage = onmessage
 
-  const call = <M extends OpenpilotMethod>(method: M, ...[params, timeout = 10_000]: CallArgs<M>): Promise<OpenpilotResponse<M>> => {
+  const call = <M extends DeviceMethod>(method: M, ...[params, timeout = 10_000]: CallArgs<M>): Promise<DeviceMethodResult<M>> => {
     // Tabs sharing an app identity receive the same device replies.
     const id = crypto.randomUUID()
-    const body = JSON.stringify({ jsonrpc: '2.0', id, method, params: OPENPILOT_METHODS[method].params.parse(params) })
+    const body = JSON.stringify({ jsonrpc: '2.0', id, method, params: DEVICE_METHODS[method].params.parse(params) })
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -58,7 +58,7 @@ export const openpilot = (client: TransportClient, device: string) => {
     if (client.onmessage === onmessage) client.onmessage = previousOnMessage
     for (const request of pending.values()) {
       clearTimeout(request.timer)
-      request.reject(new Error('OpenPilot client closed'))
+      request.reject(new Error('Device client closed'))
     }
     pending.clear()
   }

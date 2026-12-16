@@ -12,6 +12,17 @@ public struct SessionError: LocalizedError, Equatable {
     public init(_ message: String) { self.message = message }
     public var errorDescription: String? { message }
 }
+/** A JSON-RPC error from the device: the app matches on code (VamOS docs/agent.md), never on message. */
+public struct DeviceRpcError: LocalizedError {
+    public let code: Int?
+    public let message: String
+    public let data: Any?
+    public var errorDescription: String? { message }
+    static func from(_ value: Any?) -> DeviceRpcError {
+        let error = value as? SessionObject
+        return DeviceRpcError(code: error?["code"] as? Int, message: error?["message"] as? String ?? "Device method failed", data: error?["data"])
+    }
+}
 func require(_ condition: Bool, _ message: String) throws {
     if !condition { throw SessionError(message) }
 }

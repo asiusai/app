@@ -134,8 +134,8 @@ class CarController private constructor(context: Context) {
         if (busy || value(device) == null) return
         val selected = peer
         operation {
-            val result = core.call(selected, "saveParams", JSONObject().put("params_to_update", JSONObject().put(param, enabled)), 10000) as? JSONObject
-            check(result?.optString(param) == "ok") { "The device did not accept $label" }
+            // A failure is a JSON-RPC error; only telemetry confirms the value.
+            core.call(selected, "saveParams", JSONObject().put("params", JSONObject().put(param, enabled)), 10000)
             withTimeoutOrNull(5000) {
                 while (peer == selected && value(device) != enabled) delay(100)
             }

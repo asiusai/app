@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { decodeJWT, PairingToken } from '../device/helpers.ts'
-import { OPENPILOT_METHODS, type OpenpilotMethod } from '../openpilot-methods.ts'
+import { DEVICE_METHODS, type DeviceMethod } from '../device-methods.ts'
 import type { AppClient } from '../app-client.ts'
 import type { AppClientState, AppPeer, BluetoothConnectOptions, EventListener, RpcHandler, SessionOptions, TransportKind, TransportState } from './types.ts'
 import type { AuthService, AuthRequest } from './types.ts'
@@ -8,9 +8,10 @@ import { verifyPairingInvitation } from '../device/session.ts'
 import { fromBase64Url } from '../device/crypto.ts'
 import type { AccessDocument } from '../storage/schema.ts'
 import { serverUrls, type ServerUrls } from '../server-urls.ts'
+import { DeviceRpcError, rpcError } from '../device-errors.ts'
 
 type Snapshot = AppClientState & { publicKey: string; selected?: string; bluetoothDevices: Record<string, string>; web: TransportState; bluetooth: TransportState; events: SessionEvent[] }
-type SessionEvent = { type: string; name?: string; payload?: unknown; from?: string; peer?: AppPeer | string; kind?: TransportKind; text?: string; message?: string; receivedAt?: number; milliseconds?: number } & Partial<Snapshot>
+type SessionEvent = { type: string; name?: string; payload?: unknown; from?: string; peer?: AppPeer | string; kind?: TransportKind; text?: string; message?: string; code?: number | null; receivedAt?: number; milliseconds?: number } & Partial<Snapshot>
 type Identity = { identity: string }
 const native = registerPlugin<{
   hasIdentity(): Promise<{ exists: boolean }>
@@ -106,7 +107,7 @@ export class NativeClient implements AppClient {
       this.onevent?.(event.name, event.payload, event.from)
     } else if (event.type === 'message' && event.text && event.from) {
       void this.receiveMessage(event.text, event.from, event.kind).catch((error) => this.onerror?.(String(error)))
-    } else if (event.type === 'pairError' && event.from) this.onblepairerror?.({ from: event.from, error: event.message ?? 'Bluetooth pairing failed' })
+    } else if (event.type === 'pairError' && event.from) this.onblepairerror?.({ from: event.from, error: new DeviceRpcError(event.message ?? 'Bluetooth pairing failed', typeof event.code === 'number' ? event.code : undefined) })
     else if (event.type === 'error') this.onerror?.(event.message ?? 'Native session error')
   }
   private updateTransport(state: TransportState) {
@@ -158,7 +159,10 @@ export class NativeClient implements AppClient {
     return this.operations
   }
   connect = (url: string) => this.bridge.connect({ ...this.identity, url })
-  connectBluetooth = (options: BluetoothConnectOptions) => this.bridge.connectBluetooth({ ...this.identity, ...options })
+  connectBluetooth = (options: BluetoothConnectOptions) =>
+    this.bridge.connectBluetooth({ ...this.identity, ...options }).catch((error: unknown) => {
+      throw rpcError((error as { data?: { rpc?: unknown } })?.data?.rpc) ?? error
+    })
   transportConnected = (kind: TransportKind, peer?: string) => (kind === 'web' ? this.web.connected : this.bluetooth.connected && this.bluetooth.peer === peer)
   sendText = async (to: string, text: string, preferred?: TransportKind) => (await this.bridge.send({ ...this.identity, peer: to, text, preferred })).sent
   sendEvent = (to: string, name: string, payload?: unknown, preferred?: TransportKind) => this.sendText(to, JSON.stringify({ type: 'event', name, payload }), preferred)
@@ -209,10 +213,13 @@ export class NativeClient implements AppClient {
     return true
   }
   callMethod = async (peer: string, method: string, params?: unknown, timeout = 10000) => {
-    if (!(method in OPENPILOT_METHODS)) throw new Error(`Unknown OpenPilot method: ${method}`)
-    const schema = OPENPILOT_METHODS[method as OpenpilotMethod]
-    const { result } = await this.bridge.request({ ...this.identity, peer, method, params: schema.params.parse(params), timeout })
-    return schema.result.parse(result)
+    if (!(method in DEVICE_METHODS)) throw new Error(`Unknown device method: ${method}`)
+    const schema = DEVICE_METHODS[method as DeviceMethod]
+    const reply = await this.bridge.request({ ...this.identity, peer, method, params: schema.params.parse(params), timeout }).catch((error: unknown) => {
+      // The native session passes the device's JSON-RPC error as data.rpc ({code, message, data}).
+      throw rpcError((error as { data?: { rpc?: unknown } })?.data?.rpc) ?? error
+    })
+    return schema.result.parse(reply.result)
   }
   addMethod = (name: string, handler: RpcHandler) => this.handlers.set(name, handler)
   removeMethod = (name: string) => this.handlers.delete(name)

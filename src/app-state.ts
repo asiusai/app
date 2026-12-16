@@ -1,5 +1,5 @@
 import { type AppClient } from './app-client.ts'
-import type { DeviceCapabilities, OnboardingStatus, SoftwareInfo, SoftwareInstall } from './openpilot-methods.ts'
+import type { DeviceCapabilities, DeviceSettings, NetworkState, OnboardingStatus, OsUpdateState, SoftwareInfo, SoftwareInstall } from './device-methods.ts'
 import { saveClientState } from './client-storage.ts'
 import { pairingTokenFromUrl } from './screen-pairing.ts'
 import { relayUrl, serverUrls } from './server-urls.ts'
@@ -11,26 +11,24 @@ export const LAST_DEVICE_STORAGE_KEY = 'asius-last-device'
 
 export const RELAY_WS_URL = relayUrl(serverUrls.api)
 
-export const ATHENA_DEVICE_TIMEOUT_MS = 12_000
+export const RELAY_DEVICE_TIMEOUT_MS = 12_000
 
 export const saveClient = (client: AppClient) => void saveClientState(client).catch((error) => console.error('Failed to save app identity', error))
-
-export type OsUpdateState = { state?: string; phase?: string; progress?: number; version?: string; error?: string; [key: string]: unknown }
 
 /** Agent keys come from VamOS. The other keys come from the installed program and exist only while it runs. */
 export type LiveState = {
   busy?: string | null
   os?: { version?: string | null }
   osUpdate?: OsUpdateState | null
+  /** VamOS settings. Program params are in params. */
+  settings?: Partial<DeviceSettings>
   program?: { name: string; version?: string | null } | null
   software?: SoftwareInfo | null
   softwareInstall?: SoftwareInstall | null
   softwareUpdate?: SoftwareUpdateState
   onboarding?: OnboardingStatus
-  gpu?: string
   ts?: number
   receivedAt?: number
-  dongleId?: string
   deviceName?: string
   serial?: string
   version?: { fork?: string; version?: string; branch?: string; commit?: string; remote?: string }
@@ -42,33 +40,7 @@ export type LiveState = {
   authorizedPeers?: string[]
 }
 
-export type NetworkItem = {
-  ssid: string
-  strength: number
-  securityType: number
-  saved?: boolean
-  tethering?: boolean
-  connected?: boolean
-  connecting?: boolean
-  passwordRequired?: boolean
-}
-
-export type NetworkState = {
-  capabilities: { hotspot: boolean; cellular: boolean }
-  networkType?: number
-  networkMetered?: boolean
-  wifi?: { ssid?: string | null; status?: number }
-  networks?: NetworkItem[]
-  operation?: { action: string; ssid: string; state: string; error: string; updatedAt: number }
-  localIp?: string
-  localIps?: { interface: string; address: string }[]
-  currentNetworkMetered?: number
-  tetheringActive?: boolean
-  tetheringPassword?: string
-  gsmRoaming?: boolean
-  gsmMetered?: boolean
-  gsmApn?: string
-}
+export type { NetworkState }
 
 export type TailscaleState = {
   running: boolean
@@ -91,7 +63,7 @@ export type SoftwareUpdateState = Record<string, unknown>
 export type BlePairingState = {
   status: 'idle' | 'connecting' | 'waiting' | 'paired' | 'error'
   peer?: string
-  requestId?: string
+  id?: string
   expiresAt?: number
   error?: string
   errorDetail?: string

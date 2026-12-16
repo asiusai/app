@@ -197,7 +197,7 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
     }
     private inner class HomeScreen : ObservedScreen() {
         override fun stateKey() = listOf(controller.initialized, controller.label, controller.device.connection,
-            controller.device.gpu, controller.device.notices, controller.busy, controller.error,
+            controller.device.notices, controller.busy, controller.error,
             controller.state.fresh, controller.state.started, controller.state.destination, controller.state.metric,
             controller.state.instruction, controller.preview?.optDouble("distance"), controller.preview?.optDouble("duration"),
             controller.destinationName, navigating, hostStopped).joinToString("|")
@@ -260,8 +260,7 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
                     screenManager.popToRoot()
                 }).build())
             controller.device.notices.forEach { rows.addItem(noticeRow(it)) }
-            rows.addItem(Row.Builder().setTitle(controller.label).addText(controller.device.connection)
-                    .addText(controller.device.gpuLabel).build())
+            rows.addItem(Row.Builder().setTitle(controller.label).addText(controller.device.connection).build())
                 .addItem(Row.Builder().setTitle("Use km/h").addText("Speed and distance units")
                     .setToggle(Toggle.Builder { enabled -> controller.setMetric(enabled) }.setChecked(controller.device.metric != false)
                         .setEnabled(!controller.busy && controller.device.metric != null).build()).build())

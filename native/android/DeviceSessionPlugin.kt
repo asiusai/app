@@ -1,6 +1,7 @@
 package ai.asius.app
 
 import ai.asius.app.core.BleLink
+import ai.asius.app.core.DeviceRpcException
 import ai.asius.app.core.DeviceSession
 import android.Manifest
 import android.annotation.SuppressLint
@@ -43,6 +44,11 @@ class DeviceSessionPlugin : Plugin() {
     private fun run(call: PluginCall, operation: suspend () -> JSONObject?) {
         session.scope.launch {
             try { val result = operation(); if (result == null) call.resolve() else call.resolve(JSObject(result.toString())) }
+            catch (error: DeviceRpcException) {
+                // JavaScript matches on the JSON-RPC code (src/device-errors.ts).
+                val rpc = JSONObject().put("code", error.code ?: JSONObject.NULL).put("message", error.message).put("data", error.data ?: JSONObject.NULL)
+                call.reject(error.message, error.code?.toString(), error, JSObject().put("rpc", JSObject(rpc.toString())))
+            }
             catch (error: Exception) { call.reject(error.message ?: "Device session operation failed") }
         }
     }

@@ -2,7 +2,7 @@ import { LiveStateDecoder } from './live-state.ts'
 import { LiveStateTiming } from './live-state-timing.ts'
 import { NavigationProxy } from './navigation-proxy.ts'
 import { BluetoothClient, type BluetoothTransportFactory } from '../device/bluetooth.ts'
-import { AthenaClient } from '../device/client.ts'
+import { RelayClient } from '../device/client.ts'
 import { decodeJWT, PairingToken, parseJSON } from '../device/helpers.ts'
 import { verifyPairingInvitation } from '../device/session.ts'
 import type { WebIdentity } from './web-identity.ts'
@@ -11,20 +11,21 @@ import { serviceUrl, webAuthorization } from './auth-request.ts'
 import type { AuthService, AuthRequest } from './types.ts'
 import { unwrapAccessKey } from '../storage/crypto.ts'
 import type { AccessDocument } from '../storage/schema.ts'
-import { openpilot } from '../device/openpilot.ts'
+import { deviceRpc } from '../device/rpc.ts'
 import type { TransportClient } from '../device/transport.ts'
-import { OPENPILOT_METHODS, type OpenpilotMethod } from '../openpilot-methods.ts'
+import { DEVICE_METHODS, type DeviceMethod } from '../device-methods.ts'
 import { z } from 'zod'
 import { appLabel } from '../app-label.ts'
+import { rpcError, type DeviceRpcError } from '../device-errors.ts'
 import { relayUrl, serverUrls } from '../server-urls.ts'
 
 const PairResponse = z.object({
   type: z.literal('pair-response'),
   publicKey: z.string(),
-  'device-type': z.string().optional(),
+  deviceType: z.string().optional(),
   name: z.string().optional(),
 })
-const BleError = z.object({ type: z.literal('ble-error'), requestId: z.string().optional(), error: z.string() })
+const BleError = z.object({ type: z.literal('ble-error'), id: z.string().nullish(), error: z.object({ code: z.number().optional(), message: z.string(), data: z.unknown().optional() }) })
 const BlePong = z.object({ type: z.literal('ble-pong'), id: z.string() })
 const Event = z.object({ type: z.literal('event'), name: z.string(), payload: z.unknown().optional() })
 const WEB_DEVICE_IDLE_MS = 5000
@@ -47,11 +48,11 @@ export class WebAppClient {
   private relayUrl = relayUrl(serverUrls.api)
 
   configure = (options: SessionOptions) => {
-    if (this.options?.peer && this.options.peer !== options.peer) this.athena.closeRoom(this.options.peer)
+    if (this.options?.peer && this.options.peer !== options.peer) this.relay.closeRoom(this.options.peer)
     if (!options.relay || (this.options && this.options.relay !== options.relay)) this.close('web')
     this.options = options
     // QR pairing can open the device room before the UI selects that device.
-    if (options.peer && this.peers[options.peer] && this.athena.connectedTo(options.peer)) {
+    if (options.peer && this.peers[options.peer] && this.relay.connectedTo(options.peer)) {
       this.webConnectedAt = performance.now()
       this.ontransportchange?.({ kind: 'web', peer: options.peer, connected: true, connecting: false })
     }
@@ -118,7 +119,7 @@ export class WebAppClient {
     this.webProbe = { peer: options.peer, started: now }
     // Probe the device through the relay even when Bluetooth is connected.
     // Authenticated traffic cancels the probe; the watchdog also bounds a stalled send.
-    void this.getRpc(this.athena, options.peer)
+    void this.getRpc(this.relay, options.peer)
       .call('echo', { s: crypto.randomUUID() }, WEB_PROBE_TIMEOUT_MS)
       .catch(() => {})
   }
@@ -141,7 +142,7 @@ export class WebAppClient {
       if (!transport.deviceId) throw new Error('Bluetooth device identifier is missing')
       if (startPairing) {
         await new Promise<AppPeer>((resolve, reject) => {
-          const requestId = crypto.randomUUID()
+          const id = crypto.randomUUID()
           const timer = setTimeout(() => {
             this.pairing.delete(publicKey)
             reject(new Error('The device did not confirm Bluetooth pairing.'))
@@ -158,7 +159,7 @@ export class WebAppClient {
               reject(error)
             },
           })
-          void this.sendBlePairRequest(transport, requestId).then(
+          void this.sendBlePairRequest(transport, id).then(
             (sent) => {
               if (!sent) this.pairing.get(publicKey)?.reject(new Error('Could not send the Bluetooth pairing request'))
             },
@@ -185,7 +186,7 @@ export class WebAppClient {
   onmessage?: (message: string, from: string) => void
   onevent?: EventListener
   onpair?: (peer: AppPeer) => void
-  onblepairerror?: (error: { from: string; requestId?: string; error: string }) => void
+  onblepairerror?: (error: { from: string; id?: string; error: DeviceRpcError }) => void
   onblelatency?: (peer: string, milliseconds: number) => void
   ontransportchange?: (state: TransportState) => void
   onpeeractivity?: (kind: TransportKind, peer: string) => void
@@ -199,19 +200,19 @@ export class WebAppClient {
     callMethod: (peer, method, params) => (this.peers[peer] ? this.callMethod(peer, method, params) : Promise.reject(new Error('Unknown device'))),
   })
   private handlers = new Map<string, RpcHandler>()
-  private rpc = new Map<string, ReturnType<typeof openpilot>>()
+  private rpc = new Map<string, ReturnType<typeof deviceRpc>>()
   private clockSyncs = new Map<string, number>()
   private blePings = new Map<string, { id: string; sentAt: number }>()
   private pairing = new Map<string, { resolve: (peer: AppPeer) => void; reject: (error: Error) => void }>()
 
   private constructor(
-    readonly athena: AthenaClient,
+    readonly relay: RelayClient,
     readonly identity: WebIdentity,
     peers: Record<string, AppPeer> = {},
   ) {
     this.peers = Object.fromEntries(Object.entries(peers).map(([publicKey, peer]) => [publicKey, { publicKey, label: peer.label, createdAt: peer.createdAt, deviceType: peer.deviceType }]))
-    this.listen(athena, 'web')
-    athena.onclose = (peer) => {
+    this.listen(relay, 'web')
+    relay.onclose = (peer) => {
       if (this.webProbe?.peer === peer) this.webProbe = undefined
       this.webActivity.delete(peer)
       for (const [key, api] of [...this.rpc].reverse()) {
@@ -223,15 +224,15 @@ export class WebAppClient {
     }
   }
 
-  static fromIdentity = (identity: WebIdentity, peers: Record<string, AppPeer> = {}) => new WebAppClient(new AthenaClient(identity), identity, peers)
+  static fromIdentity = (identity: WebIdentity, peers: Record<string, AppPeer> = {}) => new WebAppClient(new RelayClient(identity), identity, peers)
   static fromRandomKeys = async () => WebAppClient.fromIdentity(await createStorageIdentity())
 
   get publicKey() {
-    return this.athena.publicKey
+    return this.relay.publicKey
   }
 
   get ws() {
-    return this.athena.ws
+    return this.relay.ws
   }
 
   get label() {
@@ -241,7 +242,7 @@ export class WebAppClient {
   connect = async (url: string) => {
     if (!url) throw new Error('Relay is disabled. Use Bluetooth.')
     this.relayUrl = url
-    await this.athena.connect(url, this.options?.peer || undefined)
+    await this.relay.connect(url, this.options?.peer || undefined)
     this.webConnectedAt = performance.now()
     this.webActivity.clear()
     // Devices publish only after the app proves possession of fresh session keys.
@@ -250,10 +251,10 @@ export class WebAppClient {
   }
 
   openRelayRoom = async (peer: string, invitation?: string, handoff = false) => {
-    await this.athena.connect(this.options?.relay ?? this.relayUrl)
-    await this.athena.openRoom(peer, invitation, handoff)
+    await this.relay.connect(this.options?.relay ?? this.relayUrl)
+    await this.relay.openRoom(peer, invitation, handoff)
   }
-  closeRelayRoom = (peer: string) => this.athena.closeRoom(peer)
+  closeRelayRoom = (peer: string) => this.relay.closeRoom(peer)
 
   createBluetooth = async (factory: BluetoothTransportFactory) => {
     const client = new BluetoothClient(this.identity, factory)
@@ -273,12 +274,12 @@ export class WebAppClient {
     this.bluetooth.set(client.peer, client)
   }
 
-  transportConnected = (kind: TransportKind, peer?: string) => (kind === 'web' ? (peer ? this.athena.connectedTo(peer) : this.athena.connected) : !!peer && this.bluetooth.get(peer)?.connected === true)
+  transportConnected = (kind: TransportKind, peer?: string) => (kind === 'web' ? (peer ? this.relay.connectedTo(peer) : this.relay.connected) : !!peer && this.bluetooth.get(peer)?.connected === true)
 
   sendText = (to: string, text: string, preferred?: TransportKind) => {
     const bluetooth = this.bluetooth.get(to)
     if (preferred !== 'web' && bluetooth?.connected) return bluetooth.sendText(to, text)
-    if (preferred !== 'bluetooth') return this.athena.sendText(to, text)
+    if (preferred !== 'bluetooth') return this.relay.sendText(to, text)
     return Promise.resolve(false)
   }
 
@@ -291,12 +292,12 @@ export class WebAppClient {
 
   sendPairRequest = (to: string, pairToken: string) => this.sendText(to, JSON.stringify({ type: 'pair-request', publicKey: this.publicKey, storagePublicKey: this.identity.storagePublicKey, pairToken, label: this.label }), 'web')
 
-  sendBlePairRequest = (transport: BluetoothClient, requestId: string) =>
-    transport.sendText(transport.peer!, JSON.stringify({ type: 'ble-pair-request', publicKey: this.publicKey, storagePublicKey: this.identity.storagePublicKey, requestId, label: this.label }))
+  sendBlePairRequest = (transport: BluetoothClient, id: string) =>
+    transport.sendText(transport.peer!, JSON.stringify({ type: 'ble-pair-request', publicKey: this.publicKey, storagePublicKey: this.identity.storagePublicKey, id, label: this.label }))
 
   startBleSession = (transport: BluetoothClient) =>
     new Promise<void>((resolve, reject) => {
-      const requestId = crypto.randomUUID()
+      const id = crypto.randomUUID()
       const previous = transport.onmessage
       const finish = (error?: Error) => {
         clearTimeout(timer)
@@ -306,16 +307,16 @@ export class WebAppClient {
       }
       const receive = (text: string, from: string) => {
         const body = parseJSON(text)
-        if (from === transport.peer && body?.requestId === requestId) {
+        if (from === transport.peer && body?.id === id) {
           if (body.type === 'ble-session' && body.ready === true) return finish()
-          if (body.type === 'ble-error') return finish(new Error(String(body.error)))
+          if (body.type === 'ble-error') return finish(rpcError(body.error) ?? new Error('Bluetooth authorization failed'))
         }
         previous?.(text, from)
       }
       const timer = setTimeout(() => finish(new Error('The device did not authorize the Bluetooth connection')), 10000)
       transport.onmessage = receive
       void transport
-        .sendText(transport.peer!, JSON.stringify({ type: 'ble-session', requestId }))
+        .sendText(transport.peer!, JSON.stringify({ type: 'ble-session', id }))
         .then((sent) => {
           if (!sent) finish(new Error('Could not start the Bluetooth session'))
         })
@@ -394,7 +395,7 @@ export class WebAppClient {
   removePeer = (publicKey: string) => {
     if (!this.peers[publicKey]) return false
     delete this.peers[publicKey]
-    this.athena.closeRoom(publicKey)
+    this.relay.closeRoom(publicKey)
     this.clockSyncs.delete(publicKey)
     this.blePings.delete(publicKey)
     for (const kind of ['web', 'bluetooth']) {
@@ -409,19 +410,19 @@ export class WebAppClient {
   }
 
   callMethod = (to: string, method: string, params?: unknown, timeout = 10_000) => {
-    if (!(method in OPENPILOT_METHODS)) return Promise.reject(new Error(`Unknown OpenPilot method: ${method}`))
+    if (!(method in DEVICE_METHODS)) return Promise.reject(new Error(`Unknown device method: ${method}`))
     const networkOnly = method === 'startStream'
     if (networkOnly && !this.transportConnected('web')) return Promise.reject(new Error('Connect to the internet to watch live video.'))
-    const transport = !networkOnly && this.bluetooth.get(to)?.connected ? this.bluetooth.get(to)! : this.athena
+    const transport = !networkOnly && this.bluetooth.get(to)?.connected ? this.bluetooth.get(to)! : this.relay
     const api = this.getRpc(transport, to)
-    return (api.call as (method: OpenpilotMethod, params?: unknown, timeout?: number) => Promise<unknown>)(method as OpenpilotMethod, params, timeout)
+    return (api.call as (method: DeviceMethod, params?: unknown, timeout?: number) => Promise<unknown>)(method as DeviceMethod, params, timeout)
   }
 
   private getRpc = (transport: TransportClient, to: string) => {
-    const key = `${transport === this.athena ? 'web' : 'bluetooth'}:${to}`
+    const key = `${transport === this.relay ? 'web' : 'bluetooth'}:${to}`
     let api = this.rpc.get(key)
     if (!api) {
-      api = openpilot(transport, to)
+      api = deviceRpc(transport, to)
       this.rpc.set(key, api)
     }
     return api
@@ -456,7 +457,7 @@ export class WebAppClient {
     }
     if (kind !== 'bluetooth') {
       for (const pending of this.pairing.values()) pending.reject(new Error('Network connection closed during pairing'))
-      this.athena.close()
+      this.relay.close()
     }
     if (kind !== 'web') {
       for (const client of this.bluetooth.values()) void client.close()
@@ -490,7 +491,7 @@ export class WebAppClient {
     if (pairResponse.success && pairResponse.data.publicKey === from) {
       // A cancelled or expired network pairing must not save a late response.
       if (kind === 'web' && !this.pairing.has(from)) return
-      const peer = { publicKey: from, deviceType: pairResponse.data['device-type'], label: pairResponse.data.name?.trim() || deviceModelName(pairResponse.data['device-type']) }
+      const peer = { publicKey: from, deviceType: pairResponse.data.deviceType, label: pairResponse.data.name?.trim() || deviceModelName(pairResponse.data.deviceType) }
       this.peers[from] = { ...this.peers[from], ...peer }
       void this.syncClock(from)
       this.pairing.get(from)?.resolve(this.peers[from])
@@ -499,8 +500,9 @@ export class WebAppClient {
 
     const bleError = BleError.safeParse(body)
     if (bleError.success) {
-      this.pairing.get(from)?.reject(new Error(bleError.data.error))
-      return this.onblepairerror?.({ from, ...bleError.data })
+      const error = rpcError(bleError.data.error)!
+      this.pairing.get(from)?.reject(error)
+      return this.onblepairerror?.({ from, id: bleError.data.id ?? undefined, error })
     }
 
     const blePong = BlePong.safeParse(body)

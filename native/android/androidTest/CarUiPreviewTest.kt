@@ -32,7 +32,7 @@ class CarUiPreviewTest {
                 val next = intent.getStringExtra("scene") ?: return
                 android.util.Log.i("CarUiPreview", "Scene: $next")
                 if (next == "stop") stopped.countDown()
-                else if (next in setOf("guidance", "home", "preview", "warning", "error", "gpu_off", "disconnected")) scene = next
+                else if (next in setOf("guidance", "home", "preview", "warning", "error", "disconnected")) scene = next
             }
         }
         instrumentation.runOnMainSync {
@@ -46,11 +46,10 @@ class CarUiPreviewTest {
         }
         val render = object : Runnable {
             override fun run() {
-                val event = JSONObject("""{"payload":{"params":{"IsMetric":true,"NavDestination":{"latitude":59.436,"longitude":24.751}},"version":{"version":"0.11.2","branch":"master"},"services":{"deviceState":{"started":true,"chestnutPresent":true,"somPowerDrawW":8.7,"cpuTempC":[49.0]},"peripheralState":{"voltage":13800},"gpsLocation":{"hasFix":true,"latitude":59.429657,"longitude":24.747566,"speed":15,"bearingDeg":27.26},"navInstruction":{"maneuverPrimaryText":"Tatari","maneuverSecondaryText":"Tallinn Airport","maneuverType":"turn","maneuverModifier":"right","maneuverDistance":59,"distanceRemaining":4340.982,"timeRemaining":703.831}}}}""")
+                val event = JSONObject("""{"payload":{"params":{"IsMetric":true,"NavDestination":{"latitude":59.436,"longitude":24.751}},"version":{"version":"0.11.2","branch":"master"},"services":{"deviceState":{"started":true,"somPowerDrawW":8.7,"cpuTempC":[49.0]},"peripheralState":{"voltage":13800},"gpsLocation":{"hasFix":true,"latitude":59.429657,"longitude":24.747566,"speed":15,"bearingDeg":27.26},"navInstruction":{"maneuverPrimaryText":"Tatari","maneuverSecondaryText":"Tallinn Airport","maneuverType":"turn","maneuverModifier":"right","maneuverDistance":59,"distanceRemaining":4340.982,"timeRemaining":703.831}}}}""")
                 event.put("receivedAt", System.currentTimeMillis())
                 val services = event.getJSONObject("payload").getJSONObject("services")
                 services.getJSONObject("gpsLocation").put("unixTimestampMillis", System.currentTimeMillis())
-                services.getJSONObject("deviceState").put("chestnutPresent", scene != "gpu_off")
                 services.put("carState", JSONObject().put("canValid", true).put("vEgo", 22.0).put("vEgoCluster", 22.8).put("vCruiseCluster", 90.0))
                 services.put("selfdriveState", JSONObject().put("enabled", true))
                 if (scene == "warning" || scene == "error") services.put("selfdriveState", JSONObject()

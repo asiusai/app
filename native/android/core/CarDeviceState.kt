@@ -8,10 +8,9 @@ import kotlin.math.roundToInt
 data class CarDeviceState(
     val connected: Boolean, val connection: String, val ignition: String,
     val software: String, val health: String,
-    val gpu: Boolean?, val notices: List<CarDeviceNotice>,
+    val notices: List<CarDeviceNotice>,
     val metric: Boolean?, val speed: Int?, val cruise: Int?,
 ) {
-    val gpuLabel get() = when (gpu) { true -> "big GPU connected"; false -> "big GPU disconnected"; null -> "big GPU unavailable" }
     companion object {
         fun from(event: JSONObject?, connection: JSONObject): CarDeviceState {
             val bluetooth = connection.optBoolean("bluetooth")
@@ -49,8 +48,7 @@ data class CarDeviceState(
             } + listOfNotNull(device?.optDouble("memoryTempC"))
             stat(temperatures.filter { it.isFinite() && it > 0 }.maxOrNull(), "°C")
             val ignition = when { device == null || !device.has("started") -> "Waiting for device status"; device.optBoolean("started") -> "Ignition on"; else -> "Ignition off" }
-            val gpu = device?.opt("chestnutPresent") as? Boolean
-            return CarDeviceState(connected, link, ignition, software, stats.joinToString(" · ").ifEmpty { "Unavailable" }, gpu, CarDeviceNotice.from(payload), metric, speed, cruise)
+            return CarDeviceState(connected, link, ignition, software, stats.joinToString(" · ").ifEmpty { "Unavailable" }, CarDeviceNotice.from(payload), metric, speed, cruise)
         }
     }
 }

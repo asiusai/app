@@ -1,30 +1,36 @@
 import { expect, test } from 'bun:test'
 import { deviceFeatures, hasDeviceMethod } from './device-capabilities.ts'
-import { OPENPILOT_METHODS } from './openpilot-methods.ts'
+import { AGENT_METHOD_SCHEMAS, DEVICE_METHODS } from './device-methods.ts'
+
+const os = { version: '18.17', methods: Object.keys(AGENT_METHOD_SCHEMAS) }
 
 const software = { url: 'https://example.com/owner/program.git', branch: 'main' }
 
 test('device features stay off until a program registers their methods', () => {
   expect(deviceFeatures(undefined)).toMatchObject({ known: false, softwareInstalled: null, live: false, navigation: false, programSettings: false })
-  const empty = deviceFeatures({ os: { version: '18.17' }, program: null, software: null })
+  const empty = deviceFeatures({ os, program: null, software: null })
   expect(empty).toMatchObject({ known: true, softwareInstalled: false, programRunning: false, drivingHome: false, updates: false, onboarding: false })
-  const stopped = deviceFeatures({ os: { version: '18.17' }, program: null, software })
+  const stopped = deviceFeatures({ os, program: null, software })
   expect(stopped).toMatchObject({ softwareInstalled: true, programRunning: false, live: false })
-  const partial = deviceFeatures({ os: { version: '18.17' }, program: { name: 'tool', methods: ['getParams', 'saveParams'] }, software })
+  const partial = deviceFeatures({ os, program: { name: 'tool', methods: ['getParams', 'saveParams'] }, software })
   expect(partial).toMatchObject({ programRunning: true, programSettings: true, parameters: false, live: false, navigation: false, drivingHome: false })
-  const noPages = deviceFeatures({ os: { version: '18.17' }, program: { name: 'tool', methods: ['acceptTerms', 'completeTraining', 'resetOnboarding'] }, software })
+  const noPages = deviceFeatures({ os, program: { name: 'tool', methods: ['acceptTerms', 'completeTraining', 'resetOnboarding'] }, software })
   expect(noPages.onboarding).toBe(false)
-  const full = deviceFeatures({ os: { version: '18.17' }, program: { name: 'openpilot', methods: Object.keys(OPENPILOT_METHODS) }, software })
+  const full = deviceFeatures({ os, program: { name: 'openpilot', methods: Object.keys(DEVICE_METHODS) }, software })
   expect(Object.values(full).every((value) => value === true)).toBe(true)
 })
 
-test('agent methods are always available', () => {
-  const capabilities = { os: { version: '18.17' }, program: { name: 'tool', methods: ['getMessage'] }, software }
-  expect(hasDeviceMethod(undefined, 'getNetworkState')).toBe(true)
-  expect(hasDeviceMethod(undefined, 'installSoftware')).toBe(true)
+test('getCapabilities lists the agent and program methods', () => {
+  const capabilities = { os, program: { name: 'tool', methods: ['getMessage'] }, software }
+  const bare = { os, program: null, software: null }
+  expect(hasDeviceMethod(bare, 'getNetworkState')).toBe(true)
+  expect(hasDeviceMethod(bare, 'installSoftware')).toBe(true)
   // Service registration is device-level: the agent signs it without a program.
-  expect(hasDeviceMethod(undefined, 'getServiceRegistration')).toBe(true)
-  expect(hasDeviceMethod(undefined, 'getOnboarding')).toBe(false)
-  expect(hasDeviceMethod(undefined, 'startStream')).toBe(false)
+  expect(hasDeviceMethod(bare, 'getServiceRegistration')).toBe(true)
+  expect(hasDeviceMethod(bare, 'getOnboarding')).toBe(false)
+  expect(hasDeviceMethod(bare, 'startStream')).toBe(false)
   expect(hasDeviceMethod(capabilities, 'getMessage')).toBe(true)
+  // A newer agent method needs no app list.
+  expect(hasDeviceMethod({ ...bare, os: { ...os, methods: ['futureMethod'] } }, 'futureMethod')).toBe(true)
+  expect(hasDeviceMethod(undefined, 'getNetworkState')).toBe(false)
 })

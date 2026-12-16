@@ -1,4 +1,5 @@
 import type { AppClient } from './app-client.ts'
+import { methodUnavailable } from './device-errors.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 import { hostedServerUrls, normalizeServerUrls, saveServerUrls, serverUrls, type ServerUrls } from './server-urls.ts'
 
@@ -11,8 +12,7 @@ async function callServiceMethod(client: Pick<AppClient, 'callMethod'>, device: 
   try {
     return await client.callMethod(device, method, params)
   } catch (error) {
-    // Native transports preserve the JSON-RPC message, but not its error code.
-    if (error instanceof Error && error.message === 'Method not found') throw new Error('Update VamOS before you enable Asius services.')
+    if (methodUnavailable(error)) throw new Error('Update VamOS before you enable Asius services.')
     throw error
   }
 }

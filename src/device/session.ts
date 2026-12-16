@@ -1,6 +1,7 @@
 import { base58ToBytes, fromBase64Url, toBase64Url, verifyMLDSA65 } from './crypto.ts'
 import { identityFromPublic, ml_dsa65, xwing, KEM_PUBLIC_BYTES, KEM_CIPHERTEXT_BYTES, signingKeyFromRoot } from './pqc.ts'
 import { StatusStream } from './status-stream.ts'
+import { SESSION_PROTOCOL } from '../protocols.ts'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -61,7 +62,7 @@ export async function encryptData(key: CryptoKey, header: Wire, text: string): P
   return { ...header, ciphertext: toBase64Url(new Uint8Array(ciphertext)) }
 }
 export async function decryptData(key: CryptoKey, message: Record<string, unknown>): Promise<string> {
-  if (message.v !== 7 || message.type !== 'data') throw new Error('Invalid encrypted message')
+  if (message.v !== SESSION_PROTOCOL || message.type !== 'data') throw new Error('Invalid encrypted message')
   const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: messageNonce(message.n), additionalData: buffer(bytes(dataHeader(message))) }, key, buffer(fromBase64Url(String(message.ciphertext))))
   return decoder.decode(plaintext)
 }
@@ -129,7 +130,7 @@ export class SecureSession {
     this.prune()
     if (this.pending.size >= 32) throw new Error('Too many pending sessions')
     const { key, kem } = await this.ephemeral()
-    const hello = await this.signed({ v: 7, type: 'hello', from: this.identity.publicKey, to: peer, transport: this.transport, nonce: toBase64Url(crypto.getRandomValues(new Uint8Array(32))), kem })
+    const hello = await this.signed({ v: SESSION_PROTOCOL, type: 'hello', from: this.identity.publicKey, to: peer, transport: this.transport, nonce: toBase64Url(crypto.getRandomValues(new Uint8Array(32))), kem })
     if (generation !== this.generation || revision !== this.revisions.get(peer)) { key.fill(0); throw new Error('Connection closed') }
     this.pending.get(peer)?.key.fill(0)
     this.pending.set(peer, { hello, key, created: this.now() })
@@ -150,7 +151,7 @@ export class SecureSession {
     channel.bytesUsed += encoder.encode(text).length
     channel.created = this.now()
     const n = ++channel.tx // Reserve synchronously before WebCrypto yields.
-    const header: Wire = { v: 7, type: 'data', from: this.identity.publicKey, to: peer, transport: this.transport, sid: channel.sid, n }
+    const header: Wire = { v: SESSION_PROTOCOL, type: 'data', from: this.identity.publicKey, to: peer, transport: this.transport, sid: channel.sid, n }
     return encryptData(channel.send, header, text)
   }
   async receive(input: unknown): Promise<{ peer: string; reply?: Wire; ready?: boolean; text?: string }> {
@@ -173,7 +174,7 @@ export class SecureSession {
       if (this.active.get(peer) !== channel) throw new Error('Status session changed')
       return { peer, text, ready: true }
     }
-    if (message.v !== 7 || message.to !== this.identity.publicKey || message.transport !== this.transport || message.from === message.to) throw new Error('Invalid session context')
+    if (message.v !== SESSION_PROTOCOL || message.to !== this.identity.publicKey || message.transport !== this.transport || message.from === message.to) throw new Error('Invalid session context')
     base58ToBytes(message.from)
     peer = message.from
     revision = this.revisions.get(peer)
@@ -216,7 +217,7 @@ export class SecureSession {
       if (this.candidates.size >= 32) throw new Error('Too many pending sessions')
       const { cipherText, sharedSecret } = xwing.encapsulate(fromBase64Url(message.kem))
       const welcome = await this.signed({
-        v: 7,
+        v: SESSION_PROTOCOL,
         type: 'welcome',
         from: this.identity.publicKey,
         to: peer,

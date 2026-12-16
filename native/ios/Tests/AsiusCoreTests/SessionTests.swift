@@ -31,9 +31,9 @@ import XCTest
         calls.append(message)
         guard answer else { return }
         if message["type"] as? String == "ble-session" {
-            try deliver(["type": "ble-session", "requestId": message["requestId"]!, "ready": true])
+            try deliver(["type": "ble-session", "id": message["id"]!, "ready": true])
         } else if message["type"] as? String == "ble-pair-request" {
-            try deliver(["type": "pair-response", "publicKey": peer, "name": "Test device", "device-type": "asius-v0"])
+            try deliver(["type": "pair-response", "publicKey": peer, "name": "Test device", "deviceType": "asius-v0"])
         } else if message["method"] != nil {
             let result: Any = (message["params"] as? SessionObject)?["s"] ?? NSNull()
             try deliver(["jsonrpc": "2.0", "id": message["id"]!, "result": result])
@@ -190,7 +190,7 @@ final class SessionTests: XCTestCase {
         }
         let request = try XCTUnwrap(device.calls.first { $0["method"] as? String == "setNavDestination" })
         pending.cancel()
-        try device.deliver(["jsonrpc": "2.0", "id": request["id"]!, "result": ["success": true]])
+        try device.deliver(["jsonrpc": "2.0", "id": request["id"]!, "result": NSNull()])
         do { try await pending.value; XCTFail("Late reply resumed cancelled selection") }
         catch { XCTAssertTrue(error is CancellationError) }
         session.close()

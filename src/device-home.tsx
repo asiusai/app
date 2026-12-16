@@ -4,8 +4,7 @@ import { getDeviceNotices, softwareUpdateProgress, type getDeviceStatus } from '
 import { brandLogo, carBrand, carDisplayName, savedCar, type DeviceCar } from './car-brands.ts'
 import { describeSoftwareError } from './software-errors.ts'
 import type { DeviceFeatures } from './device-capabilities.ts'
-import type { OsUpdateState } from './app-state.ts'
-import type { SoftwareInfo, SoftwareInstall } from './openpilot-methods.ts'
+import type { OsUpdateState, SoftwareInfo, SoftwareInstall } from './device-methods.ts'
 import { formatDateTime } from './time-format.ts'
 import { Button } from './ui.tsx'
 
@@ -53,35 +52,15 @@ export function CarLogo({ device, info, className = '' }: { device: string; info
   )
 }
 
-/** Chestnut and microphone state. */
+/** Microphone state. */
 export function DeviceIndicators({ info }: { info: DeviceHomeInfo }) {
   if (!fresh(info)) return null
-  const deviceState = info.liveState?.services?.deviceState
-  const gpu = info.liveState?.gpu
-  const labels: Record<string, string> = {
-    active: 'Chestnut: big model running',
-    loading: 'Chestnut: loading big model',
-    ready: 'Chestnut connected: ready',
-    uncompiled: 'Chestnut: model files missing',
-    failed: 'Chestnut: error',
-  }
-  const showGpu = !!deviceState && (deviceState.chestnutPresent === true || ['loading', 'failed', 'uncompiled'].includes(gpu ?? ''))
-  const icon = gpu === 'active' ? 'chestnut_green.png' : ['failed', 'uncompiled'].includes(gpu ?? '') ? 'chestnut_orange.png' : 'chestnut.png'
-  const recording = deviceState?.started === true && enabled(info.liveState?.params?.RecordAudio)
-  return (
-    <>
-      {showGpu ? (
-        <span className={`home-gpu${gpu === 'loading' ? ' is-loading' : ''}`} title={labels[gpu ?? ''] ?? 'Chestnut: status unavailable'} aria-label={labels[gpu ?? ''] ?? 'Chestnut: status unavailable'}>
-          <img src={`/in-car/${icon}`} alt="" />
-        </span>
-      ) : null}
-      {recording ? (
-        <span className="home-recording" title="Recording audio on the device" aria-label="Recording audio on the device">
-          <Mic size={15} />
-        </span>
-      ) : null}
-    </>
-  )
+  const recording = info.liveState?.services?.deviceState?.started === true && enabled(info.liveState?.params?.RecordAudio)
+  return recording ? (
+    <span className="home-recording" title="Recording audio on the device" aria-label="Recording audio on the device">
+      <Mic size={15} />
+    </span>
+  ) : null
 }
 
 /** Count of device problems. Errors make it red, warnings amber. */

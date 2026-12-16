@@ -122,7 +122,7 @@ final class BoundedServiceHttp: NSObject, URLSessionDataDelegate, @unchecked Sen
         try require(allowed, "Unsupported authenticated operation")
         let authorization: String
         if service == "storage" {
-            var proof: SessionObject = ["v": 2, "scope": "asius-storage-request-pq-v1", "identity": identity.publicKey, "signingKey": identity.signingPublicKey, "method": method, "path": path,
+            var proof: SessionObject = ["v": Protocols.storage, "scope": "asius-storage-request-pq-v1", "identity": identity.publicKey, "signingKey": identity.signingPublicKey, "method": method, "path": path,
                 "bodyHash": SessionCrypto.b64(Data(SHA256.hash(data: Data((body ?? "").utf8)))),
                 "timestamp": Int(Date().timeIntervalSince1970)]
             proof["signature"] = SessionCrypto.b64(try identity.sign(Data(json(proof).utf8)))

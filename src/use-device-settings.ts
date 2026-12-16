@@ -6,7 +6,7 @@ import { softwareUpdateProgress } from './device-status.ts'
 import { isSelectedPeer } from './selected-peer.ts'
 import { saveClient, LiveState, NetworkState, TailscaleState, SoftwareUpdateState, peerDisplayName } from './app-state.ts'
 import { Mode } from './app-routing.ts'
-import { asBool, parseReleaseNotes, networkTypeName } from './settings-format.tsx'
+import { asBool, parseReleaseNotes } from './settings-format.tsx'
 import type { CachedDeviceData } from './app-state.ts'
 
 const SOFTWARE_UPDATE_PARAM_NAMES = [
@@ -47,9 +47,49 @@ const paramKey = (value: unknown) => (value === true || value === 1 || value ===
 const sameParam = (reported: unknown, requested: unknown) =>
   (typeof requested === 'number' && reported === String(requested)) || paramKey(reported) === paramKey(requested)
 
+type Pending = Record<string, { value: unknown; savedAt: number }>
+
+/**
+ * The UI shows a saved value at once. A live snapshot received after the save confirms it.
+ * A rejected save restores the old value at once; an unconfirmed one expires after 10 s.
+ */
+function useOptimisticValues(reported: Record<string, unknown>, receivedAt: number, device: string, write: (updates: Record<string, unknown>) => Promise<unknown>, log: (line: string) => void, isCurrent: () => boolean) {
+  const [pending, setPending] = useState<Pending>({})
+  // biome-ignore lint/correctness/useExhaustiveDependencies: optimistic values belong to the selected device
+  useEffect(() => setPending({}), [device])
+  useEffect(() => {
+    const entries = Object.entries(pending)
+    if (!entries.length) return
+    const keep = entries.filter(([key, { value, savedAt }]) => Date.now() - savedAt < 10000 && !(receivedAt > savedAt && sameParam(reported[key], value)))
+    if (keep.length !== entries.length) setPending(Object.fromEntries(keep))
+    const expiry = Math.min(...keep.map(([, { savedAt }]) => savedAt + 10000)) - Date.now()
+    if (!keep.length) return
+    const timer = setTimeout(() => setPending((current) => ({ ...current })), Math.max(0, expiry))
+    return () => clearTimeout(timer)
+  }, [pending, reported, receivedAt])
+  const shown = Object.keys(pending).length ? { ...reported, ...Object.fromEntries(Object.entries(pending).map(([key, { value }]) => [key, value])) } : reported
+  const save = async (updates: Record<string, unknown>) => {
+    const savedAt = Date.now()
+    const added: Pending = Object.fromEntries(Object.entries(updates).map(([key, value]) => [key, { value, savedAt }]))
+    setPending((current) => ({ ...current, ...added }))
+    try {
+      // All keys or none: a failure is a JSON-RPC error. Only device telemetry confirms the displayed value.
+      await write(updates)
+      if (isCurrent()) log(`saved ${Object.keys(updates).join(', ')}`)
+      return true
+    } catch (error) {
+      setPending((current) => Object.fromEntries(Object.entries(current).filter(([key, entry]) => entry !== added[key])))
+      log(`save ${Object.keys(updates).join(', ')}: ${deviceErrorMessage(error)}`)
+      return false
+    }
+  }
+  return { shown, save }
+}
+
 export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, initialDeviceCache, liveState, setLiveState, rerender, callMethod, append, programUpdates }: DeviceSettingsOptions) {
   const selectedPeer = client.peers[to]
   const params = liveState?.params ?? {}
+  const deviceSettings = liveState?.settings ?? {}
   const homeDeviceState = liveState?.services?.deviceState ?? {}
   const [networkState, setNetworkState] = useState<NetworkState | undefined>(initialDeviceCache?.networkState)
   const [networkStateError, setNetworkStateError] = useState('')
@@ -67,42 +107,15 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
 
   const deviceName = liveState?.deviceName?.trim() || peerDisplayName(selectedPeer)
 
-  // The UI shows a saved value at once. A live snapshot received after the save confirms it.
-  // A rejected save restores the old value at once; an unconfirmed one expires after 10 s.
-  const [pendingParams, setPendingParams] = useState<Record<string, { value: unknown; savedAt: number }>>({})
-  // biome-ignore lint/correctness/useExhaustiveDependencies: optimistic values belong to the selected device
-  useEffect(() => setPendingParams({}), [to])
-  useEffect(() => {
-    const pending = Object.entries(pendingParams)
-    if (!pending.length) return
-    const receivedAt = liveState?.receivedAt ?? 0
-    const keep = pending.filter(([key, { value, savedAt }]) => Date.now() - savedAt < 10000 && !(receivedAt > savedAt && sameParam(liveState?.params?.[key], value)))
-    if (keep.length !== pending.length) setPendingParams(Object.fromEntries(keep))
-    const expiry = Math.min(...keep.map(([, { savedAt }]) => savedAt + 10000)) - Date.now()
-    if (!keep.length) return
-    const timer = setTimeout(() => setPendingParams((current) => ({ ...current })), Math.max(0, expiry))
-    return () => clearTimeout(timer)
-  }, [pendingParams, liveState])
-  const shownParams = Object.keys(pendingParams).length ? { ...params, ...Object.fromEntries(Object.entries(pendingParams).map(([key, { value }]) => [key, value])) } : params
-
-  const saveParams = async (updates: Record<string, unknown>) => {
-    const savedAt = Date.now()
-    const pending = Object.fromEntries(Object.entries(updates).map(([key, value]) => [key, { value, savedAt }]))
-    setPendingParams((current) => ({ ...current, ...pending }))
-    try {
-      const result = (await callMethod('saveParams', { params_to_update: updates })) as Record<string, string>
-      const failed = Object.values(result).find((value) => value.startsWith('error:'))
-      if (failed) throw new Error(failed)
-      if (!isSelectedPeer(selectedPeerKey.current, to)) return true
-      // A successful RPC acknowledges the write. Only device telemetry confirms the displayed value.
-      append(`saveParams: ${JSON.stringify(result)}`)
-      return true
-    } catch (error) {
-      setPendingParams((current) => Object.fromEntries(Object.entries(current).filter(([key, entry]) => entry !== pending[key])))
-      append(`saveParams: ${error instanceof Error ? error.message : String(error)}`)
-      return false
-    }
-  }
+  const isCurrent = () => isSelectedPeer(selectedPeerKey.current, to)
+  const receivedAt = liveState?.receivedAt ?? 0
+  // Program params (saveParams) and VamOS settings (setSettings) are separate namespaces.
+  const programParams = useOptimisticValues(params, receivedAt, to, (updates) => callMethod('saveParams', { params: updates }), append, isCurrent)
+  const settingValues = useOptimisticValues(deviceSettings, receivedAt, to, (updates) => callMethod('setSettings', { settings: updates }), append, isCurrent)
+  const shownParams = programParams.shown
+  const shownSettings = settingValues.shown
+  const saveParams = programParams.save
+  const saveSettings = settingValues.save
 
   const saveDeviceName = async (value: string) => {
     const name = value.trim()
@@ -192,13 +205,8 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     setNetworkBusy(busy)
     setNetworkError('')
     try {
-      const result = (await callMethod(method, params)) as { success?: number; error?: string }
-      if (result?.success === 0) throw new Error(result.error || `${method} failed`)
+      await callMethod(method, params)
       if (!isSelectedPeer(selectedPeerKey.current, to)) return true
-      if (method === 'setTetheringPassword' && typeof params?.password === 'string') {
-        const password = params.password
-        setNetworkState((state) => state && { ...state, tetheringPassword: password })
-      }
       append(`${method}: accepted`)
       await refreshNetworkState()
       return true
@@ -231,9 +239,8 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     setSoftwareBusy(busy)
     setSoftwareActionError('')
     try {
-      const result = (await callMethod(method, params)) as { success?: number; error?: string } | null
-      if (result?.success === 0) throw new Error(result.error || `${method} failed`)
-      append(`${method}: ${JSON.stringify(result)}`)
+      await callMethod(method, params)
+      append(`${method}: accepted`)
       setTimeout(() => void refreshSoftwareUpdateState(), 800)
     } catch (error) {
       if (selectedPeerKey.current === requestedDevice) setSoftwareActionError(deviceErrorMessage(error))
@@ -288,10 +295,11 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
 
   const softwareReleaseNotes = parseReleaseNotes(softwareUpdate.UpdaterNewReleaseNotes ?? softwareUpdate.UpdaterCurrentReleaseNotes)
 
-  const currentNetworkType = networkState?.networkType ?? homeDeviceState.networkType
+  // getNetworkState and the program's deviceState both name the type with a string (wifi, ethernet, none).
+  const currentNetworkType = String(networkState?.networkType ?? homeDeviceState.networkType ?? '')
 
-  const activeWifi = networkState?.networks?.find((network) => network.connected && !network.tethering)
-  const wifiName = networkState?.wifi?.status === 2 && !networkState.tetheringActive ? networkState.wifi.ssid : undefined
+  const activeWifi = networkState?.networks?.find((network) => network.connected)
+  const wifiName = networkState?.wifi?.status === 'connected' ? (networkState.wifi.ssid ?? undefined) : undefined
 
   const networkIp = networkState?.localIp || networkState?.localIps?.find((ip) => ip.interface !== 'lo')?.address
 
@@ -299,9 +307,10 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
 
   const networkIpInterface = networkState?.localIps?.find((ip) => ip.address === networkIp)?.interface
 
-  const wiredNetwork = Number(currentNetworkType) === 6 || ([0, 1].includes(Number(currentNetworkType)) && !connectedWifiName && Boolean(networkIp) && !networkIpInterface?.startsWith('wlan') && networkIpInterface !== 'lo')
+  const wiredNetwork =
+    currentNetworkType === 'ethernet' || (['none', 'wifi', ''].includes(currentNetworkType) && !connectedWifiName && Boolean(networkIp) && !networkIpInterface?.startsWith('wlan') && networkIpInterface !== 'lo')
 
-  const networkName = connectedWifiName ?? (wiredNetwork ? 'LAN' : Number(currentNetworkType) === 1 ? undefined : networkTypeName(currentNetworkType))
+  const networkName = connectedWifiName ?? (wiredNetwork ? 'LAN' : undefined)
   const resetDeviceSettings = useCallback((cached?: CachedDeviceData) => {
     setNetworkState(cached?.networkState)
     setNetworkStateError('')
@@ -315,6 +324,7 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
   }, [])
   return {
     shownParams,
+    shownSettings,
     networkState,
     networkStateError,
     setNetworkStateError,
@@ -326,6 +336,7 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     tailscaleState,
     softwareBusy,
     saveParams,
+    saveSettings,
     deviceName,
     saveDeviceName,
     networkAction,

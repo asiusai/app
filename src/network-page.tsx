@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Check, Copy, EthernetPort, ExternalLink, LoaderCircle, LockKeyhole, Plus, RadioTower, RefreshCw, Trash2, Unplug, Wifi, WifiHigh, WifiLow, X } from 'lucide-react'
-import type { NetworkItem } from './app-state.ts'
-import { AutosaveField, SettingsField, SettingsInput } from './settings-fields.tsx'
-import { Button, IconButton, SegmentedControl, ToggleRow } from './ui.tsx'
-import { asBool, networkTypeName, meteredName, TailscaleIcon } from './settings-format.tsx'
+import { ArrowRight, Check, Copy, EthernetPort, ExternalLink, LoaderCircle, LockKeyhole, Plus, RefreshCw, Trash2, Unplug, Wifi, WifiHigh, WifiLow, X } from 'lucide-react'
+import type { NetworkMetered, WifiNetwork } from './device-methods.ts'
+import { SettingsField, SettingsInput } from './settings-fields.tsx'
+import { Button, IconButton, SegmentedControl } from './ui.tsx'
+import { TailscaleIcon } from './settings-format.tsx'
 import type { AppSession } from './use-app-session.ts'
 import './network-page.css'
 
-export function NetworkSettings({ session }: { session: Pick<AppSession, 'deviceControlsDisabled' | 'params' | 'status' | 'settings'> }) {
-  const { deviceControlsDisabled, params, status, settings } = session
-  const { configureTailscale, copiedIp, copyNetworkIp, networkAction, networkBusy, networkError, networkIp, networkName, networkState, networkStateError, saveParams, setNetworkError, setNetworkStateError, tailscaleState, wiredNetwork } =
+export function NetworkSettings({ session }: { session: Pick<AppSession, 'deviceControlsDisabled' | 'status' | 'settings'> }) {
+  const { deviceControlsDisabled, status, settings } = session
+  const { configureTailscale, copiedIp, copyNetworkIp, networkAction, networkBusy, networkError, networkIp, networkName, networkState, networkStateError, setNetworkError, setNetworkStateError, tailscaleState, wiredNetwork } =
     settings
   const [joining, setJoining] = useState('')
   const [password, setPassword] = useState('')
@@ -23,23 +23,23 @@ export function NetworkSettings({ session }: { session: Pick<AppSession, 'device
   const pending = operation?.state === 'running' && !(operation.action === 'connect' && active?.ssid === operation.ssid)
   // Network usage changes show at once; only Wi-Fi joins and scans lock the page.
   const locked = deviceControlsDisabled || (!!networkBusy && !networkBusy.startsWith('metered-')) || pending
-  const [meteredChoice, setMeteredChoice] = useState<string>()
-  const metered = meteredName(networkState?.currentNetworkMetered)
+  const [meteredChoice, setMeteredChoice] = useState<NetworkMetered>()
+  const metered = networkState?.metered ?? 'default'
   useEffect(() => {
     if (meteredChoice && metered === meteredChoice && !networkBusy.startsWith('metered-')) setMeteredChoice(undefined)
   }, [metered, meteredChoice, networkBusy])
   const connect = (ssid: string, password?: string) => networkAction(`connect-${ssid}`, 'connectNetwork', password === undefined ? { ssid } : { ssid, password })
-  const choose = (network: NetworkItem) => {
+  const choose = (network: WifiNetwork) => {
     setPassword('')
     setNetworkError('')
-    if (!network.saved && (network.passwordRequired ?? network.securityType !== 0)) {
+    if (!network.saved && network.passwordRequired) {
       setJoining(network.ssid)
     } else {
       setJoining('')
       void connect(network.ssid)
     }
   }
-  const networkRows = (items: NetworkItem[]) =>
+  const networkRows = (items: WifiNetwork[]) =>
     items.map((network) => {
       const Signal = network.strength >= 65 ? Wifi : network.strength >= 35 ? WifiHigh : WifiLow
       const connecting = network.connecting || networkBusy === `connect-${network.ssid}` || (pending && operation.action === 'connect' && operation.ssid === network.ssid)
@@ -49,7 +49,7 @@ export function NetworkSettings({ session }: { session: Pick<AppSession, 'device
             <Button className="wifi-join" aria-label={`Connect to ${network.ssid}`} disabled={locked || network.connecting} onClick={() => choose(network)}>
               <Signal size={19} aria-label={`Signal ${network.strength}%`} />
               <span className="min-w-0 flex-1 truncate">{network.ssid}</span>
-              {network.securityType !== 0 && <LockKeyhole size={13} aria-label="Secured" />}
+              {network.secured && <LockKeyhole size={13} aria-label="Secured" />}
               {connecting ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowRight size={16} />}
             </Button>
             {network.saved && (
@@ -125,8 +125,8 @@ export function NetworkSettings({ session }: { session: Pick<AppSession, 'device
                   value={meteredChoice ?? metered}
                   disabled={locked}
                   onChange={(value) => {
-                    setMeteredChoice(value)
-                    void networkAction(`metered-${value}`, 'setCurrentNetworkMetered', { metered: value }).then((accepted) => {
+                    setMeteredChoice(value as NetworkMetered)
+                    void networkAction(`metered-${value}`, 'setNetworkMetered', { metered: value }).then((accepted) => {
                       if (!accepted) setMeteredChoice(undefined)
                     })
                   }}
@@ -194,58 +194,6 @@ export function NetworkSettings({ session }: { session: Pick<AppSession, 'device
           )}
           {!nearby.length && <p className="text-sm text-[var(--sheet-muted)]">{!networkState ? 'Waiting for network status…' : 'No other networks in range.'}</p>}
         </section>
-
-        {networkState?.capabilities?.hotspot ? (
-          <section className="app-list">
-            <ToggleRow className="mb-2" label="Hotspot" checked={Boolean(networkState?.tetheringActive)} disabled={locked} onChange={(enabled) => void networkAction('tethering', 'setTethering', { enabled })} />
-            <div className="mb-4">
-              <AutosaveField
-                label="Hotspot password"
-                type="password"
-                autoComplete="new-password"
-                value={networkState.tetheringPassword ?? ''}
-                disabled={locked}
-                onSave={async (password) => {
-                  if (password.length < 8) throw new Error('Use at least 8 characters.')
-                  if (!(await networkAction('tether-password', 'setTetheringPassword', { password }))) throw new Error('Could not update the hotspot password.')
-                }}
-              />
-            </div>
-          </section>
-        ) : null}
-
-        {networkState?.capabilities?.cellular ? (
-          <section className="app-list">
-            <div className="flex min-h-16 items-center gap-3 border-b border-[var(--sheet-border)]">
-              <span className="grid size-10 place-items-center rounded-xl bg-[var(--sheet-raised)] text-[var(--sheet-muted)]">
-                <RadioTower size={18} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h2 className="settings-label">Cellular</h2>
-                <p className="text-xs text-[var(--sheet-muted)]">{[2, 3, 4, 5].includes(Number(networkState?.networkType)) ? networkTypeName(networkState?.networkType) : 'Not active'}</p>
-              </div>
-            </div>
-            {(
-              [
-                ['Roaming', 'gsmRoaming', 'GsmRoaming'],
-                ['Metered', 'gsmMetered', 'GsmMetered'],
-              ] as const
-            ).map(([label, stateKey, paramKey]) => {
-              const enabled = asBool(networkState?.[stateKey] ?? params[paramKey])
-              return <ToggleRow key={label} className="min-h-13" label={label} checked={enabled} disabled={deviceControlsDisabled} onChange={(checked) => void saveParams({ [paramKey]: checked })} />
-            })}
-            <div className="my-3">
-              <AutosaveField
-                label="APN"
-                value={String('GsmApn' in params ? (params.GsmApn ?? '') : (networkState.gsmApn ?? ''))}
-                disabled={deviceControlsDisabled}
-                onSave={async (apn) => {
-                  if (!(await saveParams({ GsmApn: apn.trim() || null }))) throw new Error('Could not update the APN.')
-                }}
-              />
-            </div>
-          </section>
-        ) : null}
 
         <section className="app-card">
           <div className="flex items-center gap-3">

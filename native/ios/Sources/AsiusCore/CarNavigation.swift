@@ -102,7 +102,6 @@ public struct CarNavigationState {
     public let metric: Bool
     public let speed: Int?
     public let cruise: Int?
-    public let gpu: Bool?
     public let notice: CarNotice?
     public let connection: String
 
@@ -120,7 +119,6 @@ public struct CarNavigationState {
         routeStatus = routeMatches ? navigation?["status"] as? String ?? "loading" : "idle"
         routeRevision = routeMatches && routeStatus == "ready" ? navigation?["revision"] as? String : nil
         metric = flag(params["IsMetric"]) ?? true
-        gpu = flag(device?["chestnutPresent"])
         let sampledAt = number(payload?["sampledAt"])
         let gps = ["gpsLocation", "gpsLocationExternal"].compactMap { name -> (value: SessionObject, age: Double)? in
             guard let value = services[name] as? SessionObject,

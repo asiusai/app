@@ -2,9 +2,9 @@ import { expect, test } from 'bun:test'
 import { BluetoothClient, type BluetoothTransport } from '../bluetooth.ts'
 import { Message } from '../helpers.ts'
 import { createIdentity, SecureSession } from '../session.ts'
-import { openpilot } from '../openpilot.ts'
+import { deviceRpc } from '../rpc.ts'
 
-test('calls OpenPilot through Bluetooth', async () => {
+test('calls device methods through Bluetooth', async () => {
   const app = await createIdentity()
   const device = await createIdentity()
 
@@ -35,7 +35,7 @@ test('calls OpenPilot through Bluetooth', async () => {
     return transport
   })
 
-  const api = openpilot(client, device.publicKey)
+  const api = deviceRpc(client, device.publicKey)
   expect(await api.call('echo', { s: 'hello' })).toBe('hello')
   api.close()
   await client.close()

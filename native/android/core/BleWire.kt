@@ -10,11 +10,11 @@ object BleWire {
     private val types = listOf("hello", "welcome", "data")
     fun encode(text: String): ByteArray {
         val outer = JSONObject(text)
-        if (outer.optString("type") == "hello" && outer.optInt("v") == 1) return text.toByteArray(Charsets.UTF_8)
+        if (outer.optString("type") == "hello" && outer.optInt("v") == Protocols.BLUETOOTH) return text.toByteArray(Charsets.UTF_8)
         require(outer.getString("type") == "peer")
         val value = JSONObject(outer.getString("payload"))
         val kind = types.indexOf(value.getString("type"))
-        require(kind >= 0 && value.getInt("v") == 7 && value.getString("transport") == "bluetooth")
+        require(kind >= 0 && value.getInt("v") == Protocols.SESSION && value.getString("transport") == "bluetooth")
         require(value.getString("from") == outer.getString("from") && value.getString("to") == outer.getString("to"))
         val parts = mutableListOf(byteArrayOf(MAGIC.toByte(), (kind + 1).toByte()), SessionCrypto.unbase58(value.getString("from")), SessionCrypto.unbase58(value.getString("to")))
         fun add(field: String, size: Int? = null) {
@@ -40,14 +40,14 @@ object BleWire {
         require(packet.isNotEmpty() && packet.size <= MAX)
         if ((packet[0].toInt() and 255) != MAGIC) {
             val text = packet.toString(Charsets.UTF_8); val value = JSONObject(text)
-            require(value.optString("type") == "hello" && value.optInt("v") == 1)
+            require(value.optString("type") == "hello" && value.optInt("v") == Protocols.BLUETOOTH)
             return text
         }
         val input = ByteBuffer.wrap(packet); input.get()
         val kind = (input.get().toInt() and 255) - 1; require(kind in types.indices)
         fun take(size: Int): ByteArray { require(size <= input.remaining()); return ByteArray(size).also { input.get(it) } }
         val from = SessionCrypto.base58(take(32)); val to = SessionCrypto.base58(take(32))
-        val value = JSONObject().put("v", 7).put("type", types[kind]).put("from", from).put("to", to).put("transport", "bluetooth")
+        val value = JSONObject().put("v", Protocols.SESSION).put("type", types[kind]).put("from", from).put("to", to).put("transport", "bluetooth")
         fun read(field: String, size: Int) { value.put(field, SessionCrypto.b64(take(size))) }
         if (kind == 2) {
             read("sid", 48)

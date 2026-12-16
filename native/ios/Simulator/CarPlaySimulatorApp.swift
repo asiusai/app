@@ -81,7 +81,7 @@ final class CarPlaySimulatorPhoneScene: UIResponder, UIWindowSceneDelegate {
             try await self.session.call(peer: self.device.peer, method: "getNavigationRoute", params: ["revision": revision, "offset": offset]) as! SessionObject
         }
         guard route.points.count > 100 else { throw SessionError("Route transfer failed") }
-        _ = try await session.call(peer: device.peer, method: "saveParams", params: ["params_to_update": ["IsMetric": false]])
+        _ = try await session.call(peer: device.peer, method: "saveParams", params: ["params": ["IsMetric": false]])
         try device.publish()
         let changed = (session.snapshot()["events"] as? [SessionObject])?.first
         guard CarNavigationState(event: changed).metric == false else { throw SessionError("Speed unit confirmation failed") }
@@ -136,7 +136,7 @@ final class CarPlaySimulatorPhoneScene: UIResponder, UIWindowSceneDelegate {
         guard let text = result.text else { return }
         let message = try decode(text)
         if message["type"] as? String == "ble-session" {
-            try deliver(["type": "ble-session", "requestId": message["requestId"]!, "ready": true]); return
+            try deliver(["type": "ble-session", "id": message["id"]!, "ready": true]); return
         }
         guard let method = message["method"] as? String, let id = message["id"] else { return }
         let params = message["params"] as? SessionObject ?? [:]
@@ -154,12 +154,12 @@ final class CarPlaySimulatorPhoneScene: UIResponder, UIWindowSceneDelegate {
                 ["name": place["name"]!, "full_address": place["address"]!, "mapbox_id": String(i)]
             }]
         case "retrieveNavigationLocation": result = places[Int(params["mapboxId"] as? String ?? "0") ?? 0]
-        case "setNavDestination": destination = params; result = ["success": true]
-        case "clearNavDestination": destination = nil; result = ["success": true]
+        case "setNavDestination": destination = params; result = NSNull()
+        case "clearNavDestination": destination = nil; result = NSNull()
         case "saveParams":
-            let values = params["params_to_update"] as? SessionObject ?? [:]
+            let values = params["params"] as? SessionObject ?? [:]
             if let value = values["IsMetric"] as? Bool { metric = value }
-            result = Dictionary(uniqueKeysWithValues: values.keys.map { ($0, "ok") })
+            result = NSNull()
         default: result = NSNull()
         }
         print("SIMULATOR RPC: \(method)")
@@ -176,7 +176,7 @@ final class CarPlaySimulatorPhoneScene: UIResponder, UIWindowSceneDelegate {
         let payload: SessionObject = ["bootId": "carplay-simulator", "sampledAt": now / 1000,
             "navigation": ["status": destination == nil ? "idle" : "ready", "revision": revision, "destination": destination ?? [:]],
             "params": ["IsMetric": metric, "NavDestination": destination ?? [:]],
-            "services": ["deviceState": ["started": true, "chestnutPresent": true],
+            "services": ["deviceState": ["started": true],
                 "carState": ["canValid": true, "vEgo": 22, "vEgoCluster": 22.8, "vCruiseCluster": 90],
                 "selfdriveState": drive,
                 "gpsLocation": ["hasFix": true, "latitude": 59.429657, "longitude": 24.747566, "speed": 15,

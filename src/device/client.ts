@@ -14,14 +14,14 @@ type Room = {
   handoff: boolean
 }
 /** Device rooms plus an explicit, short-lived QR handoff inbox. No identity-wide socket. */
-export class AthenaClient extends TransportClient {
+export class RelayClient extends TransportClient {
   onclose?: (room: string) => void
   private rooms = new Map<string, Room>()
   private url = ''
   constructor(identity: Identity) {
     super(identity, 'web')
   }
-  static fromRandomKeys = async () => new AthenaClient(await createIdentity())
+  static fromRandomKeys = async () => new RelayClient(await createIdentity())
   get ws() {
     return [...this.rooms.values()].find((room) => room.ready)?.ws
   }

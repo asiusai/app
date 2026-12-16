@@ -1,7 +1,7 @@
 const ICE_GATHER_DEADLINE_MS = 1500
 const ICE_RELAY_GATHER_DEADLINE_MS = 8000
 
-export type AthenaCamera = 'wideRoad' | 'road' | 'driver'
+export type CameraName = 'wideRoad' | 'road' | 'driver'
 
 export const stripMdnsCandidates = (sdp: string) =>
   sdp

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { AppClient } from './app-client.ts'
 import type { DeviceHomeInfo } from './device-home.tsx'
 import { faceDetected, SetupFlow } from './onboarding.tsx'
-import { ProgramOnboarding } from './openpilot-methods.ts'
+import { ProgramOnboarding } from './device-methods.ts'
 
 const content = ProgramOnboarding.parse({
   terms: { version: '1', title: 'Program terms', url: 'https://example.com/terms', items: ['Read the terms.'] },

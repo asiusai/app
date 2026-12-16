@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { openpilot } from './openpilot.ts'
+import { deviceRpc } from './rpc.ts'
 import type { TransportClient } from './transport.ts'
 
 test('separate tabs sharing an identity only accept their own RPC replies', async () => {
@@ -11,8 +11,8 @@ test('separate tabs sharing an identity only accept their own RPC replies', asyn
     },
     onmessage: undefined,
   } as unknown as TransportClient
-  const first = openpilot(transport, 'device')
-  const second = openpilot(transport, 'device')
+  const first = deviceRpc(transport, 'device')
+  const second = deviceRpc(transport, 'device')
   const firstResult = first.call('echo', { s: 'first' })
   const secondResult = second.call('echo', { s: 'second' })
   expect(sent[0].id).not.toBe(sent[1].id)

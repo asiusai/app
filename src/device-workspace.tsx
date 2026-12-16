@@ -5,11 +5,11 @@ import { DeviceHome, type DeviceHomeInfo } from './device-home.tsx'
 import { DeviceView } from './device-view.tsx'
 import NavigationHome from './navigation.tsx'
 import { Button } from './ui.tsx'
-import type { AthenaCamera } from './webrtc.ts'
+import type { CameraName } from './webrtc.ts'
 import './device-workspace.css'
 import { ProgramSetup } from './onboarding.tsx'
 import { ServiceRegistration } from './service-registration.tsx'
-import { OnboardingStatus, SoftwareBranches } from './openpilot-methods.ts'
+import { OnboardingStatus, SoftwareBranches } from './device-methods.ts'
 import { ChooseSoftware } from './software-install.tsx'
 import { deviceErrorMessage } from './device-errors.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
@@ -95,7 +95,7 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
       // Use the initial view if storage is unavailable or invalid.
     }
     const view: 'map' | 'camera' = saved?.view === 'camera' ? 'camera' : 'map'
-    const camera: AthenaCamera = saved?.camera === 'driver' || saved?.camera === 'wideRoad' ? saved.camera : 'road'
+    const camera: CameraName = saved?.camera === 'driver' || saved?.camera === 'wideRoad' ? saved.camera : 'road'
     const roadCamera: 'road' | 'wideRoad' = (camera === 'driver' && saved?.roadCamera === 'wideRoad') || camera === 'wideRoad' ? 'wideRoad' : 'road'
     return { view, camera, roadCamera }
   })
@@ -109,7 +109,7 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
     }
   }, [device, preferences, storageKey])
   const setView = (view: 'camera' | 'map') => setPreferences(previous => ({ ...previous, view }))
-  const chooseCamera = (camera: AthenaCamera) => setPreferences(previous => ({ ...previous, camera, roadCamera: camera === 'driver' ? previous.roadCamera : camera }))
+  const chooseCamera = (camera: CameraName) => setPreferences(previous => ({ ...previous, camera, roadCamera: camera === 'driver' ? previous.roadCamera : camera }))
   const swipeCamera = (step: 1 | -1) => chooseCamera(CAMERAS[Math.min(CAMERAS.length - 1, Math.max(0, CAMERAS.indexOf(liveCamera) + step))])
   const cycleCamera = () => chooseCamera(CAMERAS[(CAMERAS.indexOf(liveCamera) + 1) % CAMERAS.length])
   const [layout, setLayout] = useState(() => workspaceLayout(window.innerWidth, window.innerHeight))

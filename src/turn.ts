@@ -1,5 +1,5 @@
 import type { AppClient } from './app-client.ts'
-import { OPENPILOT_METHODS } from './openpilot-methods.ts'
+import { DEVICE_METHODS } from './device-methods.ts'
 import { ZodError } from 'zod'
 
 export class VideoPreparationError extends Error {}
@@ -14,7 +14,7 @@ export async function getIceServers(client: AppClient, device: string): Promise<
     if (error instanceof ZodError) throw new VideoPreparationError('Invalid video setup response. Update the device and retry.')
     throw error
   }
-  const parsed = OPENPILOT_METHODS.prepareLive.result.safeParse(raw)
+  const parsed = DEVICE_METHODS.prepareLive.result.safeParse(raw)
   if (!parsed.success) throw new VideoPreparationError('Invalid video setup response. Update the device and retry.')
   const result = parsed.data
   if (result.mode === 'unavailable') throw new VideoPreparationError(result.error)

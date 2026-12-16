@@ -1,4 +1,4 @@
-import { ParamCatalog, ParamChunk, ParamWriteResult, type DeviceParameter } from './openpilot-methods.ts'
+import { ParamCatalog, ParamChunk, ParamWriteResult, type DeviceParameter } from './device-methods.ts'
 import type { AppClient } from './app-client.ts'
 
 export const parameterTypes: Record<string, string> = { bool: 'Boolean', int: 'Integer', float: 'Decimal', string: 'Text', time: 'Date & time', json: 'JSON', bytes: 'Binary' }

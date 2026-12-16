@@ -1,3 +1,5 @@
+import { errorCode, NOT_AUTHORIZED, PAIRING_MODE_OFF, PAIRING_NOT_CONFIRMED } from './device-errors.ts'
+
 const pairingInstructions = 'Hold the device button for 3 seconds until the lights blink blue. Then select the device.'
 const approvalInstructions = 'Tap Pair on the phone. Then hold the device button for 3 seconds within 30 seconds.'
 
@@ -15,15 +17,28 @@ export class BluetoothConnectionError extends Error {
   }
 }
 
+/** The device status reports pairing mode off for a new app. */
+export const pairingModeOffError = (detail = 'pairing mode is off') => new BluetoothConnectionError(`Device pairing mode is off. ${pairingInstructions}`, detail, 'mode')
+
+/**
+ * A message and pairing stage for a Bluetooth failure. Device errors match on their JSON-RPC code (VamOS docs/agent.md).
+ * The other patterns match platform errors from Web Bluetooth, Android, and iOS, which have no stable codes.
+ */
 export const bluetoothError = (error: unknown, phase?: string, pairingMode?: boolean): BluetoothConnectionError => {
   if (error instanceof BluetoothConnectionError) return error
   const raw = error instanceof Error ? error.message : String(error)
   const detail = phase ? `${phase}: ${raw}` : raw
+  switch (errorCode(error)) {
+    case PAIRING_MODE_OFF:
+      return pairingModeOffError(detail)
+    case NOT_AUTHORIZED:
+      return new BluetoothConnectionError(`This app no longer has access to the device. ${pairingInstructions}`, detail, 'mode')
+    case PAIRING_NOT_CONFIRMED:
+      return new BluetoothConnectionError(raw, detail, 'code')
+  }
   if (phase === 'checking device pairing mode' && /characteristic.*(?:not found|no.*matching)|no characteristics/i.test(raw))
     return new BluetoothConnectionError('This device needs a software update before Bluetooth pairing. Update the device, then try again.', detail, 'mode')
   if (/pairing did not finish/i.test(raw)) return new BluetoothConnectionError(`System Bluetooth pairing was not completed. ${approvalInstructions} Then try again.`, detail, 'code')
-  if (/pairing mode is not active|pairing mode is off/i.test(raw)) return new BluetoothConnectionError(`Device pairing mode is off. ${pairingInstructions}`, detail, 'mode')
-  if (/app is not authorized/i.test(raw)) return new BluetoothConnectionError(`This app no longer has access to the device. ${pairingInstructions}`, detail, 'mode')
   if (/user cancelled|user canceled|selection cancell?ed|user denied.*permission|no device selected/i.test(raw)) return new BluetoothConnectionError('No Bluetooth device was selected. Tap Select device and choose your device.', detail, 'select')
   if (/not paired|authentication|authorization|not authorized|access denied|pairing.*(?:reject|denied|cancel)|insufficient.*(?:encrypt|security)|confirm value failed/i.test(raw)) {
     return new BluetoothConnectionError(

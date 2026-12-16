@@ -93,7 +93,7 @@ class CarDemo(private val request: suspend (String, Map<String, String>) -> JSON
     fun device(): CarDeviceState {
         val moving = active && travelled < distances.last()
         return CarDeviceState(true, "Demo - no device connected", if (moving) "Simulated driving" else "Simulated stop",
-            "Demo software", "Simulated device status", true, emptyList(), metric,
+            "Demo software", "Simulated device status", emptyList(), metric,
             if (moving) (12 * if (metric) 3.6 else 2.236936).roundToInt() else 0, null)
     }
 }

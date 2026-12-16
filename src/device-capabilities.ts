@@ -1,4 +1,4 @@
-import { AGENT_METHODS, type DeviceCapabilities } from './openpilot-methods.ts'
+import type { DeviceCapabilities } from './device-methods.ts'
 
 /** UI features the installed program provides. Device features from the VamOS agent are always available. */
 export function deviceFeatures(capabilities?: DeviceCapabilities) {
@@ -29,4 +29,5 @@ export function deviceFeatures(capabilities?: DeviceCapabilities) {
 
 export type DeviceFeatures = ReturnType<typeof deviceFeatures>
 
-export const hasDeviceMethod = (capabilities: DeviceCapabilities | undefined, method: string) => AGENT_METHODS.has(method) || !!capabilities?.program?.methods.includes(method)
+/** The agent lists its methods in getCapabilities (os.methods), a program in program.methods. Unknown until getCapabilities answers. */
+export const hasDeviceMethod = (capabilities: DeviceCapabilities | undefined, method: string) => !!capabilities?.os.methods.includes(method) || !!capabilities?.program?.methods.includes(method)

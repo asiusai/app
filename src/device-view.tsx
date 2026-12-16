@@ -7,13 +7,13 @@ import { InCarDisplay } from './in-car.tsx'
 import { InCarStateBuffer, type InCarFrame } from './in-car-stream.ts'
 import { getIceServers } from './turn.ts'
 import { Button } from './ui.tsx'
-import type { AthenaCamera } from './webrtc.ts'
+import type { CameraName } from './webrtc.ts'
 import type { DeviceHomeInfo } from './device-home.tsx'
 import { useOnline } from './use-online.ts'
 import { canUseLocalVideo, LocalVideoConnection } from './local-video.ts'
 import { LiveCameraSwipe, LiveFullscreenOverlay } from './live-overlay.tsx'
 
-const LiveView = memo(function LiveView({ client, device, connected, camera, local, onLocalRetry }: { client: AppClient; device: string; connected: boolean; camera: AthenaCamera; local?: LocalVideoConnection; onLocalRetry?: () => void }) {
+const LiveView = memo(function LiveView({ client, device, connected, camera, local, onLocalRetry }: { client: AppClient; device: string; connected: boolean; camera: CameraName; local?: LocalVideoConnection; onLocalRetry?: () => void }) {
   const view = useRef<HTMLDivElement>(null)
   const fullscreen = useVideoFullscreen(view, useContext(LiveCameraSwipe))
   const cameraRef = useRef(camera)
@@ -22,7 +22,7 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
   const [attempt, setAttempt] = useState(0)
   const canvas = useRef<HTMLCanvasElement>(null)
   const videoStream = useRef<InCarVideo>(undefined)
-  const [videoFrame, setVideoFrame] = useState<{ width: number; height: number; camera: AthenaCamera; receivedAt: number }>()
+  const [videoFrame, setVideoFrame] = useState<{ width: number; height: number; camera: CameraName; receivedAt: number }>()
   const lastFrameAt = useRef(0)
   const [videoStatus, setVideoStatus] = useState('')
   const [videoError, setVideoError] = useState(false)
@@ -63,7 +63,7 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
         setFrame(buffered)
         setStatus('')
       }
-      const receiveVideo = (width: number, height: number, camera: AthenaCamera) => {
+      const receiveVideo = (width: number, height: number, camera: CameraName) => {
         if (!current()) return
         recovery.current.retries = 0
         if (stalledRetry) {
@@ -201,7 +201,7 @@ type Props = {
   device: string
   networkConnected: boolean
   home: DeviceHomeInfo
-  camera: AthenaCamera
+  camera: CameraName
   onControls: (section?: 'software' | 'network') => void
 }
 

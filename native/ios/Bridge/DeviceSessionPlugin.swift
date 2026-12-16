@@ -23,6 +23,9 @@ public final class DeviceSessionPlugin: CAPPlugin, CAPBridgedPlugin {
             do {
                 if checkIdentity && call.getString("identity") != session.publicKey { throw SessionError("The app identity changed. Reload this screen.") }
                 call.resolve(try await operation(session))
+            } catch let error as DeviceRpcError {
+                // JavaScript matches on the JSON-RPC code (src/device-errors.ts).
+                call.reject(error.message, error.code.map(String.init), error, ["rpc": ["code": error.code ?? NSNull(), "message": error.message, "data": error.data ?? NSNull()]])
             } catch { call.reject(error.localizedDescription) }
         }
     }

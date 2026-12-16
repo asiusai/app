@@ -29,8 +29,8 @@ const setup = async () => {
     client.transportConnected = () => true
     client.openRelayRoom = mock(async () => {})
     client.closeRelayRoom = mock(() => {})
-    client.athena.sendText = async (to, text) => {
-      all.get(to)?.athena.onmessage?.(text, client.publicKey)
+    client.relay.sendText = async (to, text) => {
+      all.get(to)?.relay.onmessage?.(text, client.publicKey)
       return all.has(to)
     }
     // Clock sync is independent of this pairing protocol.
@@ -40,11 +40,11 @@ const setup = async () => {
   device.peers[phone.publicKey] = { publicKey: phone.publicKey }
   const url = `https://app.asius.ai/pair#token=${await signIdentityToken(device.identity, { type: 'pair', to: device.publicKey, jti: crypto.randomUUID() }, 300)}`
   // Simulate the device's invitation handler. Apps cannot authorize other apps.
-  device.athena.onmessage = (text, from) => {
+  device.relay.onmessage = (text, from) => {
     const body = JSON.parse(text)
     if (body.type !== 'pair-request' || body.publicKey !== from || body.pairToken !== pairingTokenFromUrl(url)) return
     device.peers[from] = { publicKey: from }
-    all.get(from)?.athena.onmessage?.(JSON.stringify({ type: 'pair-response', publicKey: device.publicKey }), device.publicKey)
+    all.get(from)?.relay.onmessage?.(JSON.stringify({ type: 'pair-response', publicKey: device.publicKey }), device.publicKey)
   }
   phone.callMethod = mock(async (_to, method) => {
     if (method === 'getPairingUrl') return url
@@ -105,7 +105,7 @@ describe('screen pairing with the existing device invitation', () => {
     expect(Object.keys(screen.peers)).toEqual([])
     session.close()
     await Promise.resolve()
-    screen.athena.onmessage?.(JSON.stringify({ type: 'pair-response', publicKey: device.publicKey }), device.publicKey)
+    screen.relay.onmessage?.(JSON.stringify({ type: 'pair-response', publicKey: device.publicKey }), device.publicKey)
     expect(screen.peers[device.publicKey]).toBeUndefined()
     expect(onPaired).not.toHaveBeenCalled()
   })

@@ -4,7 +4,7 @@ import { InCarStateBuffer, parseInCarFrame } from './in-car-stream.ts'
 const frame = {
   type: 'inCarState',
   id: 1,
-  state: { alert: null, services: {}, gpu: 'unknown', confidence: null, torque: null, camera: 'road', isMetric: true, alwaysOnDM: false, offroadAlerts: [] },
+  state: { alert: null, services: {}, confidence: null, torque: null, camera: 'road', isMetric: true, alwaysOnDM: false, offroadAlerts: [] },
 }
 
 test('driving updates preserve monotonic request time and validate message identity', () => {

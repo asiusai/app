@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { demoParameters } from './demo-parameters.ts'
 import { loadParameterCatalog, loadParameterValue, saveParameterValue, validateParameterValue } from './parameter-values.ts'
 import type { AppClient } from './app-client.ts'
-import type { DeviceParameter } from './openpilot-methods.ts'
+import type { DeviceParameter } from './device-methods.ts'
 
 test('typed values reject invalid numbers and preserve exact large integers', () => {
   expect(validateParameterValue('int', '1152921504606846976')).toBeUndefined()

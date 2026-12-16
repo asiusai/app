@@ -49,14 +49,14 @@ const client = {
     window.calls.push([method, peer, params]);
     if (method === 'getNetworkState') {
       if (window.delayNetwork) return new Promise(resolve => window.pending.push({peer, resolve}));
-      return Promise.resolve({capabilities:{hotspot:false, cellular:false}, wifi:{ssid:peer},networks:[{ssid:"Garage",strength:70,securityType:1,saved:false}]});
+      return Promise.resolve({networkType:'wifi', metered:'default', wifi:{ssid:peer, status:'connected'}, networks:[{ssid:"Garage",strength:70,secured:true,saved:false,connected:false,connecting:false,passwordRequired:true}], operation:{action:'',ssid:'',state:'idle',error:'',updatedAt:0}, localIp:'', localIps:[]});
     }
     if (method === 'getTailscaleState') return Promise.resolve({running:false, connected:false});
-    if (method === 'getCapabilities') return Promise.resolve({os:{version:'18.17'}, program:{name:'Program', version:'1', methods:['getParams', 'saveParams', 'getMessage', 'checkSoftwareUpdate', 'downloadSoftwareUpdate', 'installSoftwareUpdate', 'setUpdateBranch']}, software:{url:'https://example.com/owner/program.git', branch:'master'}});
+    if (method === 'getCapabilities') return Promise.resolve({os:{version:'18.17', methods:['getNetworkState', 'getTailscaleState', 'getSettings', 'setSettings']}, program:{name:'Program', version:'1', methods:['getParams', 'saveParams', 'getMessage', 'checkSoftwareUpdate', 'downloadSoftwareUpdate', 'installSoftwareUpdate', 'setUpdateBranch']}, software:{url:'https://example.com/owner/program.git', branch:'master'}});
     if (method === 'getParams') return Promise.resolve({UpdaterTargetBranch:'master'});
     if (method === 'getMessage') return Promise.resolve({[params.service]:{}});
-    if (method === 'saveParams' && 'LongitudinalPersonality' in params.params_to_update) return new Promise(resolve => { window.finishPersonalitySave = resolve });
-    if (method === 'saveParams') return Promise.resolve({VoiceAlertsEnabled:'ok'});
+    if (method === 'saveParams' && 'LongitudinalPersonality' in params.params) return new Promise(resolve => { window.finishPersonalitySave = resolve });
+    if (method === 'saveParams') return Promise.resolve(null);
     throw Error('Unexpected method: ' + method);
   },
   close() { window.sessionCloseCount++; },

@@ -13,7 +13,7 @@ Renders go to the ignored `tools/openpilot-overlay/output/` directory.
 
 ## Demo source
 
-The bundled media come from an Asius v0 recording on a Tesla Model 3 running the big driving model (`BIG_NPU`).
+The bundled media come from an Asius v0 recording on a Tesla Model 3 running the big driving model on the NPU (param `BigModel`).
 
 - Source window: full 60 s segment (1200 frames at 20 fps, 1344x760).
 - Feeds: `demo-road.mp4`, `demo-wide-road.mp4`, `demo-driver.mp4`, and the sanitized, 60 s clipped `demo-route-rlog.zst`.

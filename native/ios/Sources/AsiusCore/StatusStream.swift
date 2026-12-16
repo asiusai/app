@@ -23,7 +23,7 @@ final class StatusStream {
         key = SymmetricKey(data: rawKey); mac = SymmetricKey(data: rawMac)
     }
     func receive(_ message: SessionObject, now: Double) throws -> String {
-        guard message["v"] as? Int == 1, message["type"] as? String == "status", message["epoch"] as? String == epoch,
+        guard message["v"] as? Int == Protocols.status, message["type"] as? String == "status", message["epoch"] as? String == epoch,
               let n = message["n"] as? NSNumber, String(cString: n.objCType) != "c", n.doubleValue == Double(n.uint32Value), n.uint32Value > counter, n.uint32Value < (1 << 20), now < until
         else { throw SessionError("Replayed or expired status") }
         let packet = message.filter { $0.key != "tag" }

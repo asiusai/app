@@ -139,16 +139,6 @@ export const getDeviceNotices = (input: StatusInput): DeviceNotice[] => {
     })
   }
 
-  const chestnutNotice = notices.some((notice) => notice.id.startsWith('Offroad_Chestnut') && notice.tone !== 'info')
-  if (!chestnutNotice && ['failed', 'uncompiled'].includes(liveState?.gpu ?? '') && !(activeAlert && alertEvent.startsWith('bigModel'))) {
-    notices.push({
-      id: 'gpu',
-      label: 'External GPU unavailable',
-      tone: 'warning',
-      detail: liveState?.gpu === 'uncompiled' ? 'Big-model files are missing. Update openpilot.' : 'The big model is not running. Check USB and power, then restart the car.',
-    })
-  }
-
   if (lockedOut) {
     const minutes = monitoring.lockoutMinutesRemaining
     notices.push({

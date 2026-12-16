@@ -1,5 +1,6 @@
 import { fromBase64Url } from './crypto.ts'
 import { canonical } from './session.ts'
+import { STATUS_PROTOCOL } from '../protocols.ts'
 
 const bytes = (value: unknown) => new TextEncoder().encode(canonical(value))
 const raw = (value: unknown, size: number) => {
@@ -30,7 +31,7 @@ export class StatusStream {
     return new StatusStream(body.epoch, body.after, now + body.expires * 1000, key, mac)
   }
   async receive(message: Record<string, any>, now: number) {
-    if (message.v !== 1 || message.type !== 'status' || message.epoch !== this.epoch || !Number.isInteger(message.n) || message.n <= this.counter || message.n >= 1 << 20 || now >= this.until) throw new Error('Replayed or expired status')
+    if (message.v !== STATUS_PROTOCOL || message.type !== 'status' || message.epoch !== this.epoch || !Number.isInteger(message.n) || message.n <= this.counter || message.n >= 1 << 20 || now >= this.until) throw new Error('Replayed or expired status')
     const { tag, ...packet } = message
     const expected = new Uint8Array(await crypto.subtle.sign('HMAC', this.mac, new TextEncoder().encode(`asius-status-v1\n${canonical(packet)}`))).subarray(0, 32)
     const received = new Uint8Array(raw(tag, 32))

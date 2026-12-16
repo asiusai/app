@@ -1,28 +1,39 @@
-/** JSON-RPC error codes of the VamOS agent (vamos docs/agent.md). */
+/** JSON-RPC error codes of the VamOS agent (vamos docs/agent.md). Match on codes only: messages are for people. */
 export const METHOD_NOT_AVAILABLE = -32601
+export const INVALID_PARAMS = -32602
 export const DEVICE_BUSY = -32001
+export const NOT_AUTHORIZED = -32002
+export const PAIRING_MODE_OFF = -32003
+export const PAIRING_NOT_CONFIRMED = -32004
 
 export class DeviceRpcError extends Error {
   constructor(
     message: string,
     readonly code?: number,
+    readonly data?: unknown,
   ) {
     super(message)
     this.name = 'DeviceRpcError'
   }
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error ?? ''))
-const codeOf = (error: unknown) => (error instanceof DeviceRpcError ? error.code : undefined)
+/** A JSON-RPC error object from the device, or undefined. */
+export const rpcError = (value: unknown) => {
+  if (!value || typeof value !== 'object') return undefined
+  const { code, message, data } = value as { code?: unknown; message?: unknown; data?: unknown }
+  return new DeviceRpcError(typeof message === 'string' && message ? message : 'Device method failed', Number.isInteger(code) ? (code as number) : undefined, data)
+}
 
-/** Native sessions pass only the message, so the fixed agent messages also identify the error. */
-export const methodUnavailable = (error: unknown) => codeOf(error) === METHOD_NOT_AVAILABLE || /^Method not available\b/i.test(messageOf(error))
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error ?? ''))
+export const errorCode = (error: unknown) => (error instanceof DeviceRpcError ? error.code : undefined)
+
+export const methodUnavailable = (error: unknown) => errorCode(error) === METHOD_NOT_AVAILABLE
 
 /** The busy reason, for example "engaged", or undefined for other errors. */
 export const busyReason = (error: unknown) => {
-  const match = /^Device is busy(?::\s*(.*))?$/is.exec(messageOf(error).trim())
-  if (!match && codeOf(error) !== DEVICE_BUSY) return undefined
-  return match?.[1]?.trim() || 'busy'
+  if (errorCode(error) !== DEVICE_BUSY) return undefined
+  const reason = ((error as DeviceRpcError).data as { reason?: unknown } | undefined)?.reason
+  return typeof reason === 'string' && reason ? reason : 'busy'
 }
 
 export const busyMessage = (reason: string) => `The device is busy (${reason}). Try again when it is free.`

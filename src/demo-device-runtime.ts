@@ -1,15 +1,19 @@
 import { DemoNavigation, type DemoMapRequest } from './demo-navigation.ts'
 import { demoParameters } from './demo-parameters.ts'
 import { DEMO_DEVICE_PUBLIC_KEY, DEMO_INVITATION_PREFIX } from './demo-device.ts'
-import { AGENT_METHODS, OPENPILOT_METHODS, type OpenpilotMethod, type SoftwareInfo } from './openpilot-methods.ts'
-import { DEVICE_BUSY, DeviceRpcError, METHOD_NOT_AVAILABLE } from './device-errors.ts'
+import { AGENT_METHOD_SCHEMAS, DEVICE_METHODS, PROGRAM_METHOD_SCHEMAS, type DeviceMethod, type DeviceSettings, type SoftwareInfo } from './device-methods.ts'
+import { DEVICE_BUSY, DeviceRpcError, INVALID_PARAMS, METHOD_NOT_AVAILABLE } from './device-errors.ts'
 import { encodeParameterChunk, decodeParameterChunk } from './parameter-values.ts'
 
 // The agent refuses SSH changes while busy. The demo program refuses its test modes while driving.
 const busyLocked = new Set(['SshEnabled', 'PhysicalPasswordLogin'])
 const restricted = new Set(['JoystickDebugMode', 'LongitudinalManeuverMode', 'LateralManeuverMode', 'UpdaterTargetBranch'])
+/** VamOS settings (getSettings, setSettings). They are not program params. */
 const AGENT_PARAMS = ['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnabled', 'GithubUsername', 'GithubSshKeys', 'DeviceName', 'ApiHost', 'ApiEnabled']
-const PROGRAM_METHODS = [...Object.keys(OPENPILOT_METHODS).filter((method) => !AGENT_METHODS.has(method)), 'getParams', 'saveParams']
+const WRITABLE_SETTINGS = ['SshEnabled', 'PhysicalPasswordLogin', 'ApiEnabled']
+const LIVE_SETTINGS = ['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnabled', 'ApiEnabled', 'ApiHost'] as const
+const AGENT_METHODS = Object.keys(AGENT_METHOD_SCHEMAS)
+const PROGRAM_METHODS = Object.keys(PROGRAM_METHOD_SCHEMAS)
 const OS_VERSION = '18.17'
 export const DEMO_SOFTWARE_URL = 'https://github.com/asiusai/openpilot'
 const DEMO_PROGRAM = 'openpilot'
@@ -134,7 +138,7 @@ const defaults = () => ({
 })
 const defaultUpdater = () => ({ UpdaterState: 'idle', UpdaterProgress: 0, UpdateAvailable: false, UpdaterFetchAvailable: false, UpdateFailedCount: 0, UpdaterAvailableBranches: ['master', 'staging'], LastUpdateException: '' })
 type Peer = { publicKey: string; label: string; createdAt: number }
-type StreamParams = { sdp: string; cameras: ('road' | 'wideRoad' | 'driver')[]; bridge_services_out: string[]; enabled?: boolean; inCar?: boolean }
+type StreamParams = { sdp: string; cameras: ('road' | 'wideRoad' | 'driver')[]; bridgeServicesOut: string[]; enabled?: boolean; inCar?: boolean }
 type Options = {
   publicKey: string
   label: string
@@ -216,7 +220,7 @@ export class DemoDevice {
   }
   private notBusy() {
     const busy = this.busy()
-    if (busy) throw new DeviceRpcError(`Device is busy: ${busy}`, DEVICE_BUSY)
+    if (busy) throw new DeviceRpcError(`Device is busy: ${busy}`, DEVICE_BUSY, { reason: busy })
   }
   addPeer(publicKey: string, label = 'Demo app') {
     this.peers.set(publicKey, { publicKey, label, createdAt: Date.now() / 1000 })
@@ -253,20 +257,35 @@ export class DemoDevice {
       }
     }
   }
+  /** Program params: every value except the VamOS settings. */
   private values() {
     this.advance()
+    const params = Object.fromEntries(Object.entries(this.params).filter(([name]) => !AGENT_PARAMS.includes(name)))
     return {
-      ...this.params,
+      ...params,
       ...this.softwareUpdate,
       DongleId: DEMO_DEVICE_PUBLIC_KEY,
       HardwareSerial: 'ASIUS-DEMO-V1',
-      DeviceName: this.name,
       IsOnroad: this.driving,
       IsOffroad: !this.driving,
       CarDetected: true,
       NavDestination: this.navigation.destination ?? null,
       UpdaterTargetBranch: this.branch,
       UpdaterCurrentDescription: `${this.version} / ${this.branch} / demo001 / Asius demo`,
+    }
+  }
+  /** VamOS settings, like the agent's getSettings. */
+  private settings(): DeviceSettings {
+    const value = (name: string) => (this.params[name] ?? null) as never
+    return {
+      ApiEnabled: this.params.ApiEnabled !== false,
+      ApiHost: (this.params.ApiHost as string) || 'https://api.asius.ai',
+      AppTerminalEnabled: this.params.AppTerminalEnabled === true,
+      DeviceName: this.name,
+      GithubSshKeys: value('GithubSshKeys') || null,
+      GithubUsername: value('GithubUsername') || null,
+      PhysicalPasswordLogin: this.params.PhysicalPasswordLogin !== false,
+      SshEnabled: this.params.SshEnabled === true,
     }
   }
   /** Agent part of the live state. Program keys exist only while the demo program is installed. */
@@ -281,12 +300,13 @@ export class DemoDevice {
       deviceName: this.name,
       os: { version: OS_VERSION },
       osUpdate: null,
+      settings: Object.fromEntries(LIVE_SETTINGS.map((key) => [key, this.settings()[key]])),
       software: this.installed,
       program: this.installed ? { name: DEMO_PROGRAM, version: this.version } : null,
       busy: this.busy(),
       authorizedPeers: [...this.peers.keys()],
     }
-    if (!this.installed) return { ...agent, params: Object.fromEntries(['SshEnabled', 'PhysicalPasswordLogin', 'AppTerminalEnabled'].map((key) => [key, this.params[key]])) }
+    if (!this.installed) return agent
     return { ...this.programSnapshot(now, sampledAt), ...agent }
   }
   private programSnapshot(now: number, sampledAt: number) {
@@ -302,7 +322,6 @@ export class DemoDevice {
     const calibration = { calStatus: calibrated >= 100 ? 'calibrated' : 'uncalibrated', calPerc: calibrated, rpyCalib: [0.01, -0.02, 0.015], height: [1.22] }
     const enabled = driving && this.params.OpenpilotEnabledToggle === true && this.setup().complete && calibrated === 100
     return {
-      gpu: driving ? 'active' : 'ready',
       dongleId: DEMO_DEVICE_PUBLIC_KEY,
       serial: 'ASIUS-DEMO-V1',
       version: { fork: 'openpilot', version: this.version, branch: this.branch, commit: 'demo001', remote: DEMO_SOFTWARE_URL },
@@ -317,7 +336,6 @@ export class DemoDevice {
         navInstruction: nav.instruction,
         deviceState: {
           started: driving,
-          chestnutPresent: false,
           usbState: { connected: true },
           deviceType: 'asius-v0',
           // Live state carries capnp enum names, like the device's to_dict().
@@ -372,21 +390,16 @@ export class DemoDevice {
   }
   private network() {
     return {
-      capabilities: { hotspot: false, cellular: false },
-      networkType: this.wifi ? 1 : 0,
-      networkMetered: this.metered,
-      wifi: { ssid: this.wifi, status: this.wifi ? 100 : 0 },
-      networks: this.networks.map((ssid, index) => ({ ssid, strength: 92 - index * 12, securityType: 3, saved: this.savedNetworks.has(ssid), connected: this.wifi === ssid })),
+      networkType: this.wifi ? 'wifi' : 'none',
+      metered: this.metered ? 'metered' : 'default',
+      wifi: { ssid: this.wifi || null, status: this.wifi ? 'connected' : 'disconnected' },
+      networks: this.networks.map((ssid, index) => {
+        const saved = this.savedNetworks.has(ssid)
+        return { ssid, strength: 92 - index * 12, secured: true, saved, connected: this.wifi === ssid, connecting: false, passwordRequired: !saved }
+      }),
+      operation: this.networkOperation ?? { action: '', ssid: '', state: 'idle', error: '', updatedAt: 0 },
       localIp: this.wifi ? '192.0.2.42' : '',
       localIps: this.wifi ? [{ interface: 'wlan0', address: '192.0.2.42' }] : [],
-      currentNetworkMetered: this.metered ? 1 : 2,
-      tetheringActive: false,
-      tetheringPassword: '',
-      tetheringSsid: '',
-      gsmApn: String(this.params.GsmApn),
-      gsmMetered: !!this.params.GsmMetered,
-      gsmRoaming: !!this.params.GsmRoaming,
-      operation: this.networkOperation,
     }
   }
   /** Removes the program and its state, like the agent's uninstallSoftware. */
@@ -414,8 +427,7 @@ export class DemoDevice {
   private save(name: string, value: unknown): string | undefined {
     if (!Object.hasOwn(this.params, name) && name !== 'UpdaterTargetBranch') return 'Unknown or managed parameter'
     if (protectedParams.has(name) || /^(AppAuthorized|StorageUploadState|AsiusIdentity)/.test(name)) return 'This parameter is protected'
-    if (busyLocked.has(name) && this.busy()) return `Device is busy: ${this.busy()}`
-    if (!this.installed && !AGENT_PARAMS.includes(name)) return 'No program provides this parameter'
+    if (AGENT_PARAMS.includes(name)) return 'Unknown or managed parameter'
     if (restricted.has(name) && this.driving) return 'Turn DemoDriving off before changing this parameter'
     if (name === 'LongitudinalPersonality' && value !== null && ![0, 1, 2].includes(value as number)) return 'Invalid driving personality'
     const initial = defaults() as Record<string, unknown>
@@ -444,23 +456,23 @@ export class DemoDevice {
   }
   async call(method: string, raw?: unknown): Promise<unknown> {
     if (!this.connected) throw new Error('Demo device is offline. Reconnect to power it on.')
-    if (!Object.hasOwn(OPENPILOT_METHODS, method)) throw new Error(`Unknown device method: ${method}`)
-    if (!AGENT_METHODS.has(method) && !this.installed) throw new DeviceRpcError('Method not available: no program provides it', METHOD_NOT_AVAILABLE)
-    const schema = OPENPILOT_METHODS[method as OpenpilotMethod]
+    if (!Object.hasOwn(DEVICE_METHODS, method)) throw new Error(`Unknown device method: ${method}`)
+    if (!AGENT_METHODS.includes(method) && !this.installed) throw new DeviceRpcError('Method not available: no program provides it', METHOD_NOT_AVAILABLE)
+    const schema = DEVICE_METHODS[method as DeviceMethod]
     const params = schema.params.parse(raw)
-    const result = await this.dispatch(method as OpenpilotMethod, params as any)
+    const result = await this.dispatch(method as DeviceMethod, params as any)
     return schema.result.parse(result)
   }
-  private async dispatch(method: OpenpilotMethod, p: any): Promise<unknown> {
+  private async dispatch(method: DeviceMethod, p: any): Promise<unknown> {
     switch (method) {
       case 'echo':
         return p.s
       case 'getVersion':
-        return this.installed ? { os: OS_VERSION, ...this.snapshot().version } : { os: OS_VERSION }
+        return this.snapshot().version
       case 'getCapabilities':
-        return { os: { version: OS_VERSION }, program: this.installed ? { name: DEMO_PROGRAM, version: this.version, methods: PROGRAM_METHODS } : null, software: this.installed }
+        return { os: { version: OS_VERSION, methods: AGENT_METHODS }, program: this.installed ? { name: DEMO_PROGRAM, version: this.version, methods: PROGRAM_METHODS } : null, software: this.installed }
       case 'getSoftware':
-        return this.installed
+        return { installed: this.installed, install: { state: this.installing ? 'installing' : this.installed ? 'installed' : 'idle' } }
       case 'installSoftware': {
         if (this.installed) throw new Error('Software is already installed. Uninstall it first.')
         if (this.installing) throw new Error('An installation is already running')
@@ -486,30 +498,52 @@ export class DemoDevice {
       case 'uninstallSoftware':
         this.notBusy()
         if (!this.installed) throw new Error('No software is installed')
-        this.uninstall()
-        this.options.changed()
-        return { success: 1 }
+        {
+          const removed = this.installed.path ?? null
+          this.uninstall()
+          this.options.changed()
+          return { removed }
+        }
       case 'checkOsUpdate':
         if (!this.wifi) throw new Error('Connect the demo device to Wi-Fi first')
-        return { version: OS_VERSION, update: null }
+        return { current: OS_VERSION, available: null, state: null }
       case 'installOsUpdate':
         this.notBusy()
         throw new Error('No VamOS update is available')
       case 'getParams': {
         const values = this.values() as Record<string, unknown>
-        return Object.fromEntries(p.names.filter((name: string) => this.installed || AGENT_PARAMS.includes(name)).map((name: string) => [name, values[name] ?? null]))
+        return Object.fromEntries(p.names.filter((name: string) => !AGENT_PARAMS.includes(name)).map((name: string) => [name, values[name] ?? null]))
+      }
+      case 'getSettings': {
+        const settings = this.settings()
+        return Object.fromEntries(((p?.names as (keyof DeviceSettings)[] | undefined) ?? (Object.keys(settings) as (keyof DeviceSettings)[])).map((name) => [name, settings[name]]))
+      }
+      case 'setSettings': {
+        const entries = Object.entries(p.settings as Record<string, boolean | null>)
+        if (!entries.length) throw new Error('No settings given')
+        if (entries.some(([name]) => !WRITABLE_SETTINGS.includes(name))) throw new DeviceRpcError('Invalid params', INVALID_PARAMS)
+        if (entries.some(([name]) => busyLocked.has(name))) this.notBusy()
+        const initial = defaults() as Record<string, unknown>
+        for (const [name, value] of entries) this.params[name] = value ?? initial[name]
+        this.options.changed()
+        const settings = this.settings()
+        return Object.fromEntries(entries.map(([name]) => [name, settings[name as keyof DeviceSettings]]))
       }
       case 'getParamCatalog':
       case 'readParamValue':
       case 'writeParamValue':
         return this.parameterMethods(method, p)
-      case 'saveParams':
-        return Object.fromEntries(
-          Object.entries(p.params_to_update).map(([name, value]) => {
-            const error = this.save(name, value)
-            return [name, error ? `error: ${error}` : value === null ? 'ok: removed' : 'ok']
-          }),
-        )
+      case 'saveParams': {
+        // All or nothing, like the openpilot program: check every key before the first write.
+        const entries = Object.entries(p.params as Record<string, unknown>)
+        const blocked = entries.filter(([name]) => !Object.hasOwn(this.params, name) && name !== 'UpdaterTargetBranch').map(([name]) => name)
+        if (blocked.length) throw new Error(`Unknown or managed params: ${blocked.join(', ')}`)
+        for (const [name, value] of entries) {
+          const error = this.save(name, value)
+          if (error) throw new Error(`${name}: ${error}`)
+        }
+        return null
+      }
       case 'setDeviceName': {
         const name = p.name.trim()
         if (!name || name.length > 40 || [...name].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) throw new Error('Use 1-40 printable characters')
@@ -550,14 +584,10 @@ export class DemoDevice {
         this.savedNetworks.delete(p.ssid)
         if (this.wifi === p.ssid) this.wifi = ''
         break
-      case 'setCurrentNetworkMetered': {
-        if (![0, 1, 2, 'default', 'metered', 'unmetered'].includes(p.metered)) throw new Error('Invalid metering mode')
-        this.metered = p.metered === 1 || p.metered === 'metered'
+      case 'setNetworkMetered':
+        if (!this.wifi) throw new Error('No Wi-Fi network is connected')
+        this.metered = p.metered === 'metered'
         break
-      }
-      case 'setTethering':
-      case 'setTetheringPassword':
-        throw new Error('Asius v0 does not support a hotspot')
       case 'getTailscaleState':
         return { running: this.tailscale, connected: this.tailscale, online: this.tailscale, hostname: 'asius-demo', user: this.tailscale ? 'demo' : null, ips: this.tailscale ? ['100.64.0.42'] : [], authUrl: null }
       case 'configureTailscale':
@@ -566,10 +596,10 @@ export class DemoDevice {
       case 'setGithubUsername': {
         this.notBusy()
         if (p.username && !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(p.username)) throw new Error('Invalid GitHub username')
-        this.params.GithubUsername = p.username
-        this.params.GithubSshKeys = p.username ? 'Demo SSH key configured. No real device access.' : ''
+        this.params.GithubUsername = p.username || null
+        this.params.GithubSshKeys = p.username ? 'Demo SSH key configured. No real device access.' : null
         this.options.changed()
-        return { GithubUsername: 'ok', GithubSshKeys: 'ok' }
+        return { username: p.username || null }
       }
       case 'getAuthorizedPeers':
         return { peers: [...this.peers.values()] }
@@ -600,7 +630,7 @@ export class DemoDevice {
         }
         this.params.ApiEnabled = !!p.api
         this.params.StorageUploadEnabled = !!p.storage
-        return { api: p.api, storage: p.storage }
+        return { api: p.api.replace(/\/$/, ''), storage: p.storage.replace(/\/$/, '') }
       }
       case 'getOnboarding':
         return structuredClone(DEMO_ONBOARDING)
@@ -637,7 +667,7 @@ export class DemoDevice {
         this.softwareUpdate.UpdaterState = phase
         this.softwareUpdate.UpdaterProgress = 0
         this.options.changed()
-        return { success: 1 }
+        return null
       }
       case 'factoryReset':
         this.notBusy()
@@ -658,7 +688,7 @@ export class DemoDevice {
         this.uploaded.clear()
         this.reboot()
         this.options.changed()
-        return { success: 1 }
+        return null
       case 'installSoftwareUpdate':
         this.parked()
         this.advance()
@@ -667,7 +697,7 @@ export class DemoDevice {
         Object.assign(this.softwareUpdate, { UpdateAvailable: false, LastUpdateTime: Date.now() / 1000 })
         this.reboot()
         this.options.changed()
-        return { success: 1 }
+        return null
       case 'prepareLive':
         return { mode: 'internet', expiresAt: Date.now() + 60000, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] }
       case 'startStream':
@@ -685,16 +715,14 @@ export class DemoDevice {
         return this.navigation.state()
       case 'getRecentNavDestinations':
         return structuredClone(this.navigation.recent)
-      case 'setNavDestination': {
-        const result = await this.navigation.navigate(p)
+      case 'setNavDestination':
+        await this.navigation.navigate(p)
         this.options.changed()
-        return result
-      }
-      case 'clearNavDestination': {
-        const result = this.navigation.stop()
+        return null
+      case 'clearNavDestination':
+        this.navigation.stop()
         this.options.changed()
-        return result
-      }
+        return null
       case 'claimNavigationRequest':
         return { accepted: false }
       case 'releaseNavigationRequest':
@@ -722,9 +750,9 @@ export class DemoDevice {
       default:
         throw new Error(`Demo method is not implemented: ${method}`)
     }
-    this.networkOperation = { action: method.replace('Network', ''), ssid: p?.ssid ?? '', state: 'complete', error: '', updatedAt: Date.now() / 1000 }
+    this.networkOperation = { action: method.replace('Network', ''), ssid: p?.ssid ?? '', state: 'succeeded', error: '', updatedAt: Date.now() / 1000 }
     this.options.changed()
-    return { success: 1 }
+    return null
   }
   event(name: string, payload: unknown) {
     if (!this.connected) throw new Error('Demo device is offline')

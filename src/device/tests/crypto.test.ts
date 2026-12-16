@@ -4,7 +4,7 @@ import { fromBase64Url, base58ToBytes, bytesToBase58, decodeJWT, generateKeypair
 
 import fixture from '../../../native/android/fixtures/protocol.json'
 
-describe('athena crypto', () => {
+describe('device crypto', () => {
   test('generates a 64-byte root and a 44-character fingerprint', async () => {
     const keys = await generateKeypair()
 

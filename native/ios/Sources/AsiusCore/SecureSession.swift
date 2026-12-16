@@ -11,7 +11,7 @@ enum EncryptedMessage {
         message.filter { ["v", "type", "from", "to", "transport", "sid", "n"].contains($0.key) }
     }
     private static func nonce(_ message: SessionObject) throws -> AES.GCM.Nonce {
-        guard message["v"] as? Int == 7, message["type"] as? String == "data",
+        guard message["v"] as? Int == Protocols.session, message["type"] as? String == "data",
               let n = message["n"] as? NSNumber, String(cString: n.objCType) != "c",
               n.doubleValue == Double(n.uint32Value), n.uint32Value > 0, n.uint32Value < UInt32.max
         else { throw SessionError("Invalid encrypted message") }
@@ -67,7 +67,7 @@ public final class SecureSession {
     private func hello(_ type: String, peer: String, kem: Data) -> SessionObject {
         var random = SystemRandomNumberGenerator()
         let nonce = Data((0..<32).map { _ in UInt8.random(in: .min ... .max, using: &random) })
-        return ["v": 7, "type": type, "from": identity.publicKey, "to": peer, "transport": transport,
+        return ["v": Protocols.session, "type": type, "from": identity.publicKey, "to": peer, "transport": transport,
                 "nonce": SessionCrypto.b64(nonce), "kem": SessionCrypto.b64(kem), "key": identity.signingPublicKey]
     }
     public func begin(_ peer: String) throws -> SessionObject {
@@ -90,7 +90,7 @@ public final class SecureSession {
         try require(usable(channel, extra: text.utf8.count), "Session key usage limit reached")
         channel.bytesUsed += text.utf8.count
         channel.tx += 1; activate(channel)
-        let header: SessionObject = ["v": 7, "type": "data", "from": identity.publicKey, "to": peer, "transport": transport, "sid": channel.sid, "n": channel.tx]
+        let header: SessionObject = ["v": Protocols.session, "type": "data", "from": identity.publicKey, "to": peer, "transport": transport, "sid": channel.sid, "n": channel.tx]
         return try EncryptedMessage.encrypt(channel.send, header: header, text: text)
     }
     public func receive(_ message: SessionObject) throws -> Result {
@@ -100,7 +100,7 @@ public final class SecureSession {
             guard transport == "web", let channel = active[peer], usable(channel), let status = channel.status else { throw SessionError("Status session is not ready") }
             return Result(peer: peer, text: try status.receive(message, now: now()), ready: true)
         }
-        try require(message["v"] as? Int == 7 && message["to"] as? String == identity.publicKey && message["transport"] as? String == transport && peer != identity.publicKey, "Invalid session context")
+        try require(message["v"] as? Int == Protocols.session && message["to"] as? String == identity.publicKey && message["transport"] as? String == transport && peer != identity.publicKey, "Invalid session context")
         _ = try SessionCrypto.unbase58(peer)
         let type = try message.string("type")
         if type == "data" {

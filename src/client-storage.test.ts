@@ -53,13 +53,11 @@ describe('protected browser identity', () => {
 
   it('stores only an encrypted root and a non-extractable wrapping key', async () => {
     const store = dependencies()
-    store.local.setItem('athena-example-client', JSON.stringify({ privateKey: 'retired-secret' }))
     const client = await loadClient(store)
     const identity = await loadWebIdentity(false, store.identities)
     expect(identity.publicKey).toBe(client.publicKey)
-    expect(store.local.getItem('athena-example-client')).toBeNull()
     expect(client.exportState()).not.toHaveProperty('privateKey')
-    expect(store.local.getItem('asius-client-metadata')).not.toContain('retired-secret')
+    expect(store.local.getItem('asius-client-metadata')).not.toContain('privateKey')
     const stored = await readStored(store.identities!)
     expect(stored.wrappingKey.extractable).toBe(false)
     expect(stored.ciphertext).toHaveLength(80)

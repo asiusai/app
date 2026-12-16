@@ -15,7 +15,6 @@ const frame: InCarFrame = {
   state: {
     services: { deviceState: { started: true }, carState: { vEgo: 10 }, selfdriveState: { enabled: false }, driverMonitoringState: { activePolicy: 'vision', visionPolicyState: { faceDetected: true } } },
     alert: null,
-    gpu: 'disconnected',
     confidence: null,
     torque: null,
     camera: 'road',

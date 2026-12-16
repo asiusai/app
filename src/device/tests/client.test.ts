@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test'
-import { AthenaClient } from '../client.ts'
+import { RelayClient } from '../client.ts'
 import { createIdentity } from '../session.ts'
 
 test('client retains the protected identity without exporting it', async () => {
   const identity = await createIdentity()
-  const original = new AthenaClient(identity)
-  const restored = new AthenaClient(identity)
+  const original = new RelayClient(identity)
+  const restored = new RelayClient(identity)
   expect(restored.publicKey).toBe(original.publicKey)
   expect(restored.identity.signingKey).toBe(identity.signingKey)
 })
@@ -30,7 +30,7 @@ test('slow decryption cannot let the next relay message overtake an encoded fram
       this.onclose()
     }
   }
-  const client = await AthenaClient.fromRandomKeys()
+  const client = await RelayClient.fromRandomKeys()
   const started: string[] = [],
     delivered: string[] = []
   let release: () => void = () => {}

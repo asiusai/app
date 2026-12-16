@@ -23,7 +23,7 @@ internal class StatusStream(body: JSONObject, now: Long) {
     fun receive(message: JSONObject, now: Long): String {
         val n = message.getLong("n")
         require(message.get("n") is Number && message.getDouble("n") == n.toDouble() && n > counter && n < (1L shl 20) && now < until)
-        require(message.getInt("v") == 1 && message.getString("type") == "status" && message.getString("epoch") == epoch)
+        require(message.getInt("v") == Protocols.STATUS && message.getString("type") == "status" && message.getString("epoch") == epoch)
         val packet = JSONObject(message.toString()).apply { remove("tag") }
         val expected = Mac.getInstance("HmacSHA384").run {
             init(SecretKeySpec(mac, "HmacSHA384"))

@@ -14,7 +14,7 @@ export const GithubSshKeys = ({ client, disabled, devicePublicKey, busy }: { cli
   const read = useCallback(async () => {
     if (!devicePublicKey) return
     const version = ++generation.current
-    const values = (await client.callMethod(devicePublicKey, 'getParams', { names: ['GithubUsername', 'GithubSshKeys'] })) as Record<string, unknown>
+    const values = (await client.callMethod(devicePublicKey, 'getSettings', { names: ['GithubUsername', 'GithubSshKeys'] })) as Record<string, unknown>
     if (version !== generation.current) return
     setKeys({
       username: String(values.GithubUsername ?? ''),

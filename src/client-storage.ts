@@ -63,8 +63,6 @@ export const saveClientState = (client: AppClient, dependencies = defaultDepende
 }
 
 export const loadClient = async (dependencies = defaultDependencies) => {
-  // Delete the retired raw-key format. Never import it into the protected identity.
-  dependencies.local.removeItem('athena-example-client')
   const metadata = readMetadata(dependencies)
   const generation = dependencies.local.getItem(IDENTITY_RESET_STORAGE_KEY)
   const remember = (client: AppClient) => {

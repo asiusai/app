@@ -94,7 +94,7 @@ async function setup({ internet = 'error', network = true } = {}) {
             if ('privateLive' in params) throw new Error('privateLive was removed')
             return { sdp: mode, type: 'answer' }
           }
-          return { success: 1 }
+          return null
         },
       },
       device: 'test-device',

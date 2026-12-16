@@ -2,6 +2,7 @@
 import type { AppPeer, AppClientState, TransportKind, TransportState, EventListener, RpcHandler, SessionOptions, BluetoothConnectOptions } from './core/types.ts'
 import type { AuthService, AuthRequest } from './core/types.ts'
 import type { AccessDocument } from './storage/schema.ts'
+import type { DeviceRpcError } from './device-errors.ts'
 export type { AppPeer, AppClientState, TransportKind, TransportState } from './core/types.ts'
 export { deviceModelName } from './core/device-model.ts'
 
@@ -15,7 +16,7 @@ export interface AppClient {
   onmessage?: (message: string, from: string) => void
   onevent?: EventListener
   onpair?: (peer: AppPeer) => void
-  onblepairerror?: (error: { from: string; requestId?: string; error: string }) => void
+  onblepairerror?: (error: { from: string; id?: string; error: DeviceRpcError }) => void
   onblelatency?: (peer: string, milliseconds: number) => void
   ontransportchange?: (state: TransportState) => void
   onpeeractivity?: (kind: TransportKind, peer: string) => void

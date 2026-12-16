@@ -3,36 +3,19 @@ import { getDeviceNotices, getDeviceStatus, getHomeVehicleStatus, softwareUpdate
 
 const liveState = (services: Record<string, unknown>) => ({ ts: 100, services })
 
-describe('GPU notices', () => {
-  const input = (gpu: string, offroadAlerts: { key: string; text: string; severity: number }[] = []) => ({
+describe('offroad alerts', () => {
+  const input = (offroadAlerts: { key: string; text: string; severity: number }[] = []) => ({
     connected: true,
     now: 100_000,
     softwareUpdate: {},
-    liveState: { ...liveState({ deviceState: { started: true } }), gpu, offroadAlerts },
+    liveState: { ...liveState({ deviceState: { started: true } }), offroadAlerts },
   })
 
   test('keeps firmware and hardware faults visible during ignition', () => {
     const alert = { key: 'Offroad_ChestnutBadFirmware', text: 'Update GPU firmware', severity: 0 }
-    const state = input('failed', [alert, { key: 'Offroad_ConnectivityNeeded', text: 'Connect to internet', severity: 0 }])
+    const state = input([alert, { key: 'Offroad_ConnectivityNeeded', text: 'Connect to internet', severity: 0 }])
     expect(getDeviceNotices(state)).toMatchObject([{ id: alert.key, detail: alert.text }])
     expect(getDeviceNotices({ ...state, now: 106_000 })).toEqual([])
-  })
-
-  test.each(['failed', 'uncompiled'])('explains %s when the device has no detailed alert', (gpu) => {
-    expect(getDeviceNotices(input(gpu))).toMatchObject([{ id: 'gpu', tone: 'warning' }])
-  })
-
-  test.each(['active', 'ready', 'loading', 'unknown', 'disconnected'])('%s is not a fault by itself', (gpu) => {
-    expect(getDeviceNotices(input(gpu))).toEqual([])
-  })
-
-  test('does not duplicate a current big-model alert or retain a cleared alert', () => {
-    const state = input('failed')
-    const services = state.liveState.services as Record<string, any>
-    services.selfdriveState = { alertType: 'bigModelFailed/warning', alertText1: 'Big model failed', alertSize: 'mid' }
-    expect(getDeviceNotices(state)).toMatchObject([{ id: 'driving-alert' }])
-    services.selfdriveState.alertSize = 'none'
-    expect(getDeviceNotices(state)).toMatchObject([{ id: 'gpu' }])
   })
 })
 

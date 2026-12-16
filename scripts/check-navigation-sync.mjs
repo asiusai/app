@@ -62,9 +62,9 @@ try {
     if (method === 'setNavDestination') {
       assert.equal(args.previewRevision, previewRevision)
       if (rejectStart) { rejectStart = false; return {success:0, error:'Route preview expired. Refresh the routes.'} }
-      selected = args; route(args.routeIndex ? 'Alternative Road' : 'Airport Road', args.routeIndex); return {success:1}
+      selected = args; route(args.routeIndex ? 'Alternative Road' : 'Airport Road', args.routeIndex); return null
     }
-    if (method === 'clearNavDestination') { selected = undefined; navigation = {status:'idle'}; return {success:1} }
+    if (method === 'clearNavDestination') { selected = undefined; navigation = {status:'idle'}; return null }
     if (method === 'getNavigationRoute' || method === 'getNavigationPreview') {
       const revision = method === 'getNavigationPreview' ? previewRevision : navigation.revision
       const data = method === 'getNavigationPreview' ? previewPacked : packed

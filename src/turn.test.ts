@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import type { AppClient } from './app-client'
 import { getIceServers, VideoPreparationError } from './turn'
-import { OPENPILOT_METHODS } from './openpilot-methods'
+import { DEVICE_METHODS } from './device-methods'
 
 const iceServers = [{ urls: 'turn:turn.example:3478', username: 'user', credential: 'temporary' }]
 const fixture = (reply: unknown) => {
@@ -31,6 +31,6 @@ test('service errors, malformed replies and expired credentials do not silently 
   for (const response of [{ mode: 'unavailable', error: 'Enable Asius services' }, { mode: 'localWifi' }, {}, { mode: 'internet', iceServers, expiresAt: 0 }]) {
     await expect(getIceServers(fixture(response).client, 'device')).rejects.toBeInstanceOf(VideoPreparationError)
   }
-  const client = { callMethod: async () => OPENPILOT_METHODS.prepareLive.result.parse({}) } as unknown as AppClient
+  const client = { callMethod: async () => DEVICE_METHODS.prepareLive.result.parse({}) } as unknown as AppClient
   await expect(getIceServers(client, 'device')).rejects.toBeInstanceOf(VideoPreparationError)
 })

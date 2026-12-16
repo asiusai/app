@@ -13,7 +13,7 @@ import { readDemoLog } from './demo-log.ts'
 import { fetchDemoAsset } from './demo-asset.ts'
 import { useRouteLogLoader } from './route-log-loader.ts'
 import { Button, IconButton, SegmentedControl } from './ui.tsx'
-import { OPENPILOT_METHODS } from './openpilot-methods.ts'
+import { DEVICE_METHODS } from './device-methods.ts'
 
 const footage: Record<string, string> = { 'qcamera.mp4': '/demo-road.mp4', 'fcamera.mp4': '/demo-road.mp4', 'ecamera.mp4': '/demo-wide-road.mp4', 'dcamera.mp4': '/demo-driver.mp4', 'rlog.zst': '/demo-route-rlog.zst' }
 export function DemoRoutes({ appClient, owner, uploads, onBack, children }: RoutesProps) {
@@ -38,7 +38,7 @@ export function DemoRoutes({ appClient, owner, uploads, onBack, children }: Rout
     setUploading(true)
     setUploadError('')
     try {
-      const result = OPENPILOT_METHODS.requestRouteUpload.result.parse(await appClient.callMethod(owner!, 'requestRouteUpload', { paths: requested.map((file) => file.path) }))
+      const result = DEVICE_METHODS.requestRouteUpload.result.parse(await appClient.callMethod(owner!, 'requestRouteUpload', { paths: requested.map((file) => file.path) }))
       setFiles((current) => current.map((file) => (result.uploaded.includes(file.path) ? { ...file, bundled: true } : file)))
       setQueued((current) => new Set([...current, ...result.queued]))
     } catch (error) {
@@ -53,7 +53,7 @@ export function DemoRoutes({ appClient, owner, uploads, onBack, children }: Rout
     let timer: ReturnType<typeof setTimeout>
     const poll = async () => {
       try {
-        const progress = OPENPILOT_METHODS.getRouteUploadProgress.result.parse(await appClient.callMethod(owner!, 'getRouteUploadProgress', {}))
+        const progress = DEVICE_METHODS.getRouteUploadProgress.result.parse(await appClient.callMethod(owner!, 'getRouteUploadProgress', {}))
         if (!active) return
         if (!progress) {
           setFiles((current) => current.map((file) => (queued.has(file.path) ? { ...file, bundled: true } : file)))

@@ -267,7 +267,7 @@ import Foundation
                 let confirmation = AsyncReply<SessionObject>()
                 pairings[peer] = Pairing(kind: "bluetooth", result: confirmation)
                 defer { if pairings[peer]?.result === confirmation { pairings.removeValue(forKey: peer) } }
-                let text = try json(["type": "ble-pair-request", "publicKey": publicKey, "storagePublicKey": recordingKeys!.publicKey, "requestId": UUID().uuidString, "label": "iOS app"])
+                let text = try json(["type": "ble-pair-request", "publicKey": publicKey, "storagePublicKey": recordingKeys!.publicKey, "id": UUID().uuidString, "label": "iOS app"])
                 try require(try await send(peer: peer, text: text, preferred: "bluetooth", handshake: true), "Bluetooth is disconnected")
                 _ = try await confirmation.wait(seconds: 20, message: "Device pairing timed out")
             } else {
@@ -317,10 +317,10 @@ import Foundation
         if kind == "bluetooth" { lastBleReceive = Self.uptime }
         emit("activity", ["kind": kind, "peer": from])
         let message = try object(text)
-        let id = message["id"] as? String ?? message["requestId"] as? String ?? ""
+        let id = message["id"] as? String ?? ""
         if let waiting = pending[id], waiting.peer == from && waiting.kind == kind {
             if let error = message["error"] {
-                waiting.result.fail(SessionError((error as? SessionObject)?["message"] as? String ?? String(describing: error)))
+                waiting.result.fail(DeviceRpcError.from(error))
             } else if message["type"] as? String == "ble-session" {
                 try require(message["ready"] as? Bool == true, "Bluetooth authorization failed"); waiting.result.succeed(true)
             } else if message["jsonrpc"] as? String == "2.0", let result = message["result"] { waiting.result.succeed(result) }
@@ -330,14 +330,14 @@ import Foundation
         case "pair-response":
             guard let confirmation = pairings[from], confirmation.kind == kind else { return }
             try require(message["publicKey"] as? String == from, "Pairing identity mismatch")
-            let peer: SessionObject = ["publicKey": from, "label": message["name"] as? String ?? message["label"] as? String ?? "Device", "deviceType": message["device-type"] as? String ?? ""]
+            let peer: SessionObject = ["publicKey": from, "label": message["name"] as? String ?? "Device", "deviceType": message["deviceType"] as? String ?? ""]
             let old = peers[from]; peers[from] = peer
             do { try persist() } catch { peers[from] = old; confirmation.result.fail(error); throw error }
             confirmation.result.succeed(peer); emit("paired", ["peer": peer])
         case "ble-error":
-            let error = message["error"] as? String ?? "Bluetooth pairing failed"
-            if pairings[from]?.kind == kind { pairings[from]?.result.fail(SessionError(error)) }
-            emit("pairError", ["from": from, "message": error])
+            let error = DeviceRpcError.from(message["error"])
+            if pairings[from]?.kind == kind { pairings[from]?.result.fail(error) }
+            emit("pairError", ["from": from, "message": error.message, "code": error.code ?? NSNull()])
         case "event":
             let name = try message.string("name")
             var payload: Any = message["payload"] ?? NSNull()
@@ -402,7 +402,7 @@ import Foundation
     }
     private func request(peer: String, body: SessionObject, kind: String, timeout: Double, handshake: Bool = false) async throws -> Any {
         let id = UUID().uuidString
-        var body = body; body[body["type"] as? String == "ble-session" ? "requestId" : "id"] = id
+        var body = body; body["id"] = id
         let reply = AsyncReply<Any>(); pending[id] = Pending(peer: peer, kind: kind, result: reply)
         defer { pending.removeValue(forKey: id) }
         try require(try await send(peer: peer, text: json(body), preferred: kind, handshake: handshake), "Device transport is disconnected")

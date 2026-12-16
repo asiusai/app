@@ -29,7 +29,7 @@ class AuthenticatedHttp(private val identity: SessionCrypto, private val storage
         }
         require(allowed) { "Unsupported authenticated operation" }
         val authorization = if (service == "storage") {
-            val proof = JSONObject().put("v", 2).put("scope", "asius-storage-request-pq-v1").put("identity", identity.publicKey).put("signingKey", identity.signingPublicKey).put("method", method).put("path", path)
+            val proof = JSONObject().put("v", Protocols.STORAGE).put("scope", "asius-storage-request-pq-v1").put("identity", identity.publicKey).put("signingKey", identity.signingPublicKey).put("method", method).put("path", path)
                 .put("bodyHash", SessionCrypto.b64(MessageDigest.getInstance("SHA-256").digest((body ?: "").toByteArray(Charsets.UTF_8))))
                 .put("timestamp", System.currentTimeMillis() / 1000)
             proof.put("signature", SessionCrypto.b64(identity.sign(SessionCrypto.canonical(proof).toByteArray(Charsets.UTF_8))))

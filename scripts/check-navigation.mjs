@@ -28,9 +28,9 @@ const client = {navigationToken: async () => 'test-proof', callMethod: async (de
     if (rejectNext) {rejectNext = false; return {success: 0, error: 'Device rejected destination'};}
     destination = args;
     recent = [args, ...recent.filter(p => p.latitude !== args.latitude || p.longitude !== args.longitude)];
-    return {success: 1};
+    return null;
   }
-  if (method === 'clearNavDestination') {destination = undefined; return {success: 1};}
+  if (method === 'clearNavDestination') {destination = undefined; return null;}
   return {valid: false};
 }};
 const root = ReactDOM.createRoot(document.getElementById('root'));

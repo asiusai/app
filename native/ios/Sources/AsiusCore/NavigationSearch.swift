@@ -32,12 +32,11 @@ import Foundation
     public func navigate(peer: String, place: NavigationPlace) async throws {
         try Task.checkCancellation()
         guard session.selectedPeer == peer else { throw SessionError("The selected device changed") }
-        let result = try await session.call(peer: peer, method: "setNavDestination", params: place.json) as? SessionObject
+        // A failure is a JSON-RPC error (DeviceRpcError); success has no data.
+        _ = try await session.call(peer: peer, method: "setNavDestination", params: place.json)
         try Task.checkCancellation()
-        guard (result?["success"] as? NSNumber)?.intValue == 1 else { throw SessionError("The device did not accept the destination") }
     }
     public func stop(peer: String) async throws {
-        let result = try await session.call(peer: peer, method: "clearNavDestination") as? SessionObject
-        guard (result?["success"] as? NSNumber)?.intValue == 1 else { throw SessionError("The device did not end navigation") }
+        _ = try await session.call(peer: peer, method: "clearNavDestination")
     }
 }

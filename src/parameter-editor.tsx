@@ -1,7 +1,7 @@
 import { Eraser, LockKeyhole, RefreshCw, Search, Upload } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
-import type { DeviceParameter } from './openpilot-methods.ts'
+import type { DeviceParameter } from './device-methods.ts'
 import { deviceErrorMessage, methodUnavailable } from './device-errors.ts'
 import { encodeParameterChunk, loadParameterCatalog, loadParameterValue, parameterTypes, saveParameterValue, validateParameterValue } from './parameter-values.ts'
 import { SettingsInput, SettingsTextarea } from './settings-fields.tsx'

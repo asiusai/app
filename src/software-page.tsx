@@ -8,6 +8,7 @@ import { displayMinute } from './settings-format.tsx'
 import { softwareName } from './device-home.tsx'
 import { busyMessage, deviceErrorMessage, methodUnavailable } from './device-errors.ts'
 import type { AppSession } from './use-app-session.ts'
+import type { DeviceMethodResult } from './device-methods.ts'
 
 type Session = Pick<AppSession, 'busyRestricted' | 'deviceBusy' | 'deviceControlsDisabled' | 'deviceHome' | 'features' | 'settings' | 'callMethod' | 'forgetDevice' | 'refreshCapabilities' | 'setMode' | 'to'>
 
@@ -105,13 +106,14 @@ function SystemUpdate({ session }: { session: Session }) {
     setError('')
     setResult('')
     try {
-      const reply = (await session.callMethod(action === 'check' ? 'checkOsUpdate' : 'installOsUpdate')) as { version?: string | null; update?: unknown } | null
       if (action === 'check') {
-        const update = reply?.update
-        const version = typeof update === 'string' ? update : update && typeof update === 'object' && typeof (update as { version?: unknown }).version === 'string' ? (update as { version: string }).version : ''
-        setFound(!!update)
-        setResult(update ? `VamOS ${version || 'update'} is available.` : 'VamOS is up to date.')
-      } else setFound(false)
+        const { available } = (await session.callMethod('checkOsUpdate')) as DeviceMethodResult<'checkOsUpdate'>
+        setFound(!!available)
+        setResult(available ? `VamOS ${available.version} is available.` : 'VamOS is up to date.')
+      } else {
+        await session.callMethod('installOsUpdate')
+        setFound(false)
+      }
     } catch (failure) {
       setError(methodUnavailable(failure) ? 'This device cannot update VamOS from the app.' : deviceErrorMessage(failure))
     } finally {
@@ -296,8 +298,7 @@ export function SoftwareSettings({ session }: { session: Session }) {
     setResetState('Resetting…')
     setResetError('')
     try {
-      const result = (await session.callMethod('factoryReset')) as { success: number; error?: string }
-      if (result.success !== 1) throw new Error(result.error || 'The device rejected the reset.')
+      await session.callMethod('factoryReset')
       setResetState('Reset requested. Pair again after the device restarts.')
     } catch (error) {
       setResetState('')

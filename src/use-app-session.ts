@@ -7,7 +7,7 @@ import { App as CapacitorApp } from '@capacitor/app'
 import { getFork } from './forks.ts'
 import { deviceFeatures } from './device-capabilities.ts'
 import { methodUnavailable } from './device-errors.ts'
-import { DeviceCapabilities } from './openpilot-methods.ts'
+import { DeviceCapabilities } from './device-methods.ts'
 import { Capacitor } from '@capacitor/core'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
@@ -20,7 +20,7 @@ import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 import { type DeviceHomeInfo } from './device-home.tsx'
 import { SCREEN_PAIRING_EVENT } from './screen-pairing.ts'
 import { isSelectedPeer } from './selected-peer.ts'
-import { LAST_DEVICE_STORAGE_KEY, RELAY_WS_URL, ATHENA_DEVICE_TIMEOUT_MS, saveClient, LiveState, BlePairingState, deviceCacheKey, loadDeviceCache, saveDeviceCache, loadBleDevices, saveBleDevices, shortKey } from './app-state.ts'
+import { LAST_DEVICE_STORAGE_KEY, RELAY_WS_URL, RELAY_DEVICE_TIMEOUT_MS, saveClient, LiveState, BlePairingState, deviceCacheKey, loadDeviceCache, saveDeviceCache, loadBleDevices, saveBleDevices, shortKey } from './app-state.ts'
 import { applyPageTheme } from './app-preferences.ts'
 import { devicePagePath, Mode, modeFromPath } from './app-routing.ts'
 export type AppSession = ReturnType<typeof useAppSession>
@@ -31,8 +31,8 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   const navigate = useNavigate()
   const [, rerender] = useState(0)
   const [webTransportState, setWebTransportState] = useState<TransportState>({ kind: 'web', connected: false, connecting: true })
-  const [athenaConnectedPeers, setAthenaConnectedPeers] = useState<Record<string, boolean>>({})
-  const athenaPeerTimers = useRef(new Map<string, number>())
+  const [relayConnectedPeers, setRelayConnectedPeers] = useState<Record<string, boolean>>({})
+  const relayPeerTimers = useRef(new Map<string, number>())
   const [bluetoothStates, setBluetoothStates] = useState<Record<string, TransportState>>({})
   const mode = useMemo(() => modeFromPath(location.pathname, location.search), [location.pathname, location.search])
   const pairPage = mode === 'pair' ? (location.pathname.split('/').filter(Boolean)[1] ?? '') : ''
@@ -75,17 +75,17 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   const updateTransportState = useCallback((state: TransportState) => {
     if (state.kind === 'web') {
       setWebTransportState(state)
-      if (!state.connected) setAthenaConnectedPeers({})
+      if (!state.connected) setRelayConnectedPeers({})
     } else if (state.peer) {
       setBluetoothStates((states) => ({ ...states, [state.peer!]: state }))
     }
   }, [])
   const selectedBluetoothState = bluetoothStates[to]
   const webConnected = webTransportState.connected
-  const athenaDeviceConnected = webConnected && !!athenaConnectedPeers[to]
+  const relayDeviceConnected = webConnected && !!relayConnectedPeers[to]
   const bluetoothConnected = !!selectedBluetoothState?.connected
   const status =
-    athenaDeviceConnected || bluetoothConnected ? 'connected' : webTransportState.connecting || selectedBluetoothState?.connecting ? 'connecting' : webTransportState.error || selectedBluetoothState?.error ? 'error' : 'disconnected'
+    relayDeviceConnected || bluetoothConnected ? 'connected' : webTransportState.connecting || selectedBluetoothState?.connecting ? 'connecting' : webTransportState.error || selectedBluetoothState?.error ? 'error' : 'disconnected'
   const deviceControlsDisabled = status !== 'connected' || !to
 
   const callMethod = useCallback(
@@ -279,25 +279,25 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
       append(`paired by request: ${shortKey(peer.publicKey)}`)
     }
     client.onblepairerror = (error) => {
-      const failure = bluetoothError(new Error(error.error))
+      const failure = bluetoothError(error.error)
       setBlePairing((pairing) =>
-        pairing.peer === error.from && pairing.requestId === error.requestId && (pairing.status === 'waiting' || pairing.status === 'connecting')
-          ? { status: 'error', peer: error.from, requestId: error.requestId, error: failure.message, errorDetail: failure.detail, errorStage: failure.stage ?? 'confirm' }
+        pairing.peer === error.from && pairing.id === error.id && (pairing.status === 'waiting' || pairing.status === 'connecting')
+          ? { status: 'error', peer: error.from, id: error.id, error: failure.message, errorDetail: failure.detail, errorStage: failure.stage ?? 'confirm' }
           : pairing,
       )
     }
     client.ontransportchange = updateTransportState
     client.onpeeractivity = (kind, peer) => {
       if (kind !== 'web') return
-      setAthenaConnectedPeers((connected) => (connected[peer] ? connected : { ...connected, [peer]: true }))
-      const previousTimer = athenaPeerTimers.current.get(peer)
+      setRelayConnectedPeers((connected) => (connected[peer] ? connected : { ...connected, [peer]: true }))
+      const previousTimer = relayPeerTimers.current.get(peer)
       if (previousTimer !== undefined) window.clearTimeout(previousTimer)
-      athenaPeerTimers.current.set(
+      relayPeerTimers.current.set(
         peer,
         window.setTimeout(() => {
-          setAthenaConnectedPeers((connected) => ({ ...connected, [peer]: false }))
-          athenaPeerTimers.current.delete(peer)
-        }, ATHENA_DEVICE_TIMEOUT_MS),
+          setRelayConnectedPeers((connected) => ({ ...connected, [peer]: false }))
+          relayPeerTimers.current.delete(peer)
+        }, RELAY_DEVICE_TIMEOUT_MS),
       )
     }
     client.onerror = (error) => {
@@ -305,8 +305,8 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     }
 
     return () => {
-      for (const timer of athenaPeerTimers.current.values()) window.clearTimeout(timer)
-      athenaPeerTimers.current.clear()
+      for (const timer of relayPeerTimers.current.values()) window.clearTimeout(timer)
+      relayPeerTimers.current.clear()
       client.onpeeractivity = undefined
       client.close()
     }
@@ -434,10 +434,10 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
       delete next[publicKey]
       return next
     })
-    const timer = athenaPeerTimers.current.get(publicKey)
+    const timer = relayPeerTimers.current.get(publicKey)
     if (timer !== undefined) window.clearTimeout(timer)
-    athenaPeerTimers.current.delete(publicKey)
-    setAthenaConnectedPeers((connected) => {
+    relayPeerTimers.current.delete(publicKey)
+    setRelayConnectedPeers((connected) => {
       const next = { ...connected }
       delete next[publicKey]
       return next
@@ -492,7 +492,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
 
   const deviceHome: DeviceHomeInfo = {
     lastReportAt: liveState?.receivedAt,
-    connectionLabel: athenaDeviceConnected && bluetoothConnected ? 'Internet + Bluetooth' : athenaDeviceConnected ? 'Internet' : bluetoothConnected ? 'Bluetooth' : undefined,
+    connectionLabel: relayDeviceConnected && bluetoothConnected ? 'Internet + Bluetooth' : relayDeviceConnected ? 'Internet' : bluetoothConnected ? 'Bluetooth' : undefined,
     connected: status === 'connected',
     liveState: deviceDataFresh ? liveState : undefined,
     softwareUpdate,
@@ -536,7 +536,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     settings,
     accessVersion,
     activeTab,
-    athenaDeviceConnected,
+    relayDeviceConnected,
     bleDevices,
     blePairing,
     bluetoothAvailable,

@@ -1,6 +1,7 @@
 import { signIdentityToken } from './device/session.ts'
 import { describe, expect, it } from 'bun:test'
 import { WebAppClient as AppClient } from './core/web-client.ts'
+import { type DeviceRpcError, NOT_AUTHORIZED } from './device-errors.ts'
 
 const clients = async () => ({ app: await AppClient.fromRandomKeys(), device: await AppClient.fromRandomKeys() })
 
@@ -11,13 +12,13 @@ describe('forgetting a device', () => {
     app.peers[device.publicKey] = { publicKey: device.publicKey }
     app.peers[other.publicKey] = { publicKey: other.publicKey }
     const methods: string[] = []
-    app.athena.sendText = async (_to, text) => {
+    app.relay.sendText = async (_to, text) => {
       methods.push(JSON.parse(text).method)
       return true
     }
     const pending = app.callMethod(device.publicKey, 'getAuthorizedPeers').catch((error: Error) => error)
     expect(app.removePeer(device.publicKey)).toBe(true)
-    expect(await pending).toEqual(new Error('OpenPilot client closed'))
+    expect(await pending).toEqual(new Error('Device client closed'))
     expect(methods).toEqual(['getAuthorizedPeers'])
     expect(app.exportState().peers?.[device.publicKey]).toBeUndefined()
     expect(app.exportState().peers?.[other.publicKey]).toBeDefined()
@@ -43,9 +44,9 @@ describe('Bluetooth authorization and reconnects', () => {
     const { app, device } = await clients()
     app.peers[device.publicKey] = { publicKey: device.publicKey }
     const transport = await bluetooth(app, device.publicKey)
-    let requestId = ''
+    let id = ''
     transport.sendText = async (_peer, text) => {
-      requestId = JSON.parse(text).requestId
+      id = JSON.parse(text).id
       return true
     }
     let ready = false
@@ -54,10 +55,10 @@ describe('Bluetooth authorization and reconnects', () => {
     })
     await Promise.resolve()
     expect(ready).toBe(false)
-    transport.onmessage?.(JSON.stringify({ type: 'ble-session', ready: true, requestId: 'old-request' }), device.publicKey)
+    transport.onmessage?.(JSON.stringify({ type: 'ble-session', ready: true, id: 'old-request' }), device.publicKey)
     await Promise.resolve()
     expect(ready).toBe(false)
-    transport.onmessage?.(JSON.stringify({ type: 'ble-session', ready: true, requestId }), device.publicKey)
+    transport.onmessage?.(JSON.stringify({ type: 'ble-session', ready: true, id }), device.publicKey)
     await session
     expect(ready).toBe(true)
     app.close()
@@ -68,10 +69,11 @@ describe('Bluetooth authorization and reconnects', () => {
     const { app, device } = await clients()
     const transport = await bluetooth(app, device.publicKey)
     transport.sendText = async (_peer, text) => {
-      transport.onmessage?.(JSON.stringify({ type: 'ble-error', error: 'app is not authorized', requestId: JSON.parse(text).requestId }), device.publicKey)
+      transport.onmessage?.(JSON.stringify({ type: 'ble-error', error: { code: NOT_AUTHORIZED, message: 'App is not authorized' }, id: JSON.parse(text).id }), device.publicKey)
       return true
     }
-    await expect(app.startBleSession(transport)).rejects.toThrow('app is not authorized')
+    const error = (await app.startBleSession(transport).catch((failure: unknown) => failure)) as DeviceRpcError
+    expect([error.code, error.message]).toEqual([NOT_AUTHORIZED, 'App is not authorized'])
     app.close()
     device.close()
   })
@@ -108,13 +110,13 @@ describe('Bluetooth authorization and reconnects', () => {
     const sent: string[] = []
     app.transportConnected = () => true
     for (const [name, transport] of [
-      ['web', app.athena],
+      ['web', app.relay],
       ['bluetooth', ble],
     ] as const) {
       transport.sendText = async (_peer, text) => {
         const request = JSON.parse(text)
         sent.push(`${name}:${request.method}`)
-        const result = request.method === 'getNavigationRoute' ? { revision: 'a'.repeat(64), offset: 0, total: 1, chunk: 'AA==', nextOffset: 1, done: true } : { success: 1 }
+        const result = request.method === 'getNavigationRoute' ? { revision: 'a'.repeat(64), offset: 0, total: 1, chunk: 'AA==', nextOffset: 1, done: true } : null
         transport.onmessage?.(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }), device.publicKey)
         return true
       }
@@ -148,7 +150,7 @@ describe('network pairing and media', () => {
     const paired = app.pair(token)
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(app.peers[device.publicKey]).toBeUndefined()
-    app.athena.onmessage?.(JSON.stringify({ type: 'pair-response', publicKey: device.publicKey, name: 'Test device', 'device-type': 'asius-v0' }), device.publicKey)
+    app.relay.onmessage?.(JSON.stringify({ type: 'pair-response', publicKey: device.publicKey, name: 'Test device', deviceType: 'asius-v0' }), device.publicKey)
     expect((await paired).label).toBe('Test device')
     expect(app.peers[device.publicKey].deviceType).toBe('asius-v0')
     const restored = AppClient.fromIdentity(app.identity, app.exportState().peers)
@@ -172,7 +174,7 @@ describe('network pairing and media', () => {
   it('requires the network for live video', async () => {
     const { app, device } = await clients()
     app.transportConnected = (kind) => kind === 'bluetooth'
-    await expect(app.callMethod(device.publicKey, 'startStream', { sdp: 'test', cameras: ['road'], bridge_services_out: [] })).rejects.toThrow('Connect to the internet')
+    await expect(app.callMethod(device.publicKey, 'startStream', { sdp: 'test', cameras: ['road'], bridgeServicesOut: [] })).rejects.toThrow('Connect to the internet')
     app.close()
     device.close()
   })
@@ -189,7 +191,7 @@ describe('automatic clock synchronization', () => {
     }
     const transport =
       kind === 'web'
-        ? app.athena
+        ? app.relay
         : await app.createBluetooth(() => ({
             connected: true,
             peer: device.publicKey,
@@ -219,7 +221,7 @@ describe('automatic clock synchronization', () => {
     app.callMethod = async () => {
       called = true
     }
-    app.athena.onmessage?.(JSON.stringify({ type: 'event', name: 'liveState', payload: {} }), device.publicKey)
+    app.relay.onmessage?.(JSON.stringify({ type: 'event', name: 'liveState', payload: {} }), device.publicKey)
     await Promise.resolve()
     expect(called).toBe(false)
     app.close()
@@ -232,7 +234,7 @@ describe('pairing app labels', () => {
     const { app, device } = await clients()
     app.peers[device.publicKey] = { publicKey: device.publicKey, label: 'Existing device name' }
     const messages: { type: string; label?: string }[] = []
-    app.athena.sendText = async (_to, text) => {
+    app.relay.sendText = async (_to, text) => {
       messages.push(JSON.parse(text))
       return true
     }

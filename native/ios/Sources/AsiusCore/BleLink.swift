@@ -95,7 +95,7 @@ import Foundation
                 try await discovery.wait(seconds: 10, message: "Bluetooth service discovery timed out")
             })
             let status = try object(String(decoding: data, as: UTF8.self))
-            try require(status["v"] as? Int == 1 && status["pairingMode"] is Bool, "Update the device Bluetooth software")
+            try require(status["v"] as? Int == Protocols.bluetooth && status["pairingMode"] is Bool, "Update the device Bluetooth software")
             peer = try status.string("publicKey")
             try require((try? SessionCrypto.unbase58(peer)) != nil, "Device identity is unavailable. Check device setup before pairing.")
             if let expectedPeer, !expectedPeer.isEmpty { try require(peer == expectedPeer, "Selected Bluetooth device does not match this device") }
@@ -108,10 +108,10 @@ import Foundation
             _ = try await perform("notify", timeout: 60) { peripheral.setNotifyValue(true, for: try characteristic(Self.tx)) }
             let localMaximum = min(180, peripheral.maximumWriteValueLength(for: .withoutResponse))
             try require(localMaximum > 6, "Bluetooth frame size is too small")
-            let greeting = try json(["type": "hello", "v": 1, "maxFrameBytes": localMaximum])
+            let greeting = try json(["type": "hello", "v": Protocols.bluetooth, "maxFrameBytes": localMaximum])
             try await self.send(greeting)
             let response = try await hello.wait(seconds: 10, message: "Bluetooth handshake timed out")
-            try require(response["v"] as? Int == 1 && response["publicKey"] as? String == peer && (response["deviceType"] as? String)?.lowercased() == "asius-v0", "Invalid Bluetooth device identity")
+            try require(response["v"] as? Int == Protocols.bluetooth && response["publicKey"] as? String == peer && (response["deviceType"] as? String)?.hasPrefix(Protocols.deviceTypePrefix) == true, "Invalid Bluetooth device identity")
             guard let maximum = response["maxFrameBytes"] as? Int else { throw SessionError("Missing Bluetooth frame size") }
             frameBytes = min(localMaximum, maximum)
             try require(frameBytes > 6 && revision == generation && peripheral.state == .connected, "Bluetooth connection was replaced")

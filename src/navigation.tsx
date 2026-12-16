@@ -6,7 +6,7 @@ import { drivingNotices, type DeviceHomeInfo } from './device-home.tsx'
 import { CameraPill, DriverToggle, DrivingAlert, SpeedReadout, drivingBorder } from './driving-hud.tsx'
 import { getHomeVehicleStatus } from './device-status.ts'
 import { InCarState } from './in-car-stream.ts'
-import type { AthenaCamera } from './webrtc.ts'
+import type { CameraName } from './webrtc.ts'
 import { readNavigationPosition, saveNavigationPosition } from './navigation-position.ts'
 import { NavigationRouteState, readDeviceRoute, readDevicePreview } from './navigation-route.ts'
 import { roadSpeedLimit } from './navigation-speed-limit.ts'
@@ -100,9 +100,9 @@ export function NavigationGuidance({ home, next }: { home: DeviceHomeInfo; next?
 }
 
 const CAMERAS = ['road', 'wideRoad', 'driver'] as const
-const CAMERA_NAMES: Record<AthenaCamera, string> = { road: 'Road', wideRoad: 'Wide', driver: 'Driver' }
+const CAMERA_NAMES: Record<CameraName, string> = { road: 'Road', wideRoad: 'Wide', driver: 'Driver' }
 
-type HudProps = { home: DeviceHomeInfo; now: number; speedLimit?: number; camera: boolean; liveCamera: AthenaCamera; onCycleCamera: () => void; onDriverCamera: () => void }
+type HudProps = { home: DeviceHomeInfo; now: number; speedLimit?: number; camera: boolean; liveCamera: CameraName; onCycleCamera: () => void; onDriverCamera: () => void }
 
 // Speed, road speed limit, and driver monitoring over the map or the camera.
 function HomeHud({ home, now, speedLimit, camera, liveCamera, onCycleCamera, onDriverCamera }: HudProps) {
@@ -130,7 +130,7 @@ type Props = {
   camera: boolean
   /** The program provides destination search and routes. */
   search: boolean
-  liveCamera: AthenaCamera
+  liveCamera: CameraName
   onSwipeCamera: (step: 1 | -1) => void
   onCycleCamera: () => void
   onDriverCamera: () => void

@@ -2,7 +2,7 @@ import { Message } from 'capnp-ts'
 import type { AppClient } from './app-client.ts'
 import { identifiedCar } from './car-brands.ts'
 import { CarParams } from './log-reader/capnp/car.capnp.ts'
-import { ParamCatalog } from './openpilot-methods.ts'
+import { ParamCatalog } from './device-methods.ts'
 import { decodeParameterChunk, loadParameterValue } from './parameter-values.ts'
 
 export async function readDeviceCar(client: AppClient, device: string, signal: AbortSignal) {

@@ -85,24 +85,6 @@ export const developerSettings = [
   ['ShowDebugInfo', 'UI debug mode'],
 ] as const
 
-export const networkTypeName = (type: unknown) =>
-  ({
-    0: '',
-    1: '',
-    2: '2G',
-    3: '3G',
-    4: 'LTE',
-    5: '5G',
-    6: 'LAN',
-  })[Number(type)] ?? display(type)
-
-export const meteredName = (value: unknown) =>
-  ({
-    0: 'default',
-    1: 'metered',
-    2: 'unmetered',
-  })[Number(value)] ?? 'default'
-
 export const TailscaleIcon = ({ size = 20 }: { size?: number }) => (
   <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
     {[6, 12, 18].flatMap((y) => [6, 12, 18].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.8" opacity={x === 12 || y === 12 ? 1 : 0.4} />))}

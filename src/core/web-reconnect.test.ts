@@ -287,7 +287,7 @@ describe('automatic internet recovery', () => {
     h.sockets[0].readyState = 3
     h.sockets[0].onclose?.()
     expect(h.app.transportConnected('web')).toBe(false)
-    expect(await pending).toEqual(new Error('OpenPilot client closed'))
+    expect(await pending).toEqual(new Error('Device client closed'))
     await h.advance(5000)
     await h.ready(2)
     h.state.answer = true

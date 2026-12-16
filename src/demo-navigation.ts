@@ -111,14 +111,12 @@ export class DemoNavigation {
     this.active = { ...packed, route, origin, distances, travelled: 0 }
     this.lastTick = this.clock()
     this.tick(false)
-    return { success: 1 }
   }
   stop() {
     ++this.generation
     this.request?.abort()
     this.active = undefined
     this.destination = undefined
-    return { success: 1 }
   }
   reset() {
     this.stop()

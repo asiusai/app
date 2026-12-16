@@ -8,7 +8,7 @@ import { DEMO_DEVICE_PUBLIC_KEY, demoInvitation } from './demo-device.ts'
 import { readDevicePreview, readDeviceRoute } from './navigation-route.ts'
 import { loadParameterCatalog, loadParameterValue, saveParameterValue } from './parameter-values.ts'
 import type { AppClient } from './app-client.ts'
-import type { DeviceParameter } from './openpilot-methods.ts'
+import type { DeviceParameter } from './device-methods.ts'
 import { DEMO_SOFTWARE_URL } from './demo-device-runtime.ts'
 import { DEVICE_BUSY, DeviceRpcError, METHOD_NOT_AVAILABLE } from './device-errors.ts'
 
@@ -55,8 +55,10 @@ function setup() {
   })
   const call = (method: string, params?: unknown) => device.call(method, params)
   const app = { callMethod: (_peer: string, method: string, params?: unknown) => call(method, params) } as AppClient
-  const save = (params_to_update: Record<string, unknown>) => call('saveParams', { params_to_update })
+  const save = (params: Record<string, unknown>) => call('saveParams', { params })
+  const saveSettings = (settings: Record<string, unknown>) => call('setSettings', { settings })
   return {
+    saveSettings,
     device,
     call,
     save,
@@ -75,7 +77,7 @@ test('demo navigation uses normal device previews, selected routes, transfers, a
   expect(await call('retrieveNavigationLocation', { mapboxId: 'place.test', session: 'session' })).toEqual({ latitude: destination.latitude, longitude: destination.longitude })
   const preview = await readDevicePreview(app, DEMO_DEVICE_PUBLIC_KEY, destination, new AbortController().signal)
   expect(preview.routes).toHaveLength(2)
-  expect(await call('setNavDestination', { ...destination, previewRevision: preview.revision, routeIndex: 1 })).toEqual({ success: 1 })
+  expect(await call('setNavDestination', { ...destination, previewRevision: preview.revision, routeIndex: 1 })).toBeNull()
   const state = device.snapshot()
   const active = await readDeviceRoute(app, DEMO_DEVICE_PUBLIC_KEY, state.navigation.revision!, new AbortController().signal)
   expect(active.duration).toBe(180)
@@ -95,7 +97,7 @@ test('demo navigation uses normal device previews, selected routes, transfers, a
 })
 
 test('demo parameters use the normal paged, chunked editor and reject stale writes', async () => {
-  const { app, call, save, device } = setup()
+  const { app, call, save, saveSettings, device } = setup()
   const signal = new AbortController().signal
   let catalog: DeviceParameter[] = []
   await loadParameterCatalog(app, DEMO_DEVICE_PUBLIC_KEY, signal, (value) => {
@@ -103,12 +105,17 @@ test('demo parameters use the normal paged, chunked editor and reject stale writ
   })
   const find = (name: string) => catalog.find((entry) => entry.name === name)!
   expect(find('DongleId').readOnlyReason).toBeTruthy()
-  expect(find('SshEnabled').readOnlyReason).toBeTruthy()
-  await expect(save({ SshEnabled: true })).resolves.toEqual({ SshEnabled: 'error: Device is busy: engaged' })
+  // VamOS settings are not program params.
+  expect(find('SshEnabled')).toBeUndefined()
+  await expect(save({ SshEnabled: true })).rejects.toThrow('managed')
+  const busy = (await saveSettings({ SshEnabled: true }).catch((error: unknown) => error)) as DeviceRpcError
+  expect([busy.code, busy.data]).toEqual([DEVICE_BUSY, { reason: 'engaged' }])
   await expect(saveParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, find('JoystickDebugMode'), 'true', signal)).rejects.toThrow('DemoDriving')
   await saveParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, find('DemoDriving'), 'false', signal)
   expect(device.snapshot().busy).toBeNull()
-  expect(await save({ SshEnabled: true })).toEqual({ SshEnabled: 'ok' })
+  expect(await saveSettings({ SshEnabled: true })).toEqual({ SshEnabled: true })
+  expect(device.snapshot().settings).toMatchObject({ SshEnabled: true })
+  expect(await call('getSettings', { names: ['SshEnabled'] })).toEqual({ SshEnabled: true })
   await saveParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, find('JoystickDebugMode'), 'true', signal)
   await save({ JoystickDebugMode: false })
   await expect(saveParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, find('JoystickDebugMode'), 'true', signal)).rejects.toThrow('changed')
@@ -116,20 +123,20 @@ test('demo parameters use the normal paged, chunked editor and reject stale writ
   expect(large.length).toBeGreaterThan(8192)
   const changed = await saveParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, find('DemoLargeText'), large + 'Saved', signal)
   expect(await loadParameterValue(app, DEMO_DEVICE_PUBLIC_KEY, changed, signal)).toBe(large + 'Saved')
-  expect(await call('saveParams', { params_to_update: { LongitudinalPersonality: 3, HasAcceptedTerms: 'bad' } })).toMatchObject({
-    LongitudinalPersonality: expect.stringContaining('error:'),
-    HasAcceptedTerms: expect.stringContaining('error:'),
-  })
+  // All keys or none.
+  await expect(call('saveParams', { params: { IsMetric: false, LongitudinalPersonality: 3 } })).rejects.toThrow('personality')
+  await expect(call('saveParams', { params: { HasAcceptedTerms: 'bad' } })).rejects.toThrow('protected')
 })
 
 test('demo Wi-Fi, updates, reboot, calibration and setup have confirmed state transitions', async () => {
   const { call, save, device, advance } = setup()
   await expect(call('connectNetwork', { ssid: 'Garage', password: 'short' })).rejects.toThrow('password')
-  expect(await call('connectNetwork', { ssid: 'Garage', password: 'demo-password' })).toEqual({ success: 1 })
-  await call('setCurrentNetworkMetered', { metered: 'metered' })
-  expect(await call('refreshNetworks')).toMatchObject({ wifi: { ssid: 'Garage' }, networkMetered: true, tetheringSsid: '' })
+  expect(await call('connectNetwork', { ssid: 'Garage', password: 'demo-password' })).toBeNull()
+  await call('setNetworkMetered', { metered: 'metered' })
+  await expect(call('setNetworkMetered', { metered: 1 })).rejects.toThrow()
+  expect(await call('refreshNetworks')).toMatchObject({ networkType: 'wifi', wifi: { ssid: 'Garage', status: 'connected' }, metered: 'metered' })
   await call('disconnectNetwork')
-  expect(await call('getNetworkState')).toMatchObject({ wifi: { ssid: '' } })
+  expect(await call('getNetworkState')).toMatchObject({ networkType: 'none', wifi: { ssid: null, status: 'disconnected' } })
   await call('connectNetwork', { ssid: 'Garage' })
   await expect(call('checkSoftwareUpdate')).rejects.toThrow('DemoDriving')
   await save({ DemoDriving: false })
@@ -161,19 +168,23 @@ test('demo Wi-Fi, updates, reboot, calibration and setup have confirmed state tr
 })
 
 test('factory reset waits for the busy lock and removes software and every paired app', async () => {
-  const { call, save, device, advance } = setup()
+  const { call, save, saveSettings, device, advance } = setup()
   device.addPeer('other')
   await expect(call('factoryReset')).rejects.toThrow('Device is busy: engaged')
-  await save({ DemoDriving: false, IsMetric: false, SshEnabled: true })
+  await save({ DemoDriving: false, IsMetric: false })
+  await saveSettings({ SshEnabled: true })
   await call('setUpdateBranch', { branch: 'staging' })
-  expect(await call('factoryReset')).toEqual({ success: 1 })
+  expect(await call('factoryReset')).toBeNull()
   advance(2000)
   expect(device.peers.size).toBe(0)
   await expect(call('getVersion')).rejects.toThrow('offline')
   device.addPeer('app')
-  expect(await call('getVersion')).toEqual({ os: '18.17' })
-  expect(await call('getCapabilities')).toEqual({ os: { version: '18.17' }, program: null, software: null })
-  expect(await call('getParams', { names: ['IsMetric', 'SshEnabled', 'HasAcceptedTerms'] })).toEqual({ SshEnabled: false })
+  // getVersion and getParams belong to the program.
+  await expect(call('getVersion')).rejects.toThrow('Method not available')
+  expect(await call('getCapabilities')).toMatchObject({ os: { version: '18.17' }, program: null, software: null })
+  expect(((await call('getCapabilities')) as { os: { methods: string[] } }).os.methods).toContain('getSettings')
+  await expect(call('getParams', { names: ['IsMetric'] })).rejects.toThrow('Method not available')
+  expect(await call('getSettings', { names: ['SshEnabled'] })).toEqual({ SshEnabled: false })
   await expect(call('getNavigationState')).rejects.toThrow('Method not available')
 })
 
@@ -185,7 +196,7 @@ test('demo terminal reaches subscribers, edits device state, and stays isolated 
     if (name === 'terminal' && from === DEMO_DEVICE_PUBLIC_KEY) output.push(payload)
   })
   try {
-    await demo.callMethod(DEMO_DEVICE_PUBLIC_KEY, 'saveParams', { params_to_update: { DemoDriving: false } })
+    await demo.callMethod(DEMO_DEVICE_PUBLIC_KEY, 'saveParams', { params: { DemoDriving: false } })
     await demo.sendEvent(DEMO_DEVICE_PUBLIC_KEY, 'terminal', { action: 'open', sessionId: 'test' })
     await demo.sendEvent(DEMO_DEVICE_PUBLIC_KEY, 'terminal', { action: 'input', sessionId: 'test', data: btoa('params put IsMetric false\rparams get IsMetric\r') })
     expect(output[0].action).toBe('opened')
@@ -290,14 +301,14 @@ test('demo starts with its program, uninstalls it, and installs a chosen reposit
   expect(busy).toBeInstanceOf(DeviceRpcError)
   expect(busy.code).toBe(DEVICE_BUSY)
   await save({ DemoDriving: false })
-  expect(await call('uninstallSoftware')).toEqual({ success: 1 })
+  expect(await call('uninstallSoftware')).toEqual({ removed: '/data/openpilot' })
   const empty = device.snapshot()
   expect(empty).toMatchObject({ software: null, program: null, busy: null })
   expect(empty.services).toBeUndefined()
   expect(empty.softwareUpdate).toBeUndefined()
-  const missing = (await call('startStream', { sdp: '', cameras: [], bridge_services_out: [] }).catch((error: unknown) => error)) as DeviceRpcError
+  const missing = (await call('startStream', { sdp: '', cameras: [], bridgeServicesOut: [] }).catch((error: unknown) => error)) as DeviceRpcError
   expect(missing.code).toBe(METHOD_NOT_AVAILABLE)
-  expect(await call('getSoftware')).toBeNull()
+  expect(await call('getSoftware')).toEqual({ installed: null, install: { state: 'idle' } })
   expect(await call('getSoftwareBranches', { url: 'asiusai/openpilot' })).toEqual({ url: DEMO_SOFTWARE_URL, default: 'master', branches: ['master', 'release'] })
   expect(await call('getSoftwareBranches', { url: `${DEMO_SOFTWARE_URL}.git` })).toMatchObject({ default: 'master' })
   await expect(call('getSoftwareBranches', { url: 'owner/unknown' })).rejects.toThrow('Cannot read the repository')
@@ -307,7 +318,7 @@ test('demo starts with its program, uninstalls it, and installs a chosen reposit
   expect(await call('installSoftware', { url: 'https://example.com/owner/other.git', branch: 'main' })).toMatchObject({ url: 'https://example.com/owner/other.git', branch: 'main' })
   expect(((await call('getCapabilities')) as { software: { url: string } }).software.url).toBe('https://example.com/owner/other.git')
   expect(device.snapshot().version).toMatchObject({ branch: 'main' })
-  expect(await call('checkOsUpdate')).toEqual({ version: '18.17', update: null })
+  expect(await call('checkOsUpdate')).toEqual({ current: '18.17', available: null, state: null })
   await expect(call('installOsUpdate')).rejects.toThrow('No VamOS update')
 })
 

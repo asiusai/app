@@ -17,9 +17,9 @@ const ReactDOM = (await import('/node_modules/.vite/dev-${new URL(origin).port}/
 const {DeviceWorkspace} = await import('/src/device-workspace.tsx');
 import '/src/index.css';
 const {deviceFeatures} = await import('/src/device-capabilities.ts');
-const {OPENPILOT_METHODS} = await import('/src/openpilot-methods.ts');
+const {AGENT_METHOD_SCHEMAS, DEVICE_METHODS} = await import('/src/device-methods.ts');
 const software = {url:'https://example.com/owner/program.git', branch:'master'};
-const capabilities = {os:{version:'18.17'}, program:{name:'Program', version:'1', methods:Object.keys(OPENPILOT_METHODS)}, software};
+const capabilities = {os:{version:'18.17', methods:Object.keys(AGENT_METHOD_SCHEMAS)}, program:{name:'Program', version:'1', methods:Object.keys(DEVICE_METHODS)}, software};
 window.calls = [];
 const client = {
   callMethod(device, method, params) {

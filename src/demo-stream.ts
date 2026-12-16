@@ -1,15 +1,15 @@
 import { loadDemoLog, loadDemoCan } from './demo-log.ts'
 import { DemoCan } from './demo-can.ts'
 import { routeLogFrame, type RouteLogFrame } from './route-log.ts'
-import { waitForIceGathering, type AthenaCamera } from './webrtc.ts'
+import { waitForIceGathering, type CameraName } from './webrtc.ts'
 import { demoAssetUrl } from './demo-asset.ts'
 
-const sources: Record<AthenaCamera, string> = { road: '/demo-road.mp4', wideRoad: '/demo-wide-road.mp4', driver: '/demo-driver.mp4' }
-type Request = { sdp: string; cameras: AthenaCamera[]; bridge_services_out: string[] }
+const sources: Record<CameraName, string> = { road: '/demo-road.mp4', wideRoad: '/demo-wide-road.mp4', driver: '/demo-driver.mp4' }
+type Request = { sdp: string; cameras: CameraName[]; bridgeServicesOut: string[] }
 
-export async function createDemoStream(request: Request, cleanups: Set<() => void>, getState: (id: number, recorded: RouteLogFrame | undefined, camera: AthenaCamera) => Promise<unknown>) {
+export async function createDemoStream(request: Request, cleanups: Set<() => void>, getState: (id: number, recorded: RouteLogFrame | undefined, camera: CameraName) => Promise<unknown>) {
   const abort = new AbortController()
-  const videos: Partial<Record<AthenaCamera, HTMLVideoElement>> = {}
+  const videos: Partial<Record<CameraName, HTMLVideoElement>> = {}
   const pc = new RTCPeerConnection({ iceServers: [] })
   let stream: MediaStream | undefined
   let frame = 0
@@ -32,17 +32,17 @@ export async function createDemoStream(request: Request, cleanups: Set<() => voi
   }
   cleanups.add(cleanup)
   try {
-    const [log, canLog] = await Promise.all([request.cameras.length ? loadDemoLog(abort.signal) : undefined, request.bridge_services_out.includes('can') ? loadDemoCan(abort.signal) : undefined])
+    const [log, canLog] = await Promise.all([request.cameras.length ? loadDemoLog(abort.signal) : undefined, request.bridgeServicesOut.includes('can') ? loadDemoCan(abort.signal) : undefined])
     abort.signal.throwIfAborted()
     const can = canLog ? new DemoCan(canLog) : undefined
-    let camera: AthenaCamera = request.cameras[0] ?? 'wideRoad'
+    let camera: CameraName = request.cameras[0] ?? 'wideRoad'
     let drawnCamera = camera
     let overlay: RouteLogFrame | undefined
     if (request.cameras.length) {
       await Promise.all(
         Object.entries(sources).map(async ([name, source]) => {
           const video = document.createElement('video')
-          videos[name as AthenaCamera] = video
+          videos[name as CameraName] = video
           video.muted = true
           video.loop = true
           video.playsInline = true
@@ -95,7 +95,7 @@ export async function createDemoStream(request: Request, cleanups: Set<() => voi
     pc.ondatachannel = ({ channel }) => {
       channel.addEventListener('close', cleanup, { once: true })
       channel.onopen = () => {
-        if (request.bridge_services_out.includes('carParams')) channel.send(JSON.stringify({ type: 'carParams', valid: true, data: { carFingerprint: canLog?.fingerprint || 'TESLA_MODEL_3' } }))
+        if (request.bridgeServicesOut.includes('carParams')) channel.send(JSON.stringify({ type: 'carParams', valid: true, data: { carFingerprint: canLog?.fingerprint || 'TESLA_MODEL_3' } }))
         if (!can) return
         const origin = performance.now()
         timer = setInterval(() => {

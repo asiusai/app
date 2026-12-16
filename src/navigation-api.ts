@@ -1,6 +1,6 @@
 import { serverUrls } from './server-urls.ts'
 import { z } from 'zod'
-import { NavDestination } from './openpilot-methods.ts'
+import { NavDestination } from './device-methods.ts'
 import type { AppClient } from './app-client.ts'
 import type { DevicePosition } from './navigation-follow.ts'
 
@@ -80,13 +80,11 @@ export async function recentDestinations(client: AppClient, device: string): Pro
 
 export async function sendDestination(client: AppClient, device: string, destination: Destination, selection?: { previewRevision: string; routeIndex: number }) {
   const place = Destination.parse(destination)
-  const result = (await client.callMethod(device, 'setNavDestination', { ...place, ...selection })) as { success: number; error?: string }
-  if (result?.success !== 1) throw new Error(result?.error || 'The device did not accept the destination.')
+  await client.callMethod(device, 'setNavDestination', { ...place, ...selection })
 }
 
 export async function stopNavigation(client: AppClient, device: string) {
-  const result = (await client.callMethod(device, 'clearNavDestination')) as { success: number; error?: string }
-  if (result?.success !== 1) throw new Error(result?.error || 'The device did not stop navigation.')
+  await client.callMethod(device, 'clearNavDestination')
 }
 
 export function devicePosition(services: Record<string, any> | undefined, sampledAt?: number, receivedAt?: number): DevicePosition | undefined {

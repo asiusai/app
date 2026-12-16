@@ -106,7 +106,7 @@ try {
   assert.equal(await live.locator('video,audio').count(), 0)
   const transport = await live.evaluate(() => ({ offers: window.liveTest.offers, ordered: window.liveTest.channels[0].ordered, transceivers: window.liveTest.peers[0].getTransceivers().length }))
   assert.deepEqual(transport.offers[0].cameras, [])
-  assert.deepEqual(transport.offers[0].bridge_services_out, ['can', 'carParams'])
+  assert.deepEqual(transport.offers[0].bridgeServicesOut, ['can', 'carParams'])
   assert.ok(!/m=(audio|video)/.test(transport.offers[0].sdp))
   assert.equal(transport.transceivers, 0)
   assert.equal(transport.ordered, true)

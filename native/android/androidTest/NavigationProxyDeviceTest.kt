@@ -58,7 +58,7 @@ class NavigationProxyDeviceTest {
                 val place = rpc("retrieveNavigationLocation", JSONObject().put("mapboxId", suggestion.getString("mapbox_id")).put("session", searchSession)) as JSONObject
                 Log.i("AsiusNavigationTest", "Search and retrieve completed in ${(System.nanoTime() - start) / 1000000} ms")
                 val destination = JSONObject(place.toString()).put("name", "Navigation forwarding test").put("address", "Tartu")
-                assertEquals(1, (rpc("setNavDestination", destination) as JSONObject).getInt("success"))
+                rpc("setNavDestination", destination)
                 val first = route()
                 val payload = withContext(Dispatchers.Main) { NavigationClient(session).route(expected, first.getString("revision")) }
                 assertTrue(payload.getJSONObject("geometry").getJSONArray("coordinates").length() >= 2)

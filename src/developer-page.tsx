@@ -13,7 +13,7 @@ export function DeveloperSettings({
   resetOnboarding: ReactNode
 }) {
   const { client, deviceControlsDisabled, deviceBusy, busyRestricted, features, params, selectedPeer, settings } = session
-  const { saveParams } = settings
+  const { saveParams, saveSettings, shownSettings } = settings
   return (
     <div className="settings-page">
       {selectedPeer?.publicKey ? <PublicKeyField key={selectedPeer.publicKey} publicKey={selectedPeer.publicKey} owner="device" /> : null}
@@ -21,7 +21,7 @@ export function DeveloperSettings({
         <GithubSshKeys key={selectedPeer?.publicKey} client={client} busy={deviceBusy} disabled={deviceControlsDisabled} devicePublicKey={selectedPeer?.publicKey} />
         <div className="app-list">
           {systemDeveloperSettings.map(([key, label]) => (
-            <ToggleRow key={key} label={label} checked={asBool(params[key] ?? key === 'PhysicalPasswordLogin')} disabled={busyRestricted} onChange={(checked) => void saveParams({ [key]: checked })} />
+            <ToggleRow key={key} label={label} checked={asBool(shownSettings[key] ?? key === 'PhysicalPasswordLogin')} disabled={busyRestricted} onChange={(checked) => void saveSettings({ [key]: checked })} />
           ))}
           {features.programSettings
             ? developerSettings.map(([key, label]) => <ToggleRow key={key} label={label} checked={asBool(params[key])} disabled={deviceControlsDisabled} onChange={(checked) => void saveParams({ [key]: checked })} />)

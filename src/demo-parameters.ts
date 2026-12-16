@@ -1,4 +1,4 @@
-import type { DeviceParameter } from './openpilot-methods.ts'
+import type { DeviceParameter } from './device-methods.ts'
 import { decodeParameterChunk, encodeParameterChunk, validateParameterValue } from './parameter-values.ts'
 
 export function demoParameters(snapshot: () => Record<string, unknown>, save: (name: string, value: unknown) => void, options: { protected?: Set<string> } = {}) {

@@ -1,11 +1,11 @@
 /// <reference types="web-bluetooth" />
 import { BleClient, type BleDevice } from '@capacitor-community/bluetooth-le'
 import { BLE_FRAME_START, BLE_HEADER_BYTES, BLE_INITIAL_FRAME_BYTES, BLE_MAX_FRAME_BYTES, BLE_PAIRING_UUID, BLE_RX_UUID, BLE_SERVICE_UUID, BLE_STATUS_UUID, BLE_TX_UUID, BleFrameAssembler, encodeBleFrames } from './bluetooth-framing.ts'
-import { BluetoothConnectionError, bluetoothError } from './bluetooth-errors.ts'
+import { BluetoothConnectionError, bluetoothError, pairingModeOffError } from './bluetooth-errors.ts'
 import { decodeBleMessage, encodeBleMessage } from './bluetooth-wire.ts'
+import { BLUETOOTH_PROTOCOL, DEVICE_TYPE_PREFIX } from './protocols.ts'
 
 const textDecoder = new TextDecoder()
-const ASIUS_DEVICE_TYPES = new Set(['asius-v0'])
 const HELLO_TIMEOUT_MS = 10000
 const HELLO_RETRY_MS = 1500
 const SYSTEM_PAIRING_TIMEOUT_MS = 60000
@@ -242,10 +242,10 @@ export class AsiusBluetoothTransport {
       phase = 'checking device pairing mode'
       const statusValue = await this.gattOperation(() => this.dependencies.client.read(device.deviceId, BLE_SERVICE_UUID, BLE_STATUS_UUID, { timeout: 10000 }), generation)
       const status = JSON.parse(textDecoder.decode(statusValue))
-      if (status.v !== 1 || typeof status.pairingMode !== 'boolean' || typeof status.publicKey !== 'string' || !status.publicKey)
+      if (status.v !== BLUETOOTH_PROTOCOL || typeof status.pairingMode !== 'boolean' || typeof status.publicKey !== 'string' || !status.publicKey)
         throw new BluetoothConnectionError('The device returned an invalid Bluetooth status. Update its software and try again.')
       pairingMode = status.pairingMode
-      if (this.pairing && !this.pairing.isKnownPeer(status.publicKey) && !pairingMode) throw bluetoothError(new Error('pairing mode is off'))
+      if (this.pairing && !this.pairing.isKnownPeer(status.publicKey) && !pairingMode) throw pairingModeOffError()
       phase = 'securing the Bluetooth connection'
       const secured = await this.gattOperation(() => this.dependencies.client.read(device.deviceId, BLE_SERVICE_UUID, BLE_RX_UUID, { timeout: SYSTEM_PAIRING_TIMEOUT_MS }), generation)
       if (secured.byteLength !== 1 || secured.getUint8(0) !== 1) throw new Error('Invalid Bluetooth security status')
@@ -263,7 +263,7 @@ export class AsiusBluetoothTransport {
         this.helloReject = reject
       })
       phase = 'sending the Bluetooth handshake'
-      const helloMessage = JSON.stringify({ type: 'hello', v: 1, maxFrameBytes: BLE_MAX_FRAME_BYTES })
+      const helloMessage = JSON.stringify({ type: 'hello', v: BLUETOOTH_PROTOCOL, maxFrameBytes: BLE_MAX_FRAME_BYTES })
       const firstWrite = this.write(helloMessage, true, generation).then((sent) => {
         if (!sent) throw new Error('Device disconnected during the Bluetooth handshake')
         if (generation !== this.connectionGeneration || !this.helloResolve) return
@@ -286,7 +286,7 @@ export class AsiusBluetoothTransport {
       // write completes. Otherwise closing after a GATT error rejects an
       // unobserved hello promise and the pairing UI can lose the failure.
       const [response] = await Promise.all([hello, firstWrite])
-      if (response.v !== 1 || !ASIUS_DEVICE_TYPES.has(response.deviceType.toLowerCase())) throw new Error('Selected device does not support Asius Bluetooth')
+      if (response.v !== BLUETOOTH_PROTOCOL || !response.deviceType.startsWith(DEVICE_TYPE_PREFIX)) throw new Error('Selected device does not support Asius Bluetooth')
       if (!response.publicKey) throw new Error('Device Bluetooth identity is missing')
       if (response.publicKey !== status.publicKey) throw new BluetoothConnectionError('The Bluetooth device identity changed during connection. Select the device again.')
       if (generation !== this.connectionGeneration) throw new Error('Device disconnected during the Bluetooth handshake')

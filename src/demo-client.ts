@@ -2,7 +2,7 @@ import { DemoDevice } from './demo-device-runtime.ts'
 import { createDemoStream } from './demo-stream.ts'
 import { createDemoDisplay } from './in-car-demo.ts'
 import type { RouteLogFrame } from './route-log.ts'
-import type { AthenaCamera } from './webrtc.ts'
+import type { CameraName } from './webrtc.ts'
 import type { AppClient, AppClientState } from './app-client.ts'
 import type { EventListener } from './core/types.ts'
 import { DEMO_DEVICE_PUBLIC_KEY, DEMO_INVITATION_PREFIX, demoInvitation } from './demo-device.ts'
@@ -39,7 +39,7 @@ export const createDemoClient = (client: AppClient): AppClient => {
     changed: emit,
     stream: (params) => createDemoStream(params, cleanups, demoFrame),
   })
-  const demoFrame = async (id: number, recorded: RouteLogFrame | undefined, camera: AthenaCamera) => {
+  const demoFrame = async (id: number, recorded: RouteLogFrame | undefined, camera: CameraName) => {
     const frame = await createDemoDisplay(id, recorded, camera)
     const state = device.snapshot()
     Object.assign(frame.state.services.deviceState!, state.services.deviceState)
@@ -48,8 +48,7 @@ export const createDemoClient = (client: AppClient): AppClient => {
     Object.assign(frame.state.services.driverMonitoringState!, state.services.driverMonitoringState)
     frame.state.isMetric = device.params.IsMetric !== false
     frame.state.alwaysOnDM = !!device.params.AlwaysOnDM
-    frame.state.gpu = state.gpu
-    frame.state.confidence = state.gpu === 'active' ? 0.9 : null
+    frame.state.confidence = 0.9
     frame.state.alert = state.services.selfdriveState.alertSize === 'none' ? null : { ...state.services.selfdriveState, alertType: 'driverDistracted/softDisable', alertHudVisual: 'steerRequired' }
     return frame
   }

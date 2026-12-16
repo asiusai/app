@@ -37,7 +37,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
   const session = useAppSession(props)
   const {
     activeTab,
-    athenaDeviceConnected,
+    relayDeviceConnected,
     bleDevices,
     bluetoothAvailable,
     bluetoothConnected,
@@ -110,7 +110,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
       ) : null}
       <InternetConnection
         key={`${to}:${location.pathname}`}
-        connected={athenaDeviceConnected}
+        connected={relayDeviceConnected}
         bluetoothConnected={bluetoothConnected}
         cellular={/^(cell|[2-5]$)/.test(String(deviceHome.liveState?.services?.deviceState?.networkType ?? ''))}
         registration={registration}
@@ -146,7 +146,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
           </header>
         ) : null}
 
-        <Routes owner={!standalonePage ? selectedPeer?.publicKey : undefined} appClient={client} connected={athenaDeviceConnected || bluetoothConnected} uploads={features.routeUpload} active={mode === 'routes'} onBack={() => setMode('overview')}>
+        <Routes owner={!standalonePage ? selectedPeer?.publicKey : undefined} appClient={client} connected={relayDeviceConnected || bluetoothConnected} uploads={features.routeUpload} active={mode === 'routes'} onBack={() => setMode('overview')}>
           {({ selector: routeSelector, preview: routePreview, selection: routeSelection }) => (
             <DeviceWorkspace
               routePreview={routePreview}
@@ -156,7 +156,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
               client={client}
               device={to}
               registration={registration}
-              networkConnected={athenaDeviceConnected}
+              networkConnected={relayDeviceConnected}
               home={deviceHome}
               busy={deviceBusy}
               onSoftwareChange={() => void session.refreshCapabilities()}
@@ -273,12 +273,12 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                     ) : mode === 'params' ? (
                       features.parameters ? <ParameterEditor key={`params:${to}`} client={client} device={to} disabled={deviceControlsDisabled} /> : <UnavailableFeature />
                     ) : mode === 'cabana' ? (
-                      features.live ? <LiveCabana key={to} client={client} device={to} connected={athenaDeviceConnected} /> : <UnavailableFeature />
+                      features.live ? <LiveCabana key={to} client={client} device={to} connected={relayDeviceConnected} /> : <UnavailableFeature />
                     ) : mode === 'ssh' ? (
                       <BrowserSsh
                         client={client}
                         busy={deviceBusy}
-                        terminalEnabled={deviceDataFresh && asBool(params.AppTerminalEnabled)}
+                        terminalEnabled={deviceDataFresh && asBool(session.settings.shownSettings.AppTerminalEnabled)}
                         disabled={deviceControlsDisabled}
                         devicePublicKey={selectedPeer?.publicKey}
                         colorScheme={resolvedTheme}

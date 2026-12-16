@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test'
 import { configureServices, prepareRegistration, registerDevice, registrationStatus, serviceTermsVersion } from './service-registration.ts'
+import { DeviceRpcError, METHOD_NOT_AVAILABLE } from './device-errors.ts'
 
 afterEach(() => mock.restore())
 const network = () => spyOn(globalThis as unknown as { fetch: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response> }, 'fetch')
@@ -36,7 +37,7 @@ test('activation handles non-JSON edge errors with retry guidance', async () => 
 
 test('missing service methods explain the required device update', async () => {
   const callMethod = mock(async (): Promise<never> => {
-    throw new Error('Method not found')
+    throw new DeviceRpcError('Method not available: no program provides it', METHOD_NOT_AVAILABLE)
   })
   await expect(prepareRegistration({ callMethod }, 'device')).rejects.toThrow('Update VamOS')
   await expect(configureServices({ callMethod }, 'device', { api: '', storage: '' })).rejects.toThrow('Update VamOS')

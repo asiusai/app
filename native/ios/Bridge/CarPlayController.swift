@@ -281,8 +281,8 @@ import MapKit
     private func changeSetting(_ name: String, enabled: Bool) {
         let selected = peer
         operation {
-            let result = try await self.session.call(peer: selected, method: "saveParams", params: ["params_to_update": [name: enabled]]) as? SessionObject
-            guard result?[name] as? String == "ok" else { throw SessionError("The device did not accept this setting") }
+            // A failure is a JSON-RPC error; only telemetry confirms the value.
+            _ = try await self.session.call(peer: selected, method: "saveParams", params: ["params": [name: enabled]])
             let until = ProcessInfo.processInfo.systemUptime + 5
             while ProcessInfo.processInfo.systemUptime < until {
                 try await Task.sleep(nanoseconds: 200_000_000)
@@ -303,10 +303,9 @@ import MapKit
         let label = ((session.snapshot()["peers"] as? [String: SessionObject])?[peer]?["label"] as? String) ?? "Select a device on iPhone"
         let speed = state.speed.map { "\($0) \(state.metric ? "km/h" : "mph")" } ?? "Unavailable"
         let cruise = state.cruise.map { "Cruise \($0)" } ?? ""
-        let signature = "\(label):\(state.connection):\(speed):\(cruise):\(state.notice?.key ?? ""):\(state.metric):\(state.fresh):\(busy):\(String(describing: state.gpu)):\(state.destination?.key ?? ""):\(state.routeStatus):\(routeError)"
+        let signature = "\(label):\(state.connection):\(speed):\(cruise):\(state.notice?.key ?? ""):\(state.metric):\(state.fresh):\(busy):\(state.destination?.key ?? ""):\(state.routeStatus):\(routeError)"
         guard signature != settingsSignature else { return }; settingsSignature = signature
         var rows = [disabledRow(label, state.connection), disabledRow(speed, cruise)]
-        if let gpu = state.gpu { rows.append(disabledRow("External GPU", gpu ? "Connected" : "Disconnected")) }
         if let notice = state.notice { rows.append(disabledRow(notice.title, notice.detail)) }
         if !routeError.isEmpty { rows.append(disabledRow("Route unavailable", routeError)) }
         else if state.routeStatus == "loading" { rows.append(disabledRow("Calculating route", "Waiting for the device")) }

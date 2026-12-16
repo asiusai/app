@@ -157,7 +157,7 @@ class BleLink(private val context: Context, private val receive: (String) -> Uni
                 }
                 phase("identity")
                 val status = JSONObject(String(operation(BleOperation.Kind.READ, STATUS) { it.readCharacteristic(characteristic(STATUS)) }))
-                check(status.getInt("v") == 1 && status.has("pairingMode")) { "Update the device Bluetooth software" }
+                check(status.getInt("v") == Protocols.BLUETOOTH && status.has("pairingMode")) { "Update the device Bluetooth software" }
                 peer = status.getString("publicKey")
                 check(runCatching { SessionCrypto.unbase58(peer) }.isSuccess) { "Device identity is unavailable. Check device setup before pairing." }
                 if (!expectedPeer.isNullOrEmpty()) check(peer == expectedPeer) { "Selected Bluetooth device does not match this device" }
@@ -192,9 +192,9 @@ class BleLink(private val context: Context, private val receive: (String) -> Uni
                 }
                 check(revision == serviceRevision.get()) { "Bluetooth services changed" }
                 phase("hello")
-                send(JSONObject().put("type", "hello").put("v", 1).put("maxFrameBytes", mtuBytes).toString(), true)
+                send(JSONObject().put("type", "hello").put("v", Protocols.BLUETOOTH).put("maxFrameBytes", mtuBytes).toString(), true)
                 val response = withTimeout(10000) { hello.await() }
-                check(response.getInt("v") == 1 && response.getString("publicKey") == peer && response.getString("deviceType").lowercase() == "asius-v0") { "Invalid Bluetooth device identity" }
+                check(response.getInt("v") == Protocols.BLUETOOTH && response.getString("publicKey") == peer && response.getString("deviceType").startsWith(Protocols.DEVICE_TYPE_PREFIX)) { "Invalid Bluetooth device identity" }
                 check(revision == serviceRevision.get()) { "Bluetooth services changed" }
                 name = response.optString("name", "Asius v0")
                 frameBytes = minOf(mtuBytes, response.getInt("maxFrameBytes")).also { require(it >= 7) }

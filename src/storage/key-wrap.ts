@@ -1,10 +1,11 @@
 import { fromBase64Url, toBase64Url } from '../device/crypto.ts'
 import { canonical, createIdentity, type Identity } from '../device/session.ts'
 import { xwing, recordingKeyFromRoot } from '../device/pqc.ts'
+import { STORAGE_PROTOCOL } from '../protocols.ts'
 
 export type StorageIdentity = Identity & { storageKey: Uint8Array; storagePublicKey: string }
 export type StorageReader = { publicKey: string; storagePublicKey: string }
-export type StorageGrant = { v: 2; alg: 'XWING-HKDF-SHA384-A256GCM'; from: string; to: string; keyId: string; kem: string; iv: string; ciphertext: string }
+export type StorageGrant = { v: typeof STORAGE_PROTOCOL; alg: 'XWING-HKDF-SHA384-A256GCM'; from: string; to: string; keyId: string; kem: string; iv: string; ciphertext: string }
 const bytes = (value: Uint8Array) => new Uint8Array(value).buffer
 const text = (value: string) => new TextEncoder().encode(value)
 export async function createStorageIdentity(root?: Uint8Array): Promise<StorageIdentity> {
@@ -25,7 +26,7 @@ export async function wrapStorageKey(folderKey: Uint8Array, owner: string, keyId
   if (folderKey.length !== 32) throw new Error('Invalid storage key length')
   const encapsulated = xwing.encapsulate(fromBase64Url(recipient.storagePublicKey))
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const header = { v: 2 as const, alg: 'XWING-HKDF-SHA384-A256GCM' as const, from: owner, to: recipient.publicKey,
+  const header = { v: STORAGE_PROTOCOL as typeof STORAGE_PROTOCOL, alg: 'XWING-HKDF-SHA384-A256GCM' as const, from: owner, to: recipient.publicKey,
     owner, keyId, kem: toBase64Url(encapsulated.cipherText), iv: toBase64Url(iv) }
   const key = await wrappingKey(encapsulated.sharedSecret, owner, keyId, owner, recipient.publicKey)
   const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: text(canonical(header)) }, key, bytes(folderKey))
@@ -33,7 +34,7 @@ export async function wrapStorageKey(folderKey: Uint8Array, owner: string, keyId
   return { ...grant, ciphertext: toBase64Url(new Uint8Array(encrypted)) }
 }
 export async function unwrapStorageKey(wrapped: StorageGrant, owner: string, identity: Pick<StorageIdentity, 'publicKey' | 'storageKey'>) {
-  if (wrapped.v !== 2 || wrapped.to !== identity.publicKey || wrapped.from !== owner || wrapped.alg !== 'XWING-HKDF-SHA384-A256GCM') throw new Error('Invalid storage grant')
+  if (wrapped.v !== STORAGE_PROTOCOL || wrapped.to !== identity.publicKey || wrapped.from !== owner || wrapped.alg !== 'XWING-HKDF-SHA384-A256GCM') throw new Error('Invalid storage grant')
   const { ciphertext, ...header } = wrapped
   const shared = xwing.decapsulate(fromBase64Url(wrapped.kem), identity.storageKey)
   const key = await wrappingKey(shared, owner, wrapped.keyId, wrapped.from, wrapped.to)

@@ -2,6 +2,7 @@ import type { AuthService, AuthRequest } from './types.ts'
 import { canonical, signIdentity, type Identity } from '../device/session.ts'
 import { toBase64Url } from '../device/crypto.ts'
 import { normalizeServerUrls, serverUrls } from '../server-urls.ts'
+import { STORAGE_PROTOCOL } from '../protocols.ts'
 
 export const serviceOrigins = {
   navigation: serverUrls.api,
@@ -26,7 +27,7 @@ export async function webAuthorization(identity: Identity, service: AuthService,
   const method = options.method ?? 'GET'
   serviceUrl(service, path, method, options.storageOrigin)
   const proof = {
-    v: 2,
+    v: STORAGE_PROTOCOL,
     scope: 'asius-storage-request-pq-v1',
     identity: identity.publicKey,
     signingKey: identity.signingPublicKey,

@@ -1,9 +1,9 @@
 import type { AppClient } from './app-client.ts'
 import { getIceServers, VideoPreparationError } from './turn.ts'
-import { type AthenaCamera, stripMdnsCandidates, waitForIceGathering } from './webrtc.ts'
+import { type CameraName, stripMdnsCandidates, waitForIceGathering } from './webrtc.ts'
 import { parseInCarFrame, type InCarFrame } from './in-car-stream.ts'
 import type { LocalVideoConnection } from './local-video.ts'
-import { OPENPILOT_METHODS } from './openpilot-methods.ts'
+import { DEVICE_METHODS } from './device-methods.ts'
 
 type TrackProcessor = { readable: ReadableStream<VideoFrame> }
 type ProcessorConstructor = new (options: { track: MediaStreamTrack; maxBufferSize: number }) => TrackProcessor
@@ -21,7 +21,7 @@ export class InCarVideo {
   private track?: MediaStreamTrack
   private video?: HTMLVideoElement
   private closed = false
-  private camera: AthenaCamera = 'wideRoad'
+  private camera: CameraName = 'wideRoad'
   private cancelFrame?: () => void
   private telemetryTimer?: ReturnType<typeof setTimeout>
   private telemetryId = 0
@@ -41,7 +41,7 @@ export class InCarVideo {
     private readonly app: AppClient,
     private readonly device: string,
     private readonly canvas: HTMLCanvasElement,
-    private readonly onFrame: (width: number, height: number, camera: AthenaCamera) => void,
+    private readonly onFrame: (width: number, height: number, camera: CameraName) => void,
     private readonly onStatus: (message: string) => void,
     private readonly loadIceServers = () => getIceServers(app, device),
     private readonly onState?: (frame: InCarFrame) => void,
@@ -125,10 +125,10 @@ export class InCarVideo {
       if (this.closed) return
       const sdp = pc.localDescription?.sdp
       if (!sdp) throw new Error('Missing video offer')
-      const request = { sdp: stripMdnsCandidates(sdp), cameras: [this.camera], bridge_services_out: [], inCar: true }
+      const request = { sdp: stripMdnsCandidates(sdp), cameras: [this.camera], bridgeServicesOut: [], inCar: true }
       const answer = this.local
         ? await this.local.startStream(request)
-        : OPENPILOT_METHODS.startStream.result.parse(await this.app.callMethod(this.device, 'startStream', request, 40000))
+        : DEVICE_METHODS.startStream.result.parse(await this.app.callMethod(this.device, 'startStream', request, 40000))
       if (this.closed) return
       await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp })
     } catch (error) {
@@ -140,7 +140,7 @@ export class InCarVideo {
     }
   }
 
-  switchCamera(camera: AthenaCamera) {
+  switchCamera(camera: CameraName) {
     if (this.camera === camera) return
     this.camera = camera
     this.sendCamera()

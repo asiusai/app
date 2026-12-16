@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'bun:test'
-import { bluetoothError } from './bluetooth-errors.ts'
+import { bluetoothError, pairingModeOffError } from './bluetooth-errors.ts'
+import { DeviceRpcError, NOT_AUTHORIZED, PAIRING_MODE_OFF, PAIRING_NOT_CONFIRMED } from './device-errors.ts'
 
 describe('Bluetooth recovery messages', () => {
-  it('uses the device response for inactive pairing and revoked authorization', () => {
-    expect(bluetoothError(new Error('pairing mode is not active')).message).toContain('Device pairing mode is off')
-    expect(bluetoothError(new Error('app is not authorized')).message).toContain('This app no longer has access')
+  it('uses the device error code for inactive pairing and revoked authorization', () => {
+    expect(bluetoothError(new DeviceRpcError('x', PAIRING_MODE_OFF)).message).toContain('Device pairing mode is off')
+    expect(bluetoothError(new DeviceRpcError('x', NOT_AUTHORIZED)).message).toContain('This app no longer has access')
+    const rebond = bluetoothError(new DeviceRpcError('Forget this device in your phone and pair again.', PAIRING_NOT_CONFIRMED))
+    expect([rebond.message, rebond.stage]).toEqual(['Forget this device in your phone and pair again.', 'code'])
+    // Device messages are for people: text alone selects nothing.
+    expect(bluetoothError(new Error('pairing mode is not active')).stage).toBeUndefined()
   })
 
   it('does not diagnose a generic radio failure as a rejected system prompt', () => {
@@ -23,7 +28,7 @@ describe('Bluetooth recovery messages', () => {
 
 describe('Bluetooth pairing stages', () => {
   it('ties each failure to the pairing step that failed', () => {
-    expect(bluetoothError(new Error('pairing mode is not active')).stage).toBe('mode')
+    expect(bluetoothError(new DeviceRpcError('x', PAIRING_MODE_OFF)).stage).toBe('mode')
     expect(bluetoothError(new Error('User cancelled the requestDevice() chooser.')).stage).toBe('select')
     expect(bluetoothError(new Error('Bluetooth selection cancelled')).message).toContain('No Bluetooth device was selected')
     expect(bluetoothError(new Error('Bluetooth pairing did not finish. Tap Pair when the phone shows the code.')).stage).toBe('code')
@@ -32,6 +37,6 @@ describe('Bluetooth pairing stages', () => {
   })
 
   it('names no comma device settings', () => {
-    expect(bluetoothError(new Error('pairing mode is off')).message).not.toMatch(/comma|Panda/i)
+    expect(pairingModeOffError().message).not.toMatch(/comma|Panda/i)
   })
 })

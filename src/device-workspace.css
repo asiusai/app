@@ -433,31 +433,6 @@
 .workspace-sidebar .route-selector-list > button {
   padding: 20px;
 }
-.home-gpu > img {
-  width: 27px;
-  height: 20px;
-  object-fit: contain;
-}
-.home-gpu.is-loading > img {
-  animation: gpu-loading 1s ease-in-out infinite;
-}
-.theme-light .home-gpu > img[src$="/chestnut.png"] {
-  filter: brightness(0.45);
-}
-@keyframes gpu-loading {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .home-gpu.is-loading > img {
-    animation: none;
-  }
-}
 @media (max-width: 350px) {
   .device-original-header {
     padding-inline: 12px;
@@ -578,14 +553,9 @@
 .home-link-button.is-connecting {
   color: #60a5fa;
 }
-.home-status-line .home-gpu,
 .home-status-line .home-recording {
   display: grid;
   place-items: center;
-}
-.home-status-line .home-gpu > img {
-  width: auto;
-  height: 14px;
 }
 .home-recording {
   color: #ff5a5a;

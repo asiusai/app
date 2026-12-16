@@ -56,7 +56,7 @@ export class CabanaConnection {
       if (this.closed) return
       const sdp = peer.localDescription?.sdp
       if (!sdp) throw new Error('Missing CAN connection offer')
-      const answer = await this.app.callMethod(this.device, 'startStream', { sdp: stripMdnsCandidates(sdp), cameras: [], bridge_services_out: this.onFingerprint ? ['can', 'carParams'] : ['can'] }, 40000)
+      const answer = await this.app.callMethod(this.device, 'startStream', { sdp: stripMdnsCandidates(sdp), cameras: [], bridgeServicesOut: this.onFingerprint ? ['can', 'carParams'] : ['can'] }, 40000)
       if (!this.closed) await peer.setRemoteDescription(answer as RTCSessionDescriptionInit)
     } catch (error) {
       this.fail(error)

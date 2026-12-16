@@ -10,7 +10,6 @@ export const InCarState = z.object({
       .object({
         deviceType: z.string(),
         started: z.boolean(),
-        chestnutPresent: z.boolean(),
         usbState: z.object({ connected: z.boolean() }),
         networkType: z.string(),
         thermalStatus: z.string(),
@@ -41,7 +40,6 @@ export const InCarState = z.object({
     narrowRoadCameraState: z.object({ sensor: z.string() }).optional(),
     wideRoadCameraState: z.object({ sensor: z.string() }).optional(),
   }),
-  gpu: z.enum(['unknown', 'disconnected', 'uncompiled', 'ready', 'loading', 'active', 'failed']),
   confidence: number.nullable(),
   torque: number.nullable(),
   camera: z.enum(['road', 'wideRoad']),

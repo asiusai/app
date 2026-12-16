@@ -4,7 +4,7 @@ import type { AppClient } from './app-client.ts'
 import type { DeviceHomeInfo } from './device-home.tsx'
 import { DeviceView } from './device-view.tsx'
 import { deviceErrorMessage } from './device-errors.ts'
-import { OnboardingStatus, ProgramOnboarding, type OnboardingPage } from './openpilot-methods.ts'
+import { OnboardingStatus, ProgramOnboarding, type OnboardingPage } from './device-methods.ts'
 import { SHARE_DATA_DESCRIPTION } from './settings-format.tsx'
 import { Button, ToggleRow } from './ui.tsx'
 import './onboarding.css'
@@ -135,7 +135,7 @@ export function SetupFlow({
   useEffect(() => {
     if (!cabin || !connected) return
     const { client, device } = driverView.current
-    const save = (enabled: boolean) => client.callMethod(device, 'saveParams', { params_to_update: { IsDriverViewEnabled: enabled } })
+    const save = (enabled: boolean) => client.callMethod(device, 'saveParams', { params: { IsDriverViewEnabled: enabled } })
     void save(true).catch((failure) => setError(deviceErrorMessage(failure)))
     return () => void save(false).catch(() => {})
   }, [cabin, connected])
