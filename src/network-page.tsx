@@ -7,7 +7,8 @@ import { TailscaleIcon } from './settings-format.tsx'
 import type { AppSession } from './use-app-session.ts'
 import './network-page.css'
 
-export function NetworkSettings({ session }: { session: Pick<AppSession, 'deviceControlsDisabled' | 'status' | 'settings'> }) {
+/** Wi-Fi, network usage, and Tailscale. In device setup (`setup`), only the Wi-Fi part. */
+export function NetworkSettings({ session, setup = false }: { session: Pick<AppSession, 'deviceControlsDisabled' | 'status' | 'settings'>; setup?: boolean }) {
   const { deviceControlsDisabled, status, settings } = session
   const { configureTailscale, copiedIp, copyNetworkIp, networkAction, networkBusy, networkError, networkIp, networkName, networkState, networkStateError, setNetworkError, setNetworkStateError, tailscaleState, wiredNetwork } =
     settings
@@ -118,7 +119,7 @@ export function NetworkSettings({ session }: { session: Pick<AppSession, 'device
               </IconButton>
             )}
           </div>
-          {active && (
+          {active && !setup && (
             <div className="wifi-usage">
               <SettingsField label="Network usage">
                 <SegmentedControl
@@ -195,36 +196,38 @@ export function NetworkSettings({ session }: { session: Pick<AppSession, 'device
           {!nearby.length && <p className="text-sm text-[var(--sheet-muted)]">{!networkState ? 'Waiting for network status…' : 'No other networks in range.'}</p>}
         </section>
 
-        <section className="app-card">
-          <div className="flex items-center gap-3">
-            <span className="grid size-10 place-items-center rounded-xl bg-[var(--sheet-raised)] text-[var(--sheet-muted)]">
-              <TailscaleIcon size={20} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h2 className="settings-label">Tailscale</h2>
-              <p className="truncate text-xs text-[var(--sheet-muted)]">{tailscaleState?.connected ? (tailscaleState.user ?? tailscaleState.dnsName ?? 'Connected') : tailscaleState?.authUrl ? 'Ready to authenticate' : 'Not connected'}</p>
+        {!setup && (
+          <section className="app-card">
+            <div className="flex items-center gap-3">
+              <span className="grid size-10 place-items-center rounded-xl bg-[var(--sheet-raised)] text-[var(--sheet-muted)]">
+                <TailscaleIcon size={20} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="settings-label">Tailscale</h2>
+                <p className="truncate text-xs text-[var(--sheet-muted)]">{tailscaleState?.connected ? (tailscaleState.user ?? tailscaleState.dnsName ?? 'Connected') : tailscaleState?.authUrl ? 'Ready to authenticate' : 'Not connected'}</p>
+              </div>
+              {tailscaleState?.connected || tailscaleState?.authUrl ? (
+                <Button
+                  aria-label={tailscaleState.connected ? 'Disconnect Tailscale' : 'Cancel Tailscale login'}
+                  className="grid size-9 shrink-0 place-items-center rounded-xl bg-red-500/10 text-red-400 active:bg-red-500/20"
+                  onClick={() => void configureTailscale(true)}
+                  disabled={locked}
+                >
+                  <X size={18} />
+                </Button>
+              ) : (
+                <Button aria-label="Create Tailscale login" className="grid size-9 place-items-center rounded-xl text-[var(--sheet-text)] active:bg-white/5" onClick={() => void configureTailscale(false)} disabled={locked}>
+                  <Plus size={19} />
+                </Button>
+              )}
+              {tailscaleState?.authUrl && !tailscaleState.connected ? (
+                <a aria-label="Open Tailscale login" className="grid size-9 place-items-center rounded-xl bg-[var(--sheet-text)] text-[var(--sheet-on-text)]" href={tailscaleState.authUrl} target="_blank" rel="noreferrer">
+                  <ExternalLink size={17} />
+                </a>
+              ) : null}
             </div>
-            {tailscaleState?.connected || tailscaleState?.authUrl ? (
-              <Button
-                aria-label={tailscaleState.connected ? 'Disconnect Tailscale' : 'Cancel Tailscale login'}
-                className="grid size-9 shrink-0 place-items-center rounded-xl bg-red-500/10 text-red-400 active:bg-red-500/20"
-                onClick={() => void configureTailscale(true)}
-                disabled={locked}
-              >
-                <X size={18} />
-              </Button>
-            ) : (
-              <Button aria-label="Create Tailscale login" className="grid size-9 place-items-center rounded-xl text-[var(--sheet-text)] active:bg-white/5" onClick={() => void configureTailscale(false)} disabled={locked}>
-                <Plus size={19} />
-              </Button>
-            )}
-            {tailscaleState?.authUrl && !tailscaleState.connected ? (
-              <a aria-label="Open Tailscale login" className="grid size-9 place-items-center rounded-xl bg-[var(--sheet-text)] text-[var(--sheet-on-text)]" href={tailscaleState.authUrl} target="_blank" rel="noreferrer">
-                <ExternalLink size={17} />
-              </a>
-            ) : null}
-          </div>
-        </section>
+          </section>
+        )}
       </div>
     </section>
   )

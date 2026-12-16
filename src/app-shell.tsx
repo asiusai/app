@@ -3,6 +3,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { routePath } from './route-location.ts'
 import { Bluetooth, BluetoothOff, ChevronDown, LoaderCircle } from 'lucide-react'
 import { DeviceWorkspace } from './device-workspace.tsx'
+import { NetworkSettings } from './network-page.tsx'
+import { SetupWifi } from './setup-wifi.tsx'
 import { AsiusBluetoothTransport } from './bluetooth.ts'
 import { type AppClient, deviceModelName } from './app-client.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
@@ -23,7 +25,6 @@ const DeveloperSettings = lazy(() => import('./developer-page.tsx').then((module
 const AccessSettings = lazy(() => import('./access-page.tsx').then((module) => ({ default: module.AccessSettings })))
 const AccessSharingPage = lazy(() => import('./access-page.tsx').then((module) => ({ default: module.AccessSharingPage })))
 const SoftwareSettings = lazy(() => import('./software-page.tsx').then((module) => ({ default: module.SoftwareSettings })))
-const NetworkSettings = lazy(() => import('./network-page.tsx').then((module) => ({ default: module.NetworkSettings })))
 const ControlsSettings = lazy(() => import('./controls-page.tsx').then((module) => ({ default: module.ControlsSettings })))
 const SettingsMenu = lazy(() => import('./device-settings-page.tsx').then((module) => ({ default: module.SettingsMenu })))
 const AppSettingsPage = lazy(() => import('./app-settings-page.tsx').then((module) => ({ default: module.AppSettingsPage })))
@@ -64,10 +65,10 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
     to,
   } = session
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
-  // Without a program, only the software choice and Wi-Fi are usable on the device.
+  // Without a program, the device shows only the setup (Wi-Fi, then software) on Home.
   const softwareMissing = !!selectedPeer && deviceHome.software === null
   useEffect(() => {
-    if (softwareMissing && !['overview', 'network', 'pair', 'app-settings'].includes(mode)) setMode('overview')
+    if (softwareMissing && !['overview', 'pair', 'app-settings'].includes(mode)) setMode('overview')
   }, [softwareMissing, mode, setMode])
   const toggleDeviceMenu = () => setDeviceMenuOpen(open => !open)
   const reportedPersonality = params.LongitudinalPersonality
@@ -171,6 +172,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
               activeTab={activeTab}
               onTab={(tab) => setMode(tab === 'home' ? 'overview' : tab === 'settings' ? 'device-settings' : tab)}
               onShare={() => setMode('access')}
+              wifiSetup={(onContinue) => <SetupWifi session={session} onContinue={onContinue} />}
               personality={{
                 value: personalityValue,
                 disabled: deviceControlsDisabled,
@@ -247,8 +249,8 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                     <div className="device-panel-header">
                       {activeTab === 'settings' ? (
                         <BackButton
-                          label={mode === 'access-scan' || mode === 'access-qr' ? 'Back to Access' : mode === 'device-settings' || softwareMissing ? 'Back to Home' : 'Back to settings'}
-                          onClick={() => setMode(mode === 'access-scan' || mode === 'access-qr' ? 'access' : mode === 'device-settings' || softwareMissing ? 'overview' : 'device-settings')}
+                          label={mode === 'access-scan' || mode === 'access-qr' ? 'Back to Access' : mode === 'device-settings' ? 'Back to Home' : 'Back to settings'}
+                          onClick={() => setMode(mode === 'access-scan' || mode === 'access-qr' ? 'access' : mode === 'device-settings' ? 'overview' : 'device-settings')}
                         />
                       ) : null}
                       <h1>{pageTitle}</h1>

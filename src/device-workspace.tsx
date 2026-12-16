@@ -32,6 +32,8 @@ type Props = {
   children: (actions: { resetOnboarding: ReactNode }) => ReactNode
   /** Receives the Map and Camera switch, shown on Home. */
   header: (homeView: ReactNode) => ReactNode
+  /** First setup step without software: connect the device to Wi-Fi. */
+  wifiSetup: (onContinue: () => void) => ReactNode
   client: AppClient
   device: string
   registration: DeviceRegistrationState
@@ -53,7 +55,7 @@ type Props = {
   onTab: (tab: DeviceTab) => void
 }
 
-export function DeviceWorkspace({ enabled, children, header, client, device, registration, networkConnected, busy, home, routePreview, routeSelection, onRoute, onSettings, onShare, onSoftwareChange, capabilitiesError, personality, activeTab, onTab }: Props) {
+export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, device, registration, networkConnected, busy, home, routePreview, routeSelection, onRoute, onSettings, onShare, onSoftwareChange, capabilitiesError, personality, activeTab, onTab }: Props) {
   const features = home.features
   // The program reports terms and training in its live state. A reply to a setup action applies until a newer snapshot arrives.
   const [setupReply, setSetupReply] = useState<{ status: OnboardingStatus; at: number }>()
@@ -65,6 +67,11 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
   const [setupError, setSetupError] = useState('')
   const [resetBusy, setResetBusy] = useState(false)
   const softwareMissing = enabled && home.software === null
+  const [setupStep, setSetupStep] = useState<'wifi' | 'software'>('wifi')
+  const installing = home.softwareInstall?.state === 'installing'
+  useEffect(() => {
+    if (installing) setSetupStep('software')
+  }, [installing])
   const setupRequired = enabled && home.connected && !softwareMissing && setup?.complete === false
   // Service sign-up is device-level: the VamOS agent signs the proof, so it needs no program.
   const registrationRequired = enabled && home.connected && device !== DEMO_DEVICE_PUBLIC_KEY && usesHostedServices(serverUrls) && registered === false
@@ -187,8 +194,10 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
         </header>
         {registrationRequired && showHome ? (
           <ServiceRegistration key={device} client={client} device={device} connected={home.connected} onRegistered={registration.complete} />
+        ) : softwareMissing && showHome && setupStep === 'wifi' && !installing ? (
+          // Without a program, Home is the full-screen setup: Wi-Fi first, then the software, as on the comma four.
+          wifiSetup(() => setSetupStep('software'))
         ) : softwareMissing && showHome ? (
-          // Without a program, Home is only the full-screen software choice.
           <ChooseSoftware
             key={device}
             connected={home.connected}
@@ -197,7 +206,7 @@ export function DeviceWorkspace({ enabled, children, header, client, device, reg
             branches={async (url) => SoftwareBranches.parse(await client.callMethod(device, 'getSoftwareBranches', { url }, 70_000))}
             install={(url, branch) => client.callMethod(device, 'installSoftware', { url, ...(branch ? { branch } : {}) }, 900_000)}
             onInstalled={onSoftwareChange}
-            onNetwork={() => onSettings('network')}
+            onNetwork={() => setSetupStep('wifi')}
           />
         ) : null}
         {drivingHome && !setupRequired && !registrationRequired && homeOpened ? (

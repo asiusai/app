@@ -17,6 +17,10 @@
   gap: 16px;
   padding-bottom: env(safe-area-inset-bottom);
 }
+/* Setup has no left back button; keep embedded settings aligned with the setup header. */
+.device-setup .settings-page {
+  padding-inline-start: 0;
+}
 .setup-content h1 {
   font-size: clamp(24px, 6vw, 30px);
   font-weight: 700;

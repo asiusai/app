@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, Download, FolderGit2, GitBranch, LoaderCircle, Package, RotateCcw, Wifi } from 'lucide-react'
+import { AlertTriangle, Check, Download, FolderGit2, GitBranch, LoaderCircle, Package, RotateCcw, Wifi, ArrowLeft } from 'lucide-react'
 import { SettingsField, SettingsInput } from './settings-fields.tsx'
 import { Button, Select } from './ui.tsx'
 import { busyMessage, busyReason, methodUnavailable } from './device-errors.ts'
@@ -45,7 +45,7 @@ type Props = {
   /** Install progress from the device live state. */
   progress?: SoftwareInstall | null
   onInstalled: () => void
-  /** Opens the device Wi-Fi settings when the device cannot read the repository. */
+  /** Back to the Wi-Fi step of the setup. */
   onNetwork?: () => void
 }
 
@@ -134,6 +134,13 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
   return (
     <section className="device-setup" aria-labelledby="choose-software-title">
       <div className="setup-content">
+        <div className="setup-progress">
+          <p className="setup-eyebrow">Setup</p>
+          <ol aria-label="Step 2 of 2">
+            <li className="is-done" />
+            <li className="is-done" />
+          </ol>
+        </div>
         <header className="setup-header">
           <h1 id="choose-software-title">Choose software</h1>
           <p className="setup-lead">This device has no software. Choose a program to install from a Git repository.</p>
@@ -195,7 +202,7 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
                     {onNetwork ? (
                       <Button variant="secondary" onClick={onNetwork}>
                         <Wifi size={16} aria-hidden="true" />
-                        Wi-Fi settings
+                        Wi-Fi
                       </Button>
                     ) : null}
                   </div>
@@ -213,6 +220,12 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
               <Download size={18} aria-hidden="true" />
               {`Install ${source === 'default' ? 'openpilot' : softwareName({ url: repository }) || 'software'}`}
             </Button>
+            {onNetwork ? (
+              <Button variant="secondary" className="w-full" onClick={onNetwork}>
+                <ArrowLeft size={18} aria-hidden="true" />
+                Back to Wi-Fi
+              </Button>
+            ) : null}
           </>
         )}
       </div>

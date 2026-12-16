@@ -1,10 +1,40 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ChooseSoftware, branchErrorMessage, installErrorMessage, validRepository } from './software-install.tsx'
+import { SetupWifi } from './setup-wifi.tsx'
 import { DEVICE_BUSY, DeviceRpcError, METHOD_NOT_AVAILABLE } from './device-errors.ts'
+import type { NetworkState } from './device-methods.ts'
 
 const branches = async () => ({ url: 'https://github.com/asiusai/openpilot', default: 'master', branches: ['master', 'release'] })
 const render = (props: Partial<Parameters<typeof ChooseSoftware>[0]> = {}) => renderToStaticMarkup(<ChooseSoftware connected install={async () => undefined} branches={branches} onInstalled={() => {}} {...props} />)
+const renderWifi = (options: { status?: string; relayDeviceConnected?: boolean; networkState?: NetworkState } = {}) =>
+  renderToStaticMarkup(
+    <SetupWifi
+      onContinue={() => {}}
+      session={{
+        status: options.status ?? 'connected',
+        relayDeviceConnected: options.relayDeviceConnected ?? false,
+        deviceControlsDisabled: (options.status ?? 'connected') !== 'connected',
+        settings: {
+          configureTailscale: async () => undefined,
+          copiedIp: false,
+          copyNetworkIp: async () => undefined,
+          networkAction: async () => true,
+          networkBusy: '',
+          networkError: '',
+          networkIp: options.networkState?.localIp,
+          networkName: options.networkState?.wifi?.ssid ?? undefined,
+          networkState: options.networkState,
+          networkStateError: '',
+          refreshNetworkState: async () => undefined,
+          setNetworkError: () => undefined,
+          setNetworkStateError: () => undefined,
+          tailscaleState: undefined,
+          wiredNetwork: options.networkState?.networkType === 'ethernet',
+        } as unknown as Parameters<typeof SetupWifi>[0]['session']['settings'],
+      }}
+    />,
+  )
 
 test('repositories are GitHub owner/repository or https Git URLs, like the agent accepts', () => {
   for (const url of ['asiusai/openpilot', 'owner/repo.name', 'https://example.com/owner/repo.git', 'https://git.example.com:8443/group/sub/repo']) expect(validRepository(url)).toBe(true)
@@ -43,4 +73,32 @@ test('Choose software shows device progress and a reported failure with retry', 
   expect(failed).toContain('no launch.sh in repository root')
   expect(failed).toContain('Try again')
   expect(failed).toContain('Change software')
+})
+
+test('SetupWifi requires a connected online device and hides Tailscale and Network usage', () => {
+  const wifiState: NetworkState = {
+    networkType: 'wifi',
+    metered: 'default',
+    wifi: { ssid: 'Garage', status: 'connected' },
+    networks: [{ ssid: 'Garage', strength: 80, secured: true, passwordRequired: false, saved: true, connected: true, connecting: false }],
+    operation: { action: '', ssid: '', state: 'idle', error: '', updatedAt: 0 },
+    localIp: '192.168.1.20',
+    localIps: [{ interface: 'wlan0', address: '192.168.1.20' }],
+  }
+  const waiting = renderWifi({ networkState: { ...wifiState, networkType: 'none', wifi: { ssid: null, status: 'disconnected' }, networks: [] } })
+  expect(waiting).toContain('Connect to Wi-Fi')
+  expect(waiting).toContain('Step 1 of 2')
+  expect(waiting).toMatch(/<button[^>]*disabled=""[^>]*>Waiting for internet…/)
+  expect(waiting).not.toContain('Tailscale')
+  expect(waiting).not.toContain('Network usage')
+
+  const online = renderWifi({ networkState: wifiState })
+  expect(online).toContain('Garage')
+  expect(online).toMatch(/<button(?![^>]*\sdisabled="")[^>]*>Continue/)
+  expect(online).not.toContain('Tailscale')
+  expect(online).not.toContain('Network usage')
+
+  const disconnected = renderWifi({ status: 'disconnected', networkState: wifiState })
+  expect(disconnected).toContain('Connect to the device to continue.')
+  expect(disconnected).toMatch(/<button[^>]*disabled=""[^>]*>Waiting for device…/)
 })

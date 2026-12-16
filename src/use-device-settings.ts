@@ -326,6 +326,7 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     shownParams,
     shownSettings,
     networkState,
+    refreshNetworkState,
     networkStateError,
     setNetworkStateError,
     softwareUpdateState,
