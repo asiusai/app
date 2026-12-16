@@ -124,23 +124,6 @@ function ProgramCard({ session }: { session: Session }) {
           </div>
         ) : null}
 
-        {showUpdates ? (
-          <div className="flex gap-2">
-            <Button variant="secondary" className="flex-1" onClick={() => void softwareAction('check', 'checkSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
-              <RefreshCw size={16} className={softwareBusy === 'check' ? 'animate-spin' : ''} /> {softwareBusy === 'check' ? 'Checking…' : 'Check'}
-            </Button>
-            {softwareUpdateAvailable ? (
-              <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('install', 'installSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
-                <Package size={16} /> Install & restart
-              </Button>
-            ) : softwareDownloadAvailable ? (
-              <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('download', 'downloadSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
-                <Download size={16} /> {softwareBusy === 'download' ? 'Starting…' : 'Download'}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-
         {showUpdates && branchOptions.length ? (
           <div className="grid gap-1.5">
             <label className="text-xs font-medium text-[var(--sheet-muted)]">Branch</label>
@@ -217,6 +200,23 @@ function ProgramCard({ session }: { session: Session }) {
                 </p>
               ),
             )}
+          </div>
+        ) : null}
+
+        {showUpdates ? (
+          <div className="flex gap-2">
+            <Button variant="secondary" className="flex-1" onClick={() => void softwareAction('check', 'checkSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
+              <RefreshCw size={16} className={softwareBusy === 'check' ? 'animate-spin' : ''} /> {softwareBusy === 'check' ? 'Checking…' : 'Check'}
+            </Button>
+            {softwareUpdateAvailable ? (
+              <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('install', 'installSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
+                <Package size={16} /> Install & restart
+              </Button>
+            ) : softwareDownloadAvailable ? (
+              <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('download', 'downloadSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
+                <Download size={16} /> {softwareBusy === 'download' ? 'Starting…' : 'Download'}
+              </Button>
+            ) : null}
           </div>
         ) : null}
 

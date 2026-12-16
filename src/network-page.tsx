@@ -16,6 +16,7 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
   const [password, setPassword] = useState('')
   const [showAll, setShowAll] = useState(false)
   const networks = networkState?.networks ?? []
+  const scanning = networkBusy === 'refresh' || (!networkState && !networkStateError)
   const active = networks.find((network) => network.connected)
   const nearby = networks.filter((network) => !network.connected)
   const saved = nearby.filter((network) => network.saved)
@@ -141,10 +142,10 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
           <div aria-label="Wi-Fi networks" className="wifi-networks">
             <div className="wifi-list-heading">
               <h3 className="settings-label">Wi-Fi networks</h3>
-              <Button className="wifi-scan" onClick={() => void networkAction('refresh', 'refreshNetworks')} disabled={locked}>
-                <RefreshCw size={15} className={networkBusy === 'refresh' ? 'animate-spin' : ''} />
-                Scan
-              </Button>
+              {/* Spins while the first network list loads and while a scan runs. */}
+              <IconButton className="wifi-scan" label={scanning ? 'Scanning for Wi-Fi networks' : 'Scan for Wi-Fi networks'} onClick={() => void networkAction('refresh', 'refreshNetworks')} disabled={locked || scanning}>
+                <RefreshCw size={17} className={scanning ? 'animate-spin' : ''} aria-hidden="true" />
+              </IconButton>
             </div>
             {(networkError || networkStateError) && (
               <div className="wifi-feedback" role="alert">

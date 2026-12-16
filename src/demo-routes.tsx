@@ -36,9 +36,9 @@ const DEMO_ROUTE_SUMMARY: RouteSummary = {
     { start: 50.9, end: 59.9, state: 'disengaged' },
   ],
   info: {
-    openpilotVersion: '1.0.0-demo',
+    openpilotVersion: '1.0.0',
     gitBranch: 'master',
-    gitCommit: 'demo001',
+    gitCommit: '5df3948',
     gitRemote: 'https://github.com/asiusai/openpilot',
     deviceType: 'asius-v0',
     carFingerprint: 'TESLA_MODEL_3',

@@ -181,7 +181,7 @@ export class DemoDevice {
   private calibrationProgress = 30000
   private calibrationTick: number
   private branch = 'master'
-  private version = '1.0.0-demo'
+  private version = '1.0.0'
   private update: { phase: 'checking' | 'downloading'; since: number } | undefined
   private softwareUpdate: Record<string, unknown> = defaultUpdater()
   /** The installed program. The demo starts with its demo program installed. */
@@ -259,7 +259,7 @@ export class DemoDevice {
         UpdaterState: 'idle',
         UpdaterFetchAvailable: true,
         UpdaterLastFetchTime: Date.now() / 1000,
-        UpdaterNewDescription: `1.0.1-demo / ${this.branch} / demo002 / Asius demo`,
+        UpdaterNewDescription: `1.0.1 / ${this.branch} / 89c77b0 / Dec 16`,
         UpdaterNewReleaseNotes: 'Demo software update\n\nImproved navigation and device controls.',
       })
       this.update = undefined
@@ -285,7 +285,7 @@ export class DemoDevice {
       CarDetected: true,
       NavDestination: this.navigation.destination ?? null,
       UpdaterTargetBranch: this.branch,
-      UpdaterCurrentDescription: `${this.version} / ${this.branch} / demo001 / Asius demo`,
+      UpdaterCurrentDescription: `${this.version} / ${this.branch} / 5df3948 / Dec 14`,
     }
   }
   /** VamOS settings, like the agent's getSettings. */
@@ -338,9 +338,9 @@ export class DemoDevice {
     return {
       dongleId: DEMO_DEVICE_PUBLIC_KEY,
       serial: 'ASIUS-DEMO-V1',
-      version: { fork: 'openpilot', version: this.version, branch: this.branch, commit: 'demo001', remote: DEMO_SOFTWARE_URL },
+      version: { fork: 'openpilot', version: this.version, branch: this.branch, commit: '5df3948', remote: DEMO_SOFTWARE_URL },
       params: this.values(),
-      softwareUpdate: { ...this.softwareUpdate, UpdaterTargetBranch: this.branch, UpdaterCurrentDescription: `${this.version} / ${this.branch} / demo001 / Asius demo` },
+      softwareUpdate: { ...this.softwareUpdate, UpdaterTargetBranch: this.branch, UpdaterCurrentDescription: `${this.version} / ${this.branch} / 5df3948 / Dec 14` },
       onboarding: this.setup(),
       navigation: this.navigation.state(),
       savedCalibration: !driving && calibrated === 100 ? calibration : null,
