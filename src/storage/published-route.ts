@@ -2,7 +2,7 @@ import { encryptedLogCache } from './encrypted-log-cache.ts'
 import { fromBase64Url } from '../device/helpers.ts'
 import { assertRouteEncryption, isPlain, parseSummary, plainSummaryText, type StorageClient } from './client.ts'
 import { canonicalJSON, decodeEncryptedObject, sha256Base64Url, verifyMediaManifest } from './crypto.ts'
-import { NO_ENCRYPTION, PresignedUrl, PublishedRecording, type MediaManifest, type PublishedRoute, routeFile, summaryPath } from './schema.ts'
+import { DownloadUrls, NO_ENCRYPTION, Recording, RecordingFileList, type MediaManifest, type PublishedRoute, routeFile, summaryPath } from './schema.ts'
 
 // This client has no app identity or folder key. It can read only files explicitly
 // published by the device, using an independent encryption key for each file.
@@ -13,11 +13,19 @@ export class PublishedRouteClient {
   ) {}
 
   static async load(baseUrl: string, owner: string, routeId: string, signal?: AbortSignal) {
-    const response = await fetch(`${baseUrl}/v1/published/${owner}/${encodeURIComponent(routeId)}`, { signal, cache: 'no-store' })
-    if (!response.ok) throw new Error(response.status === 404 ? 'This route is private or unavailable.' : 'Could not load this route. Try again.')
-    const published = PublishedRecording.parse(await response.json())
-    if (published.owner !== owner || published.recordingId !== routeId) throw new Error('Published route identity mismatch')
-    const files = published.files.map(routeFile).filter((file) => file !== undefined)
+    const encoded = encodeURIComponent(routeId)
+    const [recResponse, filesResponse] = await Promise.all([
+      fetch(`${baseUrl}/v1/${owner}/recordings/${encoded}`, { signal, cache: 'no-store' }),
+      fetch(`${baseUrl}/v1/${owner}/recordings/${encoded}/files`, { signal, cache: 'no-store' }),
+    ])
+    if (!recResponse.ok || !filesResponse.ok) {
+      const status = !recResponse.ok ? recResponse.status : filesResponse.status
+      throw new Error(status === 404 || status === 401 || status === 403 ? 'This route is private or unavailable.' : 'Could not load this route. Try again.')
+    }
+    const published = Recording.parse(await recResponse.json())
+    const fileList = RecordingFileList.parse(await filesResponse.json())
+    if (published.recordingId !== routeId || !published.keys) throw new Error('Published route identity mismatch')
+    const files = fileList.files.map(routeFile).filter((file) => file !== undefined)
     const route: PublishedRoute = { owner, routeId, createdAt: 0, updatedAt: 0, files, keys: published.keys, ...(published.encryption ? { encryption: NO_ENCRYPTION } : {}) }
     assertRouteEncryption(route, route.files)
     const key = route.keys.find((k) => k.path === summaryPath(routeId))
@@ -53,9 +61,17 @@ export class PublishedRouteClient {
 
   private async presign(path: string, signal?: AbortSignal) {
     this.file(path)
-    const response = await fetch(`${this.baseUrl}/v1/published/${this.route.owner}/${encodeURIComponent(this.route.routeId)}/file-url?path=${encodeURIComponent(path)}`, { signal, cache: 'no-store' })
+    const response = await fetch(`${this.baseUrl}/v1/${this.route.owner}/downloads/presign`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ paths: [path] }),
+      signal,
+      cache: 'no-store',
+    })
     if (!response.ok) throw new Error('This file is no longer public or is unavailable.')
-    return PresignedUrl.parse(await response.json())
+    const [signed] = DownloadUrls.parse(await response.json()).urls
+    if (!signed) throw new Error('This file is no longer public or is unavailable.')
+    return signed
   }
 
   downloadRange: StorageClient['downloadRange'] = async ({ owner, path, offset, length, download, signal }) => {

@@ -28,7 +28,6 @@ export {
   PresignedUrl,
   PresignUploadRequest,
   PublicationStatus,
-  PublishedRecording,
   Recording,
   RecordingFile,
   RecordingFileList,

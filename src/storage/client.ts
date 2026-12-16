@@ -303,7 +303,7 @@ export class StorageClient {
 
   cencKey = async (manifest: MediaManifest, access?: AccessDocument) => deriveCencKey({ manifest, access: access ?? (await this.getAccess(manifest.owner)), unwrapKey: this.options.security.unwrapKey })
 
-  presignUpload = async (owner: string, request: PresignUploadRequest) => PresignedUrl.parse(await this.request('POST', `/v1/${owner}/uploads`, PresignUploadRequest.parse(request)))
+  presignUpload = async (owner: string, request: PresignUploadRequest) => PresignedUrl.parse(await this.request('POST', `/v1/${owner}/uploads/presign`, PresignUploadRequest.parse(request)))
 
   completeUpload = async (owner: string, request: CompleteUploadRequest) => UploadCompletion.parse(await this.request('POST', `/v1/${owner}/uploads/complete`, CompleteUploadRequest.parse(request)))
 
