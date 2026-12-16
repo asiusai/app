@@ -1,5 +1,5 @@
 import { Check, LoaderCircle } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useId } from 'react'
 import './setup-steps.css'
 
 export type StepState = 'todo' | 'active' | 'done' | 'error'
@@ -59,19 +59,45 @@ export const StepError = ({ message, detail }: { message: ReactNode; detail?: st
   </div>
 )
 
-export type DeviceLightPattern = 'blue' | 'green' | 'cyan' | 'blink-orange' | 'red' | 'blink-red' | 'purple' | 'blink-blue' | 'pulse-amber'
+export type DeviceLightPattern = 'blue' | 'green' | 'cyan' | 'comet-blue' | 'blink-orange' | 'red' | 'blink-red' | 'purple' | 'blink-blue' | 'pulse-amber'
 
 /** Minimal front-face view of the Asius device: two light bars flanking the center cabin camera lens. */
-export const DeviceLights = ({ pattern, label }: { pattern: DeviceLightPattern; label: string }) => (
-  <span className={`device-lights is-${pattern}`} role="img" aria-label={label}>
-    <svg className="device-lights-face" viewBox="0 0 112 40" aria-hidden="true">
-      <rect className="device-lights-body" x="1" y="1" width="110" height="38" rx="10" />
-      <rect className="device-light-bar" x="11" y="14.5" width="24" height="11" rx="5.5" />
-      <rect className="device-light-bar" x="77" y="14.5" width="24" height="11" rx="5.5" />
-      <circle className="device-light-bezel" cx="56" cy="20" r="13" />
-      <circle className="device-light-lens" cx="56" cy="20" r="10.5" />
-      <circle className="device-light-glint" cx="53" cy="16.5" r="1.8" />
-      <circle className="device-light-glint is-soft" cx="59.5" cy="23.5" r="1.1" />
-    </svg>
-  </span>
-)
+export const DeviceLights = ({ pattern, label }: { pattern: DeviceLightPattern; label: string }) => {
+  const id = useId()
+  const comet = pattern === 'comet-blue'
+  const clipId = `lights-clip-${id}`
+  const gradId = `lights-grad-${id}`
+  return (
+    <span className={`device-lights is-${pattern}`} role="img" aria-label={label}>
+      <svg className="device-lights-face" viewBox="0 0 112 40" aria-hidden="true">
+        {comet ? (
+          <defs>
+            <clipPath id={clipId}>
+              <rect x="11" y="14.5" width="24" height="11" rx="5.5" />
+              <rect x="77" y="14.5" width="24" height="11" rx="5.5" />
+            </clipPath>
+            <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#3b82f6" stopOpacity="0" />
+              <stop offset="25%" stopColor="#3b82f6" stopOpacity="0.6" />
+              <stop offset="50%" stopColor="#93c5fd" stopOpacity="1" />
+              <stop offset="75%" stopColor="#3b82f6" stopOpacity="0.6" />
+              <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+        ) : null}
+        <rect className="device-lights-body" x="1" y="1" width="110" height="38" rx="10" />
+        <rect className={comet ? 'device-light-track' : 'device-light-bar'} x="11" y="14.5" width="24" height="11" rx="5.5" />
+        <rect className={comet ? 'device-light-track' : 'device-light-bar'} x="77" y="14.5" width="24" height="11" rx="5.5" />
+        {comet ? (
+          <g clipPath={`url(#${clipId})`}>
+            <rect className="device-light-comet" x="0" y="12" width="38" height="16" fill={`url(#${gradId})`} />
+          </g>
+        ) : null}
+        <circle className="device-light-bezel" cx="56" cy="20" r="13" />
+        <circle className="device-light-lens" cx="56" cy="20" r="10.5" />
+        <circle className="device-light-glint" cx="53" cy="16.5" r="1.8" />
+        <circle className="device-light-glint is-soft" cx="59.5" cy="23.5" r="1.1" />
+      </svg>
+    </span>
+  )
+}

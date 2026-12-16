@@ -332,18 +332,33 @@ class DeviceSession private constructor(private val context: Context) {
         val startedAt = SystemClock.elapsedRealtime()
         Log.d("AsiusBluetooth", "Connection attempt $bluetoothAttempts")
         state("bluetooth", connecting = true, peer = expected ?: "")
-        lateinit var link: BleLink
-        link = BleLink(context, { text -> scope.launch {
-            try { receive(JSONObject(text), "bluetooth") } catch (error: Exception) { emit("error", JSONObject().put("message", error.message)) }
-        } }, { scope.launch {
-            if (ble === link && !link.connected) {
-                bleAuthorized = false; state("bluetooth", peer = expected ?: selected); rejectPending("bluetooth")
-                retryBluetooth()
-            }
-        } })
+        fun newLink(): BleLink {
+            lateinit var candidate: BleLink
+            candidate = BleLink(context, { text -> scope.launch {
+                try { receive(JSONObject(text), "bluetooth") } catch (error: Exception) { emit("error", JSONObject().put("message", error.message)) }
+            } }, { scope.launch {
+                if (ble === candidate && !candidate.connected) {
+                    bleAuthorized = false; state("bluetooth", peer = expected ?: selected); rejectPending("bluetooth")
+                    retryBluetooth()
+                }
+            } })
+            return candidate
+        }
+        var link = newLink()
         ble = link
         try {
-            link.open(address, pair, { peers.has(it) }, expected)
+            try {
+                link.open(address, pair, { peers.has(it) }, expected)
+            } catch (error: BleGattStatusException) {
+                if (error.status != 133) throw error
+                Log.w("AsiusBluetooth", "Retrying once after transient GATT 133")
+                if (ble === link) ble = null
+                link.close()
+                delay(500)
+                link = newLink()
+                ble = link
+                link.open(address, pair, { peers.has(it) }, expected)
+            }
             val peer = link.peer
             if (pair) {
                 val confirmation = CompletableDeferred<JSONObject>(); pairings[peer] = confirmation

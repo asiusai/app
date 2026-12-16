@@ -101,11 +101,11 @@ import Foundation
             if let expectedPeer, !expectedPeer.isEmpty { try require(peer == expectedPeer, "Selected Bluetooth device does not match this device") }
             try require(knownPeers.contains(peer) || (pairing && status["pairingMode"] as? Bool == true), "Device pairing mode is off. Hold the device button for 3 seconds until the lights blink blue.")
             let secured = try await Self.readSecureStatus({
-                try await self.perform("secureRead", timeout: 60) { peripheral.readValue(for: try self.characteristic(Self.rx)) }
+                try await self.perform("secureRead", timeout: 65) { peripheral.readValue(for: try self.characteristic(Self.rx)) }
             }, connected: { self.generation == revision && peripheral.state == .connected })
             try require(secured == Data([1]), "Invalid Bluetooth security status")
             let hello = AsyncReply<SessionObject>(); self.hello = hello
-            _ = try await perform("notify", timeout: 60) { peripheral.setNotifyValue(true, for: try characteristic(Self.tx)) }
+            _ = try await perform("notify", timeout: 65) { peripheral.setNotifyValue(true, for: try characteristic(Self.tx)) }
             let localMaximum = min(180, peripheral.maximumWriteValueLength(for: .withoutResponse))
             try require(localMaximum > 6, "Bluetooth frame size is too small")
             let greeting = try json(["type": "hello", "v": Protocols.bluetooth, "maxFrameBytes": localMaximum])
@@ -180,7 +180,7 @@ import Foundation
                     try require(generation == revision && peripheral.state == .connected, "Bluetooth disconnected")
                     peripheral.writeValue(frame, for: try characteristic(Self.rx), type: .withoutResponse)
                 } else {
-                    _ = try await perform("write", timeout: 60) {
+                    _ = try await perform("write", timeout: 65) {
                         peripheral.writeValue(frame, for: try characteristic(Self.rx), type: .withResponse)
                     }
                 }

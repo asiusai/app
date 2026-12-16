@@ -18,12 +18,13 @@ export const DEVICE_LIGHTS_PAGE: OnboardingPage = {
   title: 'Device lights',
   items: [],
   lights: [
-    { pattern: 'green', title: 'Engaged', description: 'openpilot is actively assisting with steering and speed.' },
+    { pattern: 'comet-blue', title: 'Starting', description: 'Booting, building, or starting software.' },
     { pattern: 'blue', title: 'Ready', description: 'Standing by or ready to engage when driving.' },
+    { pattern: 'purple', title: 'Setup required', description: 'Finish setup in the Asius app before engaging.' },
     { pattern: 'cyan', title: 'Calibrating', description: 'Drive normally while the cameras calibrate. The lights fill up as it progresses.' },
+    { pattern: 'green', title: 'Engaged', description: 'openpilot is actively assisting with steering and speed.' },
     { pattern: 'blink-orange', title: 'Pay attention', description: 'Driver monitoring alert. Look back at the road.' },
     { pattern: 'blink-red', title: 'Take over or fault', description: 'Take manual control immediately, or check the app.' },
-    { pattern: 'purple', title: 'Setup required', description: 'Finish setup in the Asius app before engaging.' },
   ],
 }
 

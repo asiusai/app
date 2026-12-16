@@ -100,7 +100,7 @@ export type OnboardingStatus = z.infer<typeof OnboardingStatus>
 const OnboardingText = z.string().trim().min(1).max(1000)
 const OnboardingLink = z.object({ label: z.string().trim().min(1).max(200), url: z.url({ protocol: /^https$/ }) })
 export const OnboardingLight = z.object({
-  pattern: z.enum(['blue', 'green', 'cyan', 'blink-orange', 'red', 'blink-red', 'purple', 'blink-blue', 'pulse-amber']),
+  pattern: z.enum(['blue', 'green', 'cyan', 'comet-blue', 'blink-orange', 'red', 'blink-red', 'purple', 'blink-blue', 'pulse-amber']),
   title: OnboardingText,
   description: OnboardingText,
 })

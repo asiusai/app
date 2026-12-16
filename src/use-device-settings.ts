@@ -301,14 +301,16 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
   const activeWifi = networkState?.networks?.find((network) => network.connected)
   const wifiName = networkState?.wifi?.status === 'connected' ? (networkState.wifi.ssid ?? undefined) : undefined
 
-  const networkIp = networkState?.localIp || networkState?.localIps?.find((ip) => ip.interface !== 'lo')?.address
+  const isLanInterface = (name?: string) => Boolean(name && /^(eth|en)/.test(name))
+
+  const networkIp = networkState?.localIp || networkState?.localIps?.find((ip) => isLanInterface(ip.interface))?.address
 
   const connectedWifiName = activeWifi?.ssid || (wifiName && wifiName.toLowerCase() !== 'none' ? wifiName : undefined)
 
   const networkIpInterface = networkState?.localIps?.find((ip) => ip.address === networkIp)?.interface
 
   const wiredNetwork =
-    currentNetworkType === 'ethernet' || (['none', 'wifi', ''].includes(currentNetworkType) && !connectedWifiName && Boolean(networkIp) && !networkIpInterface?.startsWith('wlan') && networkIpInterface !== 'lo')
+    currentNetworkType === 'ethernet' || (['none', 'wifi', ''].includes(currentNetworkType) && !connectedWifiName && Boolean(networkIp) && isLanInterface(networkIpInterface))
 
   const networkName = connectedWifiName ?? (wiredNetwork ? 'LAN' : undefined)
   const resetDeviceSettings = useCallback((cached?: CachedDeviceData) => {

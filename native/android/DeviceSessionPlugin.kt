@@ -134,7 +134,9 @@ class DeviceSessionPlugin : Plugin() {
             withTimeout(5000) { while (device.bondState == BluetoothDevice.BOND_NONE) delay(100) }
             while (device.bondState == BluetoothDevice.BOND_BONDING) delay(200)
         }
-        check(device.bondState == BluetoothDevice.BOND_BONDED) { "Bluetooth pairing did not finish. Tap Pair when the phone shows the code. Then hold the device button for 3 seconds." }
+        check(device.bondState == BluetoothDevice.BOND_BONDED) { "Bluetooth pairing did not finish. Tap Pair when the phone shows the code. Then press the device button." }
+        // Let Android finish saving the new bond keys before connectGatt() starts service discovery.
+        delay(300)
     }
     @SuppressLint("MissingPermission")
     private fun pick(call: PluginCall) {

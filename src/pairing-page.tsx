@@ -114,7 +114,7 @@ export function BluetoothPairing({ pairing, onSelect }: { pairing: BlePairingSta
           { title: 'Check the code', detail: 'The phone shows a six-digit code. Tap Pair. The device speaks the code too.', state: states[2], children: error('code') },
           {
             title: 'Confirm on the device',
-            detail: 'The lights pulse amber while the device waits. Within 30 seconds, hold the device button for 3 seconds. A short press cancels.',
+            detail: 'The lights pulse amber while the device waits. Within 1 minute, press the device button to confirm.',
             state: states[3],
             children: (
               <>

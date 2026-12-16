@@ -356,7 +356,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   useEffect(() => {
     if (blePairing.status !== 'waiting' || !blePairing.expiresAt) return
     const timeout = window.setTimeout(
-      () => setBlePairing((pairing) => (pairing.status === 'waiting' ? { ...pairing, status: 'error', error: 'The device did not confirm pairing. Keep it nearby, hold its button for 3 seconds, and try again.', errorStage: 'confirm' } : pairing)),
+      () => setBlePairing((pairing) => (pairing.status === 'waiting' ? { ...pairing, status: 'error', error: 'The device did not confirm pairing. Keep it nearby, press its button, and try again.', errorStage: 'confirm' } : pairing)),
       Math.max(0, blePairing.expiresAt * 1000 - Date.now()),
     )
     return () => clearTimeout(timeout)

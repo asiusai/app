@@ -166,11 +166,19 @@
   fill: var(--light-color);
   filter: drop-shadow(0 0 4px var(--light-glow));
 }
+.device-light-track {
+  fill: rgb(59 130 246 / 0.16);
+}
+.device-light-comet {
+  filter: drop-shadow(0 0 4px rgb(59 130 246 / 0.7));
+  animation: device-lights-comet 2.2s ease-in-out infinite alternate;
+}
 .device-lights.is-green {
   --light-color: #4ade80;
   --light-glow: rgb(74 222 128 / 0.55);
 }
 .device-lights.is-blue,
+.device-lights.is-comet-blue,
 .device-lights.is-blink-blue {
   --light-color: #3b82f6;
   --light-glow: rgb(59 130 246 / 0.6);
@@ -226,8 +234,17 @@
     opacity: 1;
   }
 }
+@keyframes device-lights-comet {
+  0% {
+    transform: translateX(-10px);
+  }
+  100% {
+    transform: translateX(84px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .device-lights[class*="is-"] .device-light-bar {
+  .device-lights[class*="is-"] .device-light-bar,
+  .device-lights[class*="is-"] .device-light-comet {
     animation: none;
   }
 }

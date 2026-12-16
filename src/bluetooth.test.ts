@@ -196,8 +196,8 @@ describe('AsiusBluetoothTransport', () => {
     const transport = new AsiusBluetoothTransport(() => {}, harness.dependencies)
     const error = await transport.pick().catch((error) => error)
     expect(error.message).toContain('System Bluetooth pairing was not completed')
-    expect(error.message).toContain('hold the device button for 3 seconds within 30 seconds')
-    expect(error.message).toContain('within 30 seconds')
+    expect(error.message).toContain('press the device button within 1 minute')
+    expect(error.message).toContain('within 1 minute')
     expect(error.detail).toBe('sending the Bluetooth handshake: GATT Error: Not paired.')
   })
 
@@ -208,7 +208,7 @@ describe('AsiusBluetoothTransport', () => {
     harness.dependencies.client.write = async (...args) => {
       if (first) {
         first = false
-        expect(args[4]?.timeout).toBe(60000)
+        expect(args[4]?.timeout).toBe(65000)
         await new Promise((resolve) => setTimeout(resolve, 10500))
       }
       return write(...args)
@@ -319,7 +319,7 @@ describe('AsiusBluetoothTransport', () => {
     const transport = new AsiusBluetoothTransport(() => {}, harness.dependencies)
 
     const failure = await transport.reconnect('device-1').catch((error) => error)
-    expect(failure.message).toContain('hold the device button for 3 seconds within 30 seconds')
+    expect(failure.message).toContain('press the device button within 1 minute')
     expect(failure.detail).toBe('sending the Bluetooth handshake: GATT write failed')
     expect(transport.connected).toBe(false)
     await transport.reconnect('device-1')

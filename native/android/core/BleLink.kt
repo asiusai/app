@@ -59,7 +59,7 @@ class BleLink(private val context: Context, private val receive: (String) -> Uni
             if (state == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 ready.complete(Unit)
             } else if (state == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
-                val error = IllegalStateException("Bluetooth disconnected ($status)")
+                val error = BleGattStatusException(status, "Bluetooth disconnected ($status)")
                 ready.completeExceptionally(error); pending?.result?.completeExceptionally(error); hello.completeExceptionally(error)
                 connected = false; gatt = null; connection.close(); disconnected()
             }
@@ -165,7 +165,7 @@ class BleLink(private val context: Context, private val receive: (String) -> Uni
                 val startBond = device.bondState == BluetoothDevice.BOND_NONE && status.getBoolean("pairingMode")
                 if (startBond) check(device.createBond()) { "Could not open the system Bluetooth pairing prompt" }
                 if (startBond || device.bondState == BluetoothDevice.BOND_BONDING) {
-                    withTimeout(60000) {
+                    withTimeout(65000) {
                         delay(500)
                         while (device.bondState == BluetoothDevice.BOND_BONDING) {
                             check(gatt != null) { "Bluetooth connection closed" }
@@ -175,7 +175,7 @@ class BleLink(private val context: Context, private val receive: (String) -> Uni
                     }
                 }
                 phase("link security")
-                val secured = operation(BleOperation.Kind.READ, RX, timeout = 60000) { it.readCharacteristic(characteristic(RX)) }
+                val secured = operation(BleOperation.Kind.READ, RX, timeout = 65000) { it.readCharacteristic(characteristic(RX)) }
                 check(secured.contentEquals(byteArrayOf(1))) { "Invalid Bluetooth security status" }
                 check(revision == serviceRevision.get()) { "Bluetooth services changed" }
                 phase("MTU")
@@ -186,7 +186,7 @@ class BleLink(private val context: Context, private val receive: (String) -> Uni
                 check(gatt?.setCharacteristicNotification(characteristic(TX), true) == true)
                 val descriptor = characteristic(TX).getDescriptor(CCC) ?: error("Bluetooth notification descriptor is missing")
                 phase("notifications")
-                operation(BleOperation.Kind.DESCRIPTOR, CCC, timeout = 60000) {
+                operation(BleOperation.Kind.DESCRIPTOR, CCC, timeout = 65000) {
                     if (Build.VERSION.SDK_INT >= 33) it.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
                     else { descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE; it.writeDescriptor(descriptor) }
                 }
@@ -202,15 +202,22 @@ class BleLink(private val context: Context, private val receive: (String) -> Uni
                 phase("link ready")
                 return
             } catch (error: Exception) {
-                if (error is kotlinx.coroutines.CancellationException || gatt == null || revision == serviceRevision.get() || attempt == 2) throw error
-                phase("refresh services")
+                if (error is kotlinx.coroutines.CancellationException || gatt == null || attempt == 2) throw error
+                val transientGattError = error is BleGattStatusException && error.status == 133
+                if (revision == serviceRevision.get() && !transientGattError) throw error
+                if (transientGattError) {
+                    phase("retry GATT 133")
+                    delay(400)
+                } else {
+                    phase("refresh services")
+                }
             }
         }
     }
 
     suspend fun send(text: String, initial: Boolean = false) = writes.withLock {
         for (frame in BleFrames.encode(BleWire.encode(text), frameBytes)) {
-            operation(BleOperation.Kind.WRITE, RX, timeout = if (initial) 60000 else 15000, retryBusy = true) {
+            operation(BleOperation.Kind.WRITE, RX, timeout = if (initial) 65000 else 15000, retryBusy = true) {
                 val rx = characteristic(RX)
                 val type = if (initial) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
                 if (Build.VERSION.SDK_INT >= 33) it.writeCharacteristic(rx, frame, type) == BluetoothStatusCodes.SUCCESS

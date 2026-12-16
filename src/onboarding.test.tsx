@@ -91,6 +91,7 @@ test('openpilot setup includes the Device lights guide before the cabin check', 
   )
   expect(html).toContain('<h1>Device lights</h1>')
   expect(html).toContain('device-lights is-green')
+  expect(html).toContain('device-lights is-comet-blue')
   expect(html).toContain('device-lights is-blink-orange')
   expect(html).toContain('device-lights is-blink-red')
   expect(html).toContain('device-lights is-purple')

@@ -1,7 +1,7 @@
 import { errorCode, NOT_AUTHORIZED, PAIRING_MODE_OFF, PAIRING_NOT_CONFIRMED } from './device-errors.ts'
 
 const pairingInstructions = 'Hold the device button for 3 seconds until the lights blink blue. Then select the device.'
-const approvalInstructions = 'Tap Pair on the phone. Then hold the device button for 3 seconds within 30 seconds.'
+const approvalInstructions = 'Tap Pair on the phone. Then press the device button within 1 minute.'
 
 /** The pairing step that failed: pairing mode, device selection, system code prompt, or device confirmation. */
 export type PairingStage = 'mode' | 'select' | 'code' | 'confirm'

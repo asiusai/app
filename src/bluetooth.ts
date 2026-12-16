@@ -8,7 +8,7 @@ import { BLUETOOTH_PROTOCOL, DEVICE_TYPE_PREFIX } from './protocols.ts'
 const textDecoder = new TextDecoder()
 const HELLO_TIMEOUT_MS = 10000
 const HELLO_RETRY_MS = 1500
-const SYSTEM_PAIRING_TIMEOUT_MS = 60000
+const SYSTEM_PAIRING_TIMEOUT_MS = 65000
 
 export type BluetoothState = {
   kind: 'bluetooth'
