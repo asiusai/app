@@ -53,7 +53,7 @@ const SHOTS = [
   { id: 'cabana', section: 'Settings & tools', title: 'Cabana', description: 'Live CAN bus signal viewer and DBC decoder streamed from the device.' },
   { id: 'app-settings', section: 'Settings & tools', title: 'App settings', description: 'Theme, distance units, app public key, custom API server URL, and app key reset.' },
   // Access: share the device with more apps. Each app has a role.
-  { id: 'access', section: 'Access', title: 'Access', description: 'Scan the QR code of a new app, set the role of each authorized app, and revoke apps.' },
+  { id: 'access', section: 'Access', title: 'Access', description: 'Scan the QR code of a new app, set the role of each authorized app, revoke apps, and share recordings with Asius.' },
   { id: 'access-approve', section: 'Access', title: 'Allow access', description: 'After the scan, choose the access of the other app: Full access, View and navigate, or Recordings only.' },
   { id: 'pair-qr', section: 'Access', title: 'Show QR code', description: 'A new app (for example a car screen) shows this code. An app with full access scans it and chooses the role.' },
 ]
