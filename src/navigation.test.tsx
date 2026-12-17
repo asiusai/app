@@ -143,9 +143,12 @@ test('guidance clears when disconnected, stale, or ended on another app', () => 
 test('guidance rejects invalid distances and durations from the device', () => {
   const instruction = { maneuverPrimaryText: 'Main Street', maneuverDistance: 300, distanceRemaining: 2300, timeRemaining: 420 }
   for (const field of ['maneuverDistance', 'distanceRemaining', 'timeRemaining']) {
-    for (const value of [-1, NaN, Infinity]) expect(NavigationInstruction.safeParse({ ...instruction, [field]: value }).success).toBe(false)
+    for (const value of [NaN, Infinity]) expect(NavigationInstruction.safeParse({ ...instruction, [field]: value }).success).toBe(false)
   }
+  for (const field of ['distanceRemaining', 'timeRemaining']) expect(NavigationInstruction.safeParse({ ...instruction, [field]: -1 }).success).toBe(false)
   expect(NavigationInstruction.safeParse({ ...instruction, maneuverDistance: 0, distanceRemaining: 0, timeRemaining: 0 }).success).toBe(true)
+  // Just past the maneuver point navd counts below zero until the next step starts: keep the banner at 0 m
+  expect(NavigationInstruction.parse({ ...instruction, maneuverDistance: -8 }).maneuverDistance).toBe(0)
 })
 
 test('heading uses a valid moving GPS fix and route progress does not invent off-route geometry', () => {

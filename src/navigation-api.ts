@@ -11,7 +11,8 @@ export const NavigationInstruction = z.object({
   maneuverSecondaryText: z.string().optional(),
   maneuverType: z.string().optional(),
   maneuverModifier: z.string().optional(),
-  maneuverDistance: z.number().finite().nonnegative(),
+  // navd keeps counting past the maneuver point (down to -10 m) until the next step starts. Show 0, never drop the banner.
+  maneuverDistance: z.number().finite().transform((distance) => Math.max(0, distance)),
   distanceRemaining: z.number().finite().nonnegative(),
   timeRemaining: z.number().finite().nonnegative(),
 })
