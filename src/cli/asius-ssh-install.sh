@@ -27,7 +27,9 @@ fi
 target="$os-$arch"
 dir="${ASIUS_SSH_DIR:-$HOME/.local/bin}"
 
-tmp=$(mktemp -d)
+# Download next to the target: /tmp can be too small, and mv then replaces the file in one step.
+mkdir -p "$dir"
+tmp=$(mktemp -d "$dir/.asius-ssh.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT TERM
 version=$(curl -fsSL "$base/latest")
 case "$version" in
@@ -44,7 +46,6 @@ else
 fi
 [ -n "$expected" ] && [ "$expected" = "$actual" ] || fail "checksum mismatch for asius-ssh-$target"
 
-mkdir -p "$dir"
 chmod 755 "$tmp/asius-ssh"
 mv "$tmp/asius-ssh" "$dir/asius-ssh"
 echo "Installed asius-ssh $version to $dir/asius-ssh"
