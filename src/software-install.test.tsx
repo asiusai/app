@@ -16,7 +16,6 @@ const renderWifi = (options: { status?: string; relayDeviceConnected?: boolean; 
         relayDeviceConnected: options.relayDeviceConnected ?? false,
         deviceControlsDisabled: (options.status ?? 'connected') !== 'connected',
         settings: {
-          configureTailscale: async () => undefined,
           copiedIp: false,
           copyNetworkIp: async () => undefined,
           networkAction: async () => true,
@@ -29,7 +28,6 @@ const renderWifi = (options: { status?: string; relayDeviceConnected?: boolean; 
           refreshNetworkState: async () => undefined,
           setNetworkError: () => undefined,
           setNetworkStateError: () => undefined,
-          tailscaleState: undefined,
           wiredNetwork: options.networkState?.networkType === 'ethernet',
         } as unknown as Parameters<typeof SetupWifi>[0]['session']['settings'],
       }}
@@ -75,7 +73,7 @@ test('Choose software shows device progress and a reported failure with retry', 
   expect(failed).toContain('Change software')
 })
 
-test('SetupWifi requires a connected online device and hides Tailscale and Network usage', () => {
+test('SetupWifi requires a connected online device and hides Network usage', () => {
   const wifiState: NetworkState = {
     networkType: 'wifi',
     metered: 'default',
@@ -89,13 +87,11 @@ test('SetupWifi requires a connected online device and hides Tailscale and Netwo
   expect(waiting).toContain('Connect to Wi-Fi')
   expect(waiting).toContain('Step 1 of 2')
   expect(waiting).toMatch(/<button[^>]*disabled=""[^>]*>Waiting for internet…/)
-  expect(waiting).not.toContain('Tailscale')
   expect(waiting).not.toContain('Network usage')
 
   const online = renderWifi({ networkState: wifiState })
   expect(online).toContain('Garage')
   expect(online).toMatch(/<button(?![^>]*\sdisabled="")[^>]*>Continue/)
-  expect(online).not.toContain('Tailscale')
   expect(online).not.toContain('Network usage')
 
   const disconnected = renderWifi({ status: 'disconnected', networkState: wifiState })

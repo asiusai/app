@@ -41,21 +41,6 @@ export type LiveState = {
 
 export type { NetworkState }
 
-export type TailscaleState = {
-  running: boolean
-  connected: boolean
-  user?: string | null
-  backendState?: string
-  authUrl?: string | null
-  ips?: string[]
-  hostname?: string | null
-  dnsName?: string | null
-  online?: boolean
-  relay?: string | null
-  keyExpiry?: string | null
-  error?: string
-}
-
 /** Update state of the installed program (openpilot updater params). */
 export type SoftwareUpdateState = Record<string, unknown>
 
@@ -74,7 +59,6 @@ export type CachedDeviceData = {
   liveState?: LiveState
   networkState?: NetworkState
   softwareUpdateState?: SoftwareUpdateState
-  tailscaleState?: TailscaleState
   capabilities?: DeviceCapabilities
   cachedAt: number
 }

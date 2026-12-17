@@ -196,7 +196,6 @@ export class DemoDevice {
   private savedNetworks = new Set(['Asius'])
   private networks = ['Asius', 'Garage']
   private metered = false
-  private tailscale = true
   private networkOperation: Record<string, unknown> | undefined
   private timeChallenge?: { value: string; expires: number }
   private upload?: { paths: string[]; since: number }
@@ -583,11 +582,6 @@ export class DemoDevice {
         if (!this.wifi) throw new Error('No Wi-Fi network is connected')
         this.metered = p.metered === 'metered'
         break
-      case 'getTailscaleState':
-        return { running: this.tailscale, connected: this.tailscale, online: this.tailscale, hostname: 'asius-demo', user: this.tailscale ? 'demo@asius.ai' : null, ips: this.tailscale ? ['100.64.0.42'] : [], authUrl: null }
-      case 'configureTailscale':
-        this.tailscale = !p?.disconnect
-        return null
       case 'setGithubUsername': {
         this.notBusy()
         if (p.username && !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(p.username)) throw new Error('Invalid GitHub username')
@@ -681,7 +675,6 @@ export class DemoDevice {
         this.notBusy()
         this.uninstall()
         this.networkOperation = undefined
-        this.tailscale = false
         this.metered = false
         this.upload = undefined
         this.navigation.recent = []

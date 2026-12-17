@@ -4,7 +4,7 @@ import { describeSoftwareError } from './software-errors.ts'
 import { deviceErrorMessage } from './device-errors.ts'
 import { softwareUpdateProgress } from './device-status.ts'
 import { isSelectedPeer } from './selected-peer.ts'
-import { saveClient, LiveState, NetworkState, TailscaleState, SoftwareUpdateState, peerDisplayName } from './app-state.ts'
+import { saveClient, LiveState, NetworkState, SoftwareUpdateState, peerDisplayName } from './app-state.ts'
 import { Mode } from './app-routing.ts'
 import { asBool, parseReleaseNotes } from './settings-format.tsx'
 import type { CachedDeviceData } from './app-state.ts'
@@ -101,8 +101,6 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
   const networkOperationSeen = useRef(0)
 
   const [networkBusy, setNetworkBusy] = useState('')
-  const [tailscaleState, setTailscaleState] = useState<TailscaleState | undefined>(initialDeviceCache?.tailscaleState)
-  const [tailscaleError, setTailscaleError] = useState('')
   const [softwareBusy, setSoftwareBusy] = useState('')
   const [softwareActionError, setSoftwareActionError] = useState('')
 
@@ -155,14 +153,6 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     }
   }, [append, callMethod, to, selectedPeerKey.current])
 
-  const refreshTailscaleState = useCallback(async () => {
-    try {
-      setTailscaleState((await callMethod('getTailscaleState')) as TailscaleState)
-    } catch (error) {
-      append(`getTailscaleState: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  }, [append, callMethod])
-
   const refreshSoftwareUpdateState = useCallback(async () => {
     if (!programUpdates) return
     try {
@@ -183,16 +173,9 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
   useEffect(() => {
     if ((mode === 'overview' || mode === 'network') && status === 'connected' && to) {
       void refreshNetworkState()
-      if (mode === 'network') void refreshTailscaleState()
     }
     if (mode === 'software' && status === 'connected' && to) void refreshSoftwareUpdateState()
-  }, [mode, refreshNetworkState, refreshSoftwareUpdateState, refreshTailscaleState, status, to])
-
-  useEffect(() => {
-    if (!tailscaleState?.authUrl || tailscaleState.connected || mode !== 'network') return
-    const timer = window.setInterval(() => void refreshTailscaleState(), 2000)
-    return () => window.clearInterval(timer)
-  }, [mode, refreshTailscaleState, tailscaleState?.authUrl, tailscaleState?.connected])
+  }, [mode, refreshNetworkState, refreshSoftwareUpdateState, status, to])
 
   useEffect(() => {
     if ((mode !== 'network' && mode !== 'overview') || status !== 'connected' || !to) return
@@ -218,25 +201,6 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
       return false
     } finally {
       if (isSelectedPeer(selectedPeerKey.current, to)) setNetworkBusy('')
-    }
-  }
-
-  const configureTailscale = async (disconnect = false) => {
-    const requestedDevice = selectedPeerKey.current
-    setNetworkBusy(disconnect ? 'tailscale-disconnect' : 'tailscale')
-    setTailscaleError('')
-    try {
-      const authUrl = (await callMethod('configureTailscale', { disconnect })) as string | null
-      if (!isSelectedPeer(selectedPeerKey.current, to)) return
-      if (disconnect) setTailscaleState({ running: false, connected: false })
-      else setTailscaleState((state) => ({ ...state, running: true, connected: false, authUrl }))
-      window.setTimeout(() => void refreshTailscaleState(), 500)
-    } catch (error) {
-      const message = deviceErrorMessage(error)
-      if (selectedPeerKey.current === requestedDevice) setTailscaleError(message)
-      append(`configureTailscale: ${message}`)
-    } finally {
-      if (selectedPeerKey.current === requestedDevice) setNetworkBusy('')
     }
   }
 
@@ -325,8 +289,6 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     setNetworkError('')
     setNetworkBusy('')
     networkOperationSeen.current = 0
-    setTailscaleState(cached?.tailscaleState)
-    setTailscaleError('')
     setSoftwareUpdateState(cached?.softwareUpdateState)
     setSoftwareActionError('')
     setSoftwareBusy('')
@@ -343,16 +305,12 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     networkError,
     setNetworkError,
     networkBusy,
-    tailscaleState,
-    tailscaleError,
-    setTailscaleError,
     softwareBusy,
     saveParams,
     saveSettings,
     deviceName,
     saveDeviceName,
     networkAction,
-    configureTailscale,
     softwareAction,
     copyNetworkIp,
     softwareUpdate,

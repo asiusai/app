@@ -45,7 +45,7 @@ const SHOTS = [
   // Settings & developer tools
   { id: 'settings', section: 'Settings & tools', title: 'Settings', description: 'Central menu for Controls, Network, Access, Software, App settings, and Developer tools.' },
   { id: 'controls', section: 'Settings & tools', title: 'Controls', description: 'Driving personality, device name, openpilot toggles, calibration status, and power actions.' },
-  { id: 'network', section: 'Settings & tools', title: 'Network', description: 'Connected Wi-Fi status, compact network usage toggle, nearby networks, and Tailscale.' },
+  { id: 'network', section: 'Settings & tools', title: 'Network', description: 'Connected Wi-Fi status, compact network usage toggle, and nearby networks.' },
   { id: 'software', section: 'Settings & tools', title: 'Software', description: 'Installed stack status, branch selector, updates, and factory reset.' },
   { id: 'developer', section: 'Settings & tools', title: 'Developer settings', description: 'Device public key, GitHub SSH keys, USB/UART password toggle, and onboarding reset.' },
   { id: 'parameters', section: 'Settings & tools', title: 'Parameters', description: 'Searchable live parameter editor with inline toggles, text inputs, and read-only values.' },

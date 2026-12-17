@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Check, Copy, EthernetPort, ExternalLink, LoaderCircle, LockKeyhole, Plus, RefreshCw, Trash2, Unplug, Wifi, WifiHigh, WifiLow, X } from 'lucide-react'
+import { ArrowRight, Check, Copy, EthernetPort, LoaderCircle, LockKeyhole, RefreshCw, Trash2, Unplug, Wifi, WifiHigh, WifiLow, X } from 'lucide-react'
 import type { NetworkMetered, WifiNetwork } from './device-methods.ts'
 import { SettingsField, SettingsInput } from './settings-fields.tsx'
 import { Button, IconButton, Select } from './ui.tsx'
-import { TailscaleIcon } from './settings-format.tsx'
 import type { AppSession } from './use-app-session.ts'
 import './network-page.css'
 
-/** Wi-Fi, network usage, and Tailscale. In device setup (`setup`), only the Wi-Fi part. */
+/** Wi-Fi and network usage. In device setup (`setup`), only the Wi-Fi part. */
 export function NetworkSettings({ session, setup = false }: { session: Pick<AppSession, 'deviceControlsDisabled' | 'status' | 'settings'>; setup?: boolean }) {
   const { deviceControlsDisabled, status, settings } = session
-  const { configureTailscale, copiedIp, copyNetworkIp, networkAction, networkBusy, networkError, networkIp, networkName, networkState, networkStateError, setNetworkError, setNetworkStateError, setTailscaleError, tailscaleError, tailscaleState, wiredNetwork } =
+  const { copiedIp, copyNetworkIp, networkAction, networkBusy, networkError, networkIp, networkName, networkState, networkStateError, setNetworkError, setNetworkStateError, wiredNetwork } =
     settings
   const [joining, setJoining] = useState('')
   const [password, setPassword] = useState('')
@@ -194,57 +193,6 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
             {!nearby.length && <p className="text-sm text-[var(--sheet-muted)]">{!networkState ? 'Waiting for network status…' : 'No other networks in range.'}</p>}
           </div>
         </section>
-
-        {!setup && (
-          <section className="app-card">
-            <div className="flex items-center gap-3">
-              <span className="grid size-10 place-items-center rounded-xl bg-[var(--sheet-raised)] text-[var(--sheet-muted)]">
-                <TailscaleIcon size={20} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h2 className="settings-label">Tailscale</h2>
-                <p className="truncate text-xs text-[var(--sheet-muted)]">
-                  {networkBusy === 'tailscale'
-                    ? 'Starting Tailscale…'
-                    : networkBusy === 'tailscale-disconnect'
-                      ? 'Disconnecting…'
-                      : tailscaleState?.connected
-                        ? (tailscaleState.user ?? tailscaleState.dnsName ?? 'Connected')
-                        : tailscaleState?.authUrl
-                          ? 'Ready to authenticate'
-                          : 'Not connected'}
-                </p>
-              </div>
-              {tailscaleState?.connected || tailscaleState?.authUrl ? (
-                <Button
-                  aria-label={tailscaleState.connected ? 'Disconnect Tailscale' : 'Cancel Tailscale login'}
-                  className="grid size-9 shrink-0 place-items-center rounded-xl bg-red-500/10 text-red-400 active:bg-red-500/20"
-                  onClick={() => void configureTailscale(true)}
-                  disabled={locked}
-                >
-                  {networkBusy === 'tailscale-disconnect' ? <LoaderCircle size={17} className="animate-spin" /> : <X size={18} />}
-                </Button>
-              ) : (
-                <Button aria-label="Create Tailscale login" className="grid size-9 place-items-center rounded-xl text-[var(--sheet-text)] active:bg-white/5" onClick={() => void configureTailscale(false)} disabled={locked}>
-                  {networkBusy === 'tailscale' ? <LoaderCircle size={17} className="animate-spin" /> : <Plus size={19} />}
-                </Button>
-              )}
-              {tailscaleState?.authUrl && !tailscaleState.connected ? (
-                <a aria-label="Open Tailscale login" className="grid size-9 place-items-center rounded-xl bg-[var(--sheet-text)] text-[var(--sheet-on-text)]" href={tailscaleState.authUrl} target="_blank" rel="noreferrer">
-                  <ExternalLink size={17} />
-                </a>
-              ) : null}
-            </div>
-            {tailscaleError && (
-              <div className="wifi-feedback mt-3" role="alert">
-                <span>{tailscaleError}</span>
-                <IconButton label="Dismiss Tailscale error" onClick={() => setTailscaleError?.('')}>
-                  <X size={15} />
-                </IconButton>
-              </div>
-            )}
-          </section>
-        )}
       </div>
     </section>
   )

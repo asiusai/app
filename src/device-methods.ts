@@ -27,17 +27,6 @@ export const NetworkState = z.object({
 })
 export type NetworkState = z.infer<typeof NetworkState>
 
-const TailscaleState = z.object({
-  running: z.boolean(),
-  connected: z.boolean(),
-  user: z.string().nullable().optional(),
-  authUrl: z.string().nullable().optional(),
-  ips: z.array(z.string()).nullable().optional(),
-  hostname: z.string().nullable().optional(),
-  dnsName: z.string().nullable().optional(),
-  error: z.string().optional(),
-})
-
 const NoParams = z.undefined()
 const req = <Params extends z.ZodTypeAny, Result extends z.ZodTypeAny>(params: Params, result: Result) => ({ params, result })
 
@@ -167,8 +156,6 @@ export const AGENT_METHOD_SCHEMAS = {
   ),
   getPairingUrl: req(z.object({ role: AppRole }), z.string()),
   setGithubUsername: req(z.object({ username: z.string() }), z.object({ username: z.string().nullable() })),
-  getTailscaleState: req(NoParams, TailscaleState),
-  configureTailscale: req(z.object({ disconnect: z.boolean().optional() }).optional(), z.string().nullable()),
   getNetworkState: req(z.object({ scan: z.boolean().optional() }).optional(), NetworkState),
   connectNetwork: req(z.object({ ssid: z.string(), password: z.string().optional(), hidden: z.boolean().optional() }), Done),
   disconnectNetwork: req(z.object({ ssid: z.string().optional() }).optional(), Done),

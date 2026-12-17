@@ -25,7 +25,7 @@ import { applyPageTheme } from './app-preferences.ts'
 import { devicePagePath, Mode, modeFromPath } from './app-routing.ts'
 export type AppSession = ReturnType<typeof useAppSession>
 // Installing a stack clones a repository and can take minutes.
-const LONG_METHODS: Record<string, number> = { configureTailscale: 300_000, factoryReset: 180_000, startStream: 40_000, installStack: 900_000, getStackBranches: 70_000, uninstallStack: 120_000, setStorageHost: 30_000 }
+const LONG_METHODS: Record<string, number> = { factoryReset: 180_000, startStream: 40_000, installStack: 900_000, getStackBranches: 70_000, uninstallStack: 120_000, setStorageHost: 30_000 }
 export function useAppSession({ client, onIdentityReset }: { client: AppClient; onIdentityReset: (client: AppClient) => void }) {
   const location = useLocation()
   const navigate = useNavigate()
@@ -99,7 +99,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   )
 
   const settings = useDeviceSettings({ client, to, mode, status, selectedPeerKey, initialDeviceCache, liveState, setLiveState, rerender, callMethod, append, programUpdates: features.updates })
-  const { networkState, softwareUpdateState, tailscaleState, softwareUpdate, resetDeviceSettings } = settings
+  const { networkState, softwareUpdateState, softwareUpdate, resetDeviceSettings } = settings
   const selectPeer = useCallback(
     (publicKey: string) => {
       const changed = selectedPeerKey.current !== publicKey
@@ -120,10 +120,10 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   )
 
   useEffect(() => {
-    if (!to || (!liveState && !networkState && !softwareUpdateState && !tailscaleState && !capabilities)) return
-    const timer = window.setTimeout(() => saveDeviceCache(to, { liveState, networkState, softwareUpdateState, tailscaleState, capabilities }), 500)
+    if (!to || (!liveState && !networkState && !softwareUpdateState && !capabilities)) return
+    const timer = window.setTimeout(() => saveDeviceCache(to, { liveState, networkState, softwareUpdateState, capabilities }), 500)
     return () => window.clearTimeout(timer)
-  }, [liveState, networkState, softwareUpdateState, tailscaleState, capabilities, to])
+  }, [liveState, networkState, softwareUpdateState, capabilities, to])
 
   const refreshCapabilities = useCallback(async () => {
     const device = selectedPeerKey.current
