@@ -47,7 +47,7 @@ const SHOTS = [
   { id: 'controls', section: 'Settings & tools', title: 'Controls', description: 'Driving personality, device name, openpilot toggles, calibration status, and power actions.' },
   { id: 'network', section: 'Settings & tools', title: 'Network', description: 'Connected Wi-Fi status, compact network usage toggle, and nearby networks.' },
   { id: 'software', section: 'Settings & tools', title: 'Software', description: 'Installed stack status, branch selector, updates, and factory reset.' },
-  { id: 'developer', section: 'Settings & tools', title: 'Developer settings', description: 'Device public key, GitHub SSH keys, and the remote SSH setup: the asius-ssh install command and an ssh config entry.' },
+  { id: 'developer', section: 'Settings & tools', title: 'Developer settings', description: 'Device public key, GitHub SSH keys, USB/UART password toggle, and onboarding reset.' },
   { id: 'parameters', section: 'Settings & tools', title: 'Parameters', description: 'Searchable live parameter editor with inline toggles, text inputs, and read-only values.' },
   { id: 'terminal', section: 'Settings & tools', title: 'Terminal', description: 'In-app terminal: a login shell on the device over Bluetooth or the relay.' },
   { id: 'cabana', section: 'Settings & tools', title: 'Cabana', description: 'Live CAN bus signal viewer and DBC decoder streamed from the device.' },
@@ -328,12 +328,7 @@ try {
 
 
   await openSetting('Software', () => page.getByRole('region', { name: 'Installed software' }).waitFor(), 'software')
-  // SSH on with GitHub keys shows the remote SSH setup.
-  await page.evaluate(async (id) => {
-    await window.demoClient.callMethod(id, 'setSettings', { settings: { SshEnabled: true } })
-    await window.demoClient.callMethod(id, 'setGithubUsername', { username: 'asiusai' })
-  }, demoId)
-  await openSetting('Developer settings', () => page.getByText('Remote SSH', { exact: true }).waitFor(), 'developer')
+  await openSetting('Developer settings', () => page.getByLabel('GitHub SSH keys', { exact: true }).waitFor(), 'developer')
   await openSetting(
     'Terminal',
     async () => {

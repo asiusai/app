@@ -44,10 +44,3 @@ test('arguments and default key files', () => {
     if (saved !== undefined) process.env.SSH_AUTH_SOCK = saved
   }
 })
-
-test('the app shows an SSH config with the case-sensitive address in ProxyCommand', async () => {
-  const { sshConfig, ASIUS_SSH_INSTALL } = await import('../remote-ssh-setup.tsx')
-  expect(sshConfig(device, 'Four')).toBe(`Host four\n  User vamos\n  ProxyCommand asius-ssh ${device}`)
-  expect(sshConfig(device, '  ')).toContain('Host asius\n')
-  expect(ASIUS_SSH_INSTALL).toBe('curl -fsSL https://dist.asius.ai/asius-ssh/install.sh | sh')
-})

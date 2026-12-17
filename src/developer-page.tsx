@@ -1,7 +1,6 @@
 import { type ReactNode } from 'react'
 import { GithubSshKeys } from './github-ssh-keys.tsx'
 import { PublicKeyField } from './public-key-field.tsx'
-import { RemoteSshSetup } from './remote-ssh-setup.tsx'
 import { ToggleRow } from './ui.tsx'
 import { asBool, developerSettings, systemDeveloperSettings } from './settings-format.tsx'
 import type { AppSession } from './use-app-session.ts'
@@ -20,7 +19,6 @@ export function DeveloperSettings({
       {selectedPeer?.publicKey ? <PublicKeyField key={selectedPeer.publicKey} publicKey={selectedPeer.publicKey} owner="device" /> : null}
       <section className="grid gap-[var(--group-gap,12px)]">
         <GithubSshKeys key={selectedPeer?.publicKey} client={client} busy={deviceBusy} disabled={deviceControlsDisabled} devicePublicKey={selectedPeer?.publicKey} />
-        {selectedPeer?.publicKey && asBool(shownSettings.SshEnabled) ? <RemoteSshSetup address={selectedPeer.publicKey} label={selectedPeer.label} /> : null}
         <div className="app-list">
           {systemDeveloperSettings.map(([key, label]) => (
             <ToggleRow key={key} label={label} checked={asBool(shownSettings[key] ?? key === 'PhysicalPasswordLogin')} disabled={busyRestricted} onChange={(checked) => void saveSettings({ [key]: checked })} />
