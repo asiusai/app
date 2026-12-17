@@ -32,7 +32,7 @@ const TailscaleState = z.object({
   connected: z.boolean(),
   user: z.string().nullable().optional(),
   authUrl: z.string().nullable().optional(),
-  ips: z.array(z.string()).optional(),
+  ips: z.array(z.string()).nullable().optional(),
   hostname: z.string().nullable().optional(),
   dnsName: z.string().nullable().optional(),
   error: z.string().optional(),

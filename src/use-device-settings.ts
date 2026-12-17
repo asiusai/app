@@ -102,6 +102,7 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
 
   const [networkBusy, setNetworkBusy] = useState('')
   const [tailscaleState, setTailscaleState] = useState<TailscaleState | undefined>(initialDeviceCache?.tailscaleState)
+  const [tailscaleError, setTailscaleError] = useState('')
   const [softwareBusy, setSoftwareBusy] = useState('')
   const [softwareActionError, setSoftwareActionError] = useState('')
 
@@ -221,16 +222,21 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
   }
 
   const configureTailscale = async (disconnect = false) => {
-    setNetworkBusy('tailscale')
+    const requestedDevice = selectedPeerKey.current
+    setNetworkBusy(disconnect ? 'tailscale-disconnect' : 'tailscale')
+    setTailscaleError('')
     try {
       const authUrl = (await callMethod('configureTailscale', { disconnect })) as string | null
+      if (!isSelectedPeer(selectedPeerKey.current, to)) return
       if (disconnect) setTailscaleState({ running: false, connected: false })
       else setTailscaleState((state) => ({ ...state, running: true, connected: false, authUrl }))
       window.setTimeout(() => void refreshTailscaleState(), 500)
     } catch (error) {
-      append(`configureTailscale: ${error instanceof Error ? error.message : String(error)}`)
+      const message = deviceErrorMessage(error)
+      if (selectedPeerKey.current === requestedDevice) setTailscaleError(message)
+      append(`configureTailscale: ${message}`)
     } finally {
-      setNetworkBusy('')
+      if (selectedPeerKey.current === requestedDevice) setNetworkBusy('')
     }
   }
 
@@ -320,6 +326,7 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     setNetworkBusy('')
     networkOperationSeen.current = 0
     setTailscaleState(cached?.tailscaleState)
+    setTailscaleError('')
     setSoftwareUpdateState(cached?.softwareUpdateState)
     setSoftwareActionError('')
     setSoftwareBusy('')
@@ -337,6 +344,8 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     setNetworkError,
     networkBusy,
     tailscaleState,
+    tailscaleError,
+    setTailscaleError,
     softwareBusy,
     saveParams,
     saveSettings,

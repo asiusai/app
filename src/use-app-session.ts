@@ -25,7 +25,7 @@ import { applyPageTheme } from './app-preferences.ts'
 import { devicePagePath, Mode, modeFromPath } from './app-routing.ts'
 export type AppSession = ReturnType<typeof useAppSession>
 // Installing a stack clones a repository and can take minutes.
-const LONG_METHODS: Record<string, number> = { factoryReset: 180_000, startStream: 40_000, installStack: 900_000, getStackBranches: 70_000, uninstallStack: 120_000, setStorageHost: 30_000 }
+const LONG_METHODS: Record<string, number> = { configureTailscale: 300_000, factoryReset: 180_000, startStream: 40_000, installStack: 900_000, getStackBranches: 70_000, uninstallStack: 120_000, setStorageHost: 30_000 }
 export function useAppSession({ client, onIdentityReset }: { client: AppClient; onIdentityReset: (client: AppClient) => void }) {
   const location = useLocation()
   const navigate = useNavigate()

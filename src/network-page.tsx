@@ -10,7 +10,7 @@ import './network-page.css'
 /** Wi-Fi, network usage, and Tailscale. In device setup (`setup`), only the Wi-Fi part. */
 export function NetworkSettings({ session, setup = false }: { session: Pick<AppSession, 'deviceControlsDisabled' | 'status' | 'settings'>; setup?: boolean }) {
   const { deviceControlsDisabled, status, settings } = session
-  const { configureTailscale, copiedIp, copyNetworkIp, networkAction, networkBusy, networkError, networkIp, networkName, networkState, networkStateError, setNetworkError, setNetworkStateError, tailscaleState, wiredNetwork } =
+  const { configureTailscale, copiedIp, copyNetworkIp, networkAction, networkBusy, networkError, networkIp, networkName, networkState, networkStateError, setNetworkError, setNetworkStateError, setTailscaleError, tailscaleError, tailscaleState, wiredNetwork } =
     settings
   const [joining, setJoining] = useState('')
   const [password, setPassword] = useState('')
@@ -203,7 +203,17 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
               </span>
               <div className="min-w-0 flex-1">
                 <h2 className="settings-label">Tailscale</h2>
-                <p className="truncate text-xs text-[var(--sheet-muted)]">{tailscaleState?.connected ? (tailscaleState.user ?? tailscaleState.dnsName ?? 'Connected') : tailscaleState?.authUrl ? 'Ready to authenticate' : 'Not connected'}</p>
+                <p className="truncate text-xs text-[var(--sheet-muted)]">
+                  {networkBusy === 'tailscale'
+                    ? 'Starting Tailscale…'
+                    : networkBusy === 'tailscale-disconnect'
+                      ? 'Disconnecting…'
+                      : tailscaleState?.connected
+                        ? (tailscaleState.user ?? tailscaleState.dnsName ?? 'Connected')
+                        : tailscaleState?.authUrl
+                          ? 'Ready to authenticate'
+                          : 'Not connected'}
+                </p>
               </div>
               {tailscaleState?.connected || tailscaleState?.authUrl ? (
                 <Button
@@ -212,11 +222,11 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
                   onClick={() => void configureTailscale(true)}
                   disabled={locked}
                 >
-                  <X size={18} />
+                  {networkBusy === 'tailscale-disconnect' ? <LoaderCircle size={17} className="animate-spin" /> : <X size={18} />}
                 </Button>
               ) : (
                 <Button aria-label="Create Tailscale login" className="grid size-9 place-items-center rounded-xl text-[var(--sheet-text)] active:bg-white/5" onClick={() => void configureTailscale(false)} disabled={locked}>
-                  <Plus size={19} />
+                  {networkBusy === 'tailscale' ? <LoaderCircle size={17} className="animate-spin" /> : <Plus size={19} />}
                 </Button>
               )}
               {tailscaleState?.authUrl && !tailscaleState.connected ? (
@@ -225,6 +235,14 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
                 </a>
               ) : null}
             </div>
+            {tailscaleError && (
+              <div className="wifi-feedback mt-3" role="alert">
+                <span>{tailscaleError}</span>
+                <IconButton label="Dismiss Tailscale error" onClick={() => setTailscaleError?.('')}>
+                  <X size={15} />
+                </IconButton>
+              </div>
+            )}
           </section>
         )}
       </div>
