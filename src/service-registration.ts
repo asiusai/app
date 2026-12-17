@@ -24,11 +24,12 @@ export async function registrationStatus(device: string, signal?: AbortSignal): 
   return RegistrationStatus.parse(await response.json()).registered
 }
 
-export async function configureServices(client: Pick<AppClient, 'callMethod'>, device: string, values: ServerUrls, terms?: string) {
+/** `terms` registers the device with Asius services; a new registration also needs the Turnstile `verification` token. */
+export async function configureServices(client: Pick<AppClient, 'callMethod'>, device: string, values: ServerUrls, terms?: string, verification?: string) {
   const urls = normalizeServerUrls(values)
   await callServiceMethod(client, device, 'setSettings', { settings: { ApiHost: urls.api } })
   try {
-    await client.callMethod(device, 'setStorageHost', terms ? { storage: urls.storage, terms } : { storage: urls.storage })
+    await client.callMethod(device, 'setStorageHost', terms ? { storage: urls.storage, terms, ...(verification ? { verification } : {}) } : { storage: urls.storage })
   } catch (error) {
     if (!methodUnavailable(error) || terms) {
       if (methodUnavailable(error)) throw new Error('Install or update openpilot before you enable Asius storage services.')

@@ -274,7 +274,7 @@ export const STACK_METHOD_SCHEMAS = {
   startStream: req(StreamOffer, StreamAnswer),
   getRouteUploadProgress: req(z.object({}), z.object({ path: z.string(), sent: z.number().nonnegative(), total: z.number().nonnegative(), updated: z.number() }).nullable()),
   requestRouteUpload: req(z.object({ paths: z.array(z.string()).min(1).max(256) }), z.object({ queued: z.array(z.string()), uploaded: z.array(z.string()) })),
-  setStorageHost: req(z.object({ storage: z.string(), terms: z.string().optional() }), z.object({ storage: z.string() })),
+  setStorageHost: req(z.object({ storage: z.string(), terms: z.string().optional(), verification: z.string().max(2048).optional() }), z.object({ storage: z.string() })),
 } as const
 
 /** Every method the app can call. Agent methods are always there; stack methods need an installed stack that registered them. */

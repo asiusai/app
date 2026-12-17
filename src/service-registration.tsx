@@ -18,7 +18,10 @@ const OPTIONS = [
 
 const initialMode = (): Mode => (serverUrls.api === hostedServerUrls.api && serverUrls.storage === hostedServerUrls.storage ? 'hosted' : serverUrls.api || serverUrls.storage ? 'custom' : 'local')
 
-/** Device-level service sign-up. The VamOS agent signs the registration request and includes its factory certificate. */
+/**
+ * Device-level service sign-up. A new registration needs a Cloudflare Turnstile check: the API frame
+ * (`/v1/registration/verify?device=`) posts a token, and the device sends it with its signed registration request.
+ */
 export function ServiceRegistration({ client, device, connected, onRegistered }: { client: AppClient; device: string; connected: boolean; onRegistered: () => void }) {
   const [mode, setMode] = useState<Mode>(initialMode)
   const [urls, setUrls] = useState({ ...serverUrls })
@@ -28,6 +31,9 @@ export function ServiceRegistration({ client, device, connected, onRegistered }:
   const [accepted, setAccepted] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [verifying, setVerifying] = useState(false)
+  const [frameHeight, setFrameHeight] = useState(75)
+  const frame = useRef<HTMLIFrameElement>(null)
   const alive = useRef(true)
   const complete = useRef(onRegistered)
   complete.current = () => {
@@ -40,8 +46,55 @@ export function ServiceRegistration({ client, device, connected, onRegistered }:
       alive.current = false
     }
   }, [])
+  useEffect(() => {
+    if (!verifying) return
+    const controller = new AbortController()
+    let submitting = false
+    const listener = (event: MessageEvent) => {
+      if (event.origin !== new URL(registrationOrigin).origin || event.source !== frame.current?.contentWindow || event.data?.device !== device) return
+      if (event.data.type === 'asius-verification-size') {
+        if (event.data.height === 65 || event.data.height === 140) setFrameHeight(event.data.height + 10)
+        return
+      }
+      if (event.data.type !== 'asius-verification' || submitting) return
+      if (event.data.error || typeof event.data.token !== 'string' || !event.data.token) {
+        setError('Verification expired or failed. Try again.')
+        setVerifying(false)
+        return
+      }
+      submitting = true
+      setBusy(true)
+      void configureServices(client, device, hostedServerUrls, serviceTermsVersion, event.data.token)
+        .then((changed) => {
+          if (controller.signal.aborted) return
+          reload.current = changed
+          complete.current()
+        })
+        .catch((failure) => {
+          if (controller.signal.aborted) return
+          setError(deviceErrorMessage(failure) || 'Cannot enable services. Try again.')
+          setVerifying(false)
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setBusy(false)
+        })
+    }
+    window.addEventListener('message', listener)
+    // Turnstile tokens last 300 s.
+    const expiry = setTimeout(() => {
+      setVerifying(false)
+      setBusy(false)
+      setError('Verification expired. Try again.')
+    }, 240_000)
+    return () => {
+      controller.abort()
+      clearTimeout(expiry)
+      window.removeEventListener('message', listener)
+    }
+  }, [verifying, client, device])
+  const locked = busy || verifying
   const choose = (value: Mode) => {
-    if (busy) return
+    if (locked) return
     setMode(value)
     setAccepted(false)
     setError('')
@@ -61,8 +114,8 @@ export function ServiceRegistration({ client, device, connected, onRegistered }:
       const config = await response.json()
       if (!config.configured) throw new Error('Service sign-up is not configured. Try again or choose Bluetooth only.')
       if (config.terms !== serviceTermsVersion) throw new Error('Asius services use other terms than this app. Update the app or try again later.')
-      reload.current = await configureServices(client, device, selected, serviceTermsVersion)
-      if (alive.current) complete.current()
+      // The device registers when the verification frame posts its token.
+      if (alive.current) setVerifying(true)
     } catch (failure) {
       if (alive.current) setError(deviceErrorMessage(failure) || 'Cannot enable services. Try again.')
     } finally {
@@ -82,7 +135,7 @@ export function ServiceRegistration({ client, device, connected, onRegistered }:
             return (
               <div key={value} className={`setup-option ${selected ? 'is-selected' : ''}`}>
                 <label className="setup-option-main">
-                  <input className="sr-only" type="radio" name="device-services" value={value} checked={selected} disabled={busy} onChange={() => choose(value)} />
+                  <input className="sr-only" type="radio" name="device-services" value={value} checked={selected} disabled={locked} onChange={() => choose(value)} />
                   <span className="setup-option-icon" aria-hidden="true">
                     <Icon size={20} />
                   </span>
@@ -105,7 +158,7 @@ export function ServiceRegistration({ client, device, connected, onRegistered }:
                           autoCapitalize="off"
                           spellCheck={false}
                           value={urls[service]}
-                          disabled={busy}
+                          disabled={locked}
                           onChange={(event) => setUrls((current) => ({ ...current, [service]: event.target.value }))}
                           placeholder={hostedServerUrls[service]}
                         />
@@ -120,7 +173,7 @@ export function ServiceRegistration({ client, device, connected, onRegistered }:
         </div>
         {hosted ? (
           <label className="setup-accept">
-            <input type="checkbox" checked={accepted} disabled={busy} onChange={(event) => setAccepted(event.target.checked)} />
+            <input type="checkbox" checked={accepted} disabled={locked} onChange={(event) => setAccepted(event.target.checked)} />
             <span>
               I accept the{' '}
               <a href={serviceTermsUrl} target="_blank" rel="noreferrer">
@@ -140,10 +193,16 @@ export function ServiceRegistration({ client, device, connected, onRegistered }:
             Connect to the device over Bluetooth to continue.
           </p>
         ) : null}
+        {verifying ? (
+          <div className="setup-verify">
+            <p className="settings-hint">Complete the check to finish.</p>
+            <iframe ref={frame} title="Verify service sign-up" src={`${registrationOrigin}/v1/registration/verify?device=${encodeURIComponent(device)}`} style={{ height: frameHeight }} />
+          </div>
+        ) : null}
         <div className="setup-footer">
-          <Button variant="primary" className="w-full" disabled={(hosted && !accepted) || !connected || busy} onClick={() => void start()}>
+          <Button variant="primary" className="w-full" disabled={(hosted && !accepted) || !connected || locked} onClick={() => void start()}>
             {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : null}
-            {busy ? 'Connecting…' : 'Continue'}
+            {busy ? 'Connecting…' : verifying ? 'Waiting for verification' : 'Continue'}
           </Button>
         </div>
       </div>
