@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { gzipSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
 import { chromium } from 'playwright'
 
 // Run against Vite. Exercise the real component with delayed device telemetry.
@@ -26,11 +28,13 @@ const client = {navigationToken: async () => 'test-proof', callMethod: async (de
   if (method === 'getRecentNavigationDestinations') return recent;
   if (method === 'setNavigationDestination') {
     if (args?.destination == null) {destination = undefined; return null;}
-    if (rejectNext) {rejectNext = false; return {success: 0, error: 'Device rejected destination'};}
+    if (rejectNext) {rejectNext = false; throw new Error('Device rejected destination');}
     destination = args.destination;
     recent = [args.destination, ...recent.filter(p => p.latitude !== args.destination.latitude || p.longitude !== args.destination.longitude)];
     return null;
   }
+  // Search, place lookup and route previews are device methods; the check serves them from Node.
+  if (['searchNavigation', 'retrieveNavigationLocation', 'previewNavigation', 'getNavigationRoute'].includes(method)) return window.deviceRpc({method, args});
   return {valid: false};
 }};
 const root = ReactDOM.createRoot(document.getElementById('root'));
@@ -84,43 +88,42 @@ try {
   let failPreview = false
   let previewRequests = 0
   let retrieveRequests = 0
-  await page.route('**/v1/nav/**', async (route) => {
-    const url = route.request().url()
-    if (url.includes('/maps/styles/')) return route.fulfill({ json: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#202328' } }] } })
-    if (url.includes('/suggest')) return route.fulfill({ json: { suggestions: [{ mapbox_id: 'airport', name: 'Airport', place_formatted: 'Tallinn, Estonia' }] } })
-    if (url.includes('/retrieve')) {
+  const previewPacked = gzipSync(JSON.stringify({routes: [{
+    distance: 4200,
+    duration: 600,
+    legs: [{steps: [
+      {distance: 2600, duration: 360, maneuver: {instruction: 'Head south', type: 'depart'}},
+      {distance: 1600, duration: 240, maneuver: {instruction: 'Turn right onto Airport Road', type: 'turn', modifier: 'right'}},
+      {distance: 0, duration: 0, maneuver: {instruction: 'Arrive at Airport', type: 'arrive'}},
+    ]}],
+    geometry: {coordinates: [[24.7536, 59.437], [24.765, 59.43], [24.7985, 59.4162]]},
+  }]}))
+  const previewRevision = createHash('sha256').update(previewPacked).digest('hex')
+  await page.exposeBinding('deviceRpc', async (_source, {method, args}) => {
+    if (method === 'searchNavigation') return {suggestions: [{mapbox_id: 'airport', name: 'Airport', place_formatted: 'Tallinn, Estonia'}]}
+    if (method === 'retrieveNavigationLocation') {
       retrieveRequests++
-      return route.fulfill({ json: { features: [{ geometry: { coordinates: [24.7985, 59.4162] } }] } })
+      return {latitude: 59.4162, longitude: 24.7985}
     }
-    if (url.includes('/directions')) {
+    if (method === 'previewNavigation') {
       previewRequests++
       if (failPreview) {
         failPreview = false
-        return route.fulfill({status: 503, json: {error: 'unavailable'}})
+        throw new Error('Navigation service unavailable. Try again shortly.')
       }
-      return route.fulfill({
-        json: {
-          routes: [
-            {
-              distance: 4200,
-              duration: 600,
-              legs: [{steps: [
-                {distance: 2600, duration: 360, maneuver: {instruction: 'Head south', type: 'depart'}},
-                {distance: 1600, duration: 240, maneuver: {instruction: 'Turn right onto Airport Road', type: 'turn', modifier: 'right'}},
-                {distance: 0, duration: 0, maneuver: {instruction: 'Arrive at Airport', type: 'arrive'}},
-              ]}],
-              geometry: {
-                coordinates: [
-                  [24.7536, 59.437],
-                  [24.765, 59.43],
-                  [24.7985, 59.4162],
-                ],
-              },
-            },
-          ],
-        },
-      })
+      return {revision: previewRevision, origin: {latitude: 59.437, longitude: 24.7536}, lastKnown: false}
     }
+    if (method === 'getNavigationRoute' && args?.preview && args.revision === previewRevision) {
+      const bytes = previewPacked.subarray(args.offset ?? 0, (args.offset ?? 0) + 3072)
+      return {revision: previewRevision, offset: args.offset ?? 0, total: previewPacked.length, chunk: bytes.toString('base64'),
+              nextOffset: (args.offset ?? 0) + bytes.length, done: (args.offset ?? 0) + bytes.length === previewPacked.length}
+    }
+    throw new Error('Unexpected method: ' + method)
+  })
+  await page.route('**/v1/nav/**', async (route) => {
+    const url = route.request().url()
+    if (url.includes('/maps/styles/')) return route.fulfill({ json: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#202328' } }] } })
+    if (/suggest|retrieve|directions/.test(url)) throw new Error('The app must search and route through the device')
     return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') })
   })
   await page.goto(`${origin}/__navigation_check`)
@@ -235,7 +238,7 @@ try {
   await select()
   await end.waitFor()
   await page.evaluate(() => window.navTest.echo())
-  await page.getByRole('alert').filter({hasText: 'Navigation is unavailable'}).waitFor()
+  await page.getByRole('alert').filter({hasText: 'Navigation service unavailable'}).waitFor()
   assert.equal(await end.isVisible(), true)
   await page.getByRole('button', {name: 'Retry', exact: true}).click()
   await page.getByTitle('Route preview', {exact: true}).waitFor()

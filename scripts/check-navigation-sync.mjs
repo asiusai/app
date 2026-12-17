@@ -63,12 +63,14 @@ try {
       if (args?.destination == null) { selected = undefined; navigation = {status:'idle'}; return null }
       const dest = args.destination
       assert.equal(dest.previewRevision, previewRevision)
-      if (rejectStart) { rejectStart = false; return {success:0, error:'Route preview expired. Refresh the routes.'} }
+      // Device methods fail with an RPC error, not a result value
+      if (rejectStart) { rejectStart = false; throw new Error('Route preview expired. Refresh the routes.') }
       selected = dest; route(dest.routeIndex ? 'Alternative Road' : 'Airport Road', dest.routeIndex); return null
     }
-    if (method === 'getNavigationRoute' || method === 'getNavigationPreview') {
-      const revision = method === 'getNavigationPreview' ? previewRevision : navigation.revision
-      const data = method === 'getNavigationPreview' ? previewPacked : packed
+    if (method === 'getNavigationRoute') {
+      // Previews use the same method with preview: true
+      const revision = args?.preview ? previewRevision : navigation.revision
+      const data = args?.preview ? previewPacked : packed
       assert.equal(args.revision, revision)
       const bytes = data.subarray(args.offset, args.offset + 3072)
       return { revision, offset: args.offset, total: data.length, chunk: bytes.toString('base64'), nextOffset: args.offset + bytes.length, done: args.offset + bytes.length === data.length }
@@ -101,7 +103,8 @@ try {
   await phone.locator('.navigation-map[data-alternatives="2"]').waitFor()
   await phone.waitForTimeout(800)
   const linePoint = await phone.evaluate(() => {
-    const point = window.routeMap.project([24.775, 59.44])
+    // Halfway along the alternative's first segment: its time label sits on the middle vertex
+    const point = window.routeMap.project([24.7643, 59.4385])
     const rect = window.routeMap.getCanvas().getBoundingClientRect()
     const x = point.x + rect.left, y = point.y + rect.top
     return {x, y, canvas:document.elementFromPoint(x, y) === window.routeMap.getCanvas()}
@@ -124,7 +127,7 @@ try {
   for (const page of [phone, tesla]) {
     await page.locator('.navigation-map[data-route="true"]').waitFor()
     await page.locator('.navigation-route-time').first().waitFor({state:'detached'})
-    await page.getByRole('button', {name:'Show directions', exact:true}).click()
+    // The directions list is gone (8a91565); the next-turn card shows the device route's next street
     await page.getByText('Alternative Road', {exact:true}).waitFor()
   }
   const initialRevision = revision
