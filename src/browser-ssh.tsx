@@ -1,7 +1,8 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { fromBase64, toBase64 } from './base64'
+import { fromBase64 } from './base64'
+import { ByteStream, TERMINAL_STREAM } from './device/byte-stream.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
 import { Button } from './ui.tsx'
@@ -17,10 +18,12 @@ type BrowserSshProps = {
   terminalEnabled?: boolean
 }
 
+/** A "terminal" byte stream message (device/byte-stream.ts). Remote SSH uses the same stream. */
 type TerminalEvent = {
-  action?: 'opened' | 'data' | 'closed' | 'error'
+  action?: 'opened' | 'data' | 'ack' | 'close' | 'error'
   sessionId?: string
   data?: string
+  bytes?: number
   error?: string
 }
 
@@ -83,6 +86,10 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
     try {
       if (!devicePublicKey) throw new Error('select a device first')
       const sessionId = crypto.randomUUID().replaceAll('-', '')
+      const deviceKey = devicePublicKey
+      const stream = new ByteStream(sessionId, TERMINAL_STREAM, async (payload) => {
+        if (!(await client.sendEvent(deviceKey, 'terminal', payload))) throw new Error('terminal transport disconnected')
+      })
       let inputDispose: { dispose: () => void } | undefined
       let resizeDispose: { dispose: () => void } | undefined
       let cleanupSession: ((notify?: boolean) => void) | undefined
@@ -99,7 +106,10 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
         const message = payload as TerminalEvent
         if (message.sessionId !== sessionId) return
         if (message.action === 'opened') resolveOpened?.()
-        else if (message.action === 'data' && message.data) terminal.write(fromBase64(message.data))
+        else if (message.action === 'data' && message.data) {
+          const data = fromBase64(message.data)
+          terminal.write(data, () => stream.consumed(data.length))
+        } else if (message.action === 'ack') stream.acknowledged(message.bytes)
         else if (message.action === 'error') {
           const error = new Error(message.error || 'terminal error')
           rejectOpened?.(error)
@@ -107,7 +117,7 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
           setStatus(error.message)
           setConnected(false)
           cleanupSession?.(false)
-        } else if (message.action === 'closed') {
+        } else if (message.action === 'close') {
           terminal.writeln('\r\nTerminal closed.')
           setStatus('closed')
           setConnected(false)
@@ -117,6 +127,7 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
       const cleanup = (notify = true) => {
         if (cleaned) return
         cleaned = true
+        stream.close()
         inputDispose?.dispose()
         resizeDispose?.dispose()
         unsubscribe()
@@ -131,10 +142,7 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
       await opened.finally(() => clearTimeout(timer))
 
       inputDispose = terminal.onData((data) => {
-        writeChain = writeChain.then(async () => {
-          const sent = await client.sendEvent(devicePublicKey, 'terminal', { action: 'input', sessionId, data: toBase64(data) })
-          if (!sent) throw new Error('terminal transport disconnected')
-        })
+        writeChain = writeChain.then(() => stream.write(new TextEncoder().encode(data)))
         writeChain.catch((error) => {
           terminal.writeln(`\r\n${error instanceof Error ? error.message : String(error)}`)
           cleanup(false)

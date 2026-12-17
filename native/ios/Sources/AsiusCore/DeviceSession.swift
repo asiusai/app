@@ -60,6 +60,9 @@ import Foundation
     public var savedDevices: [String: String] { devices }
     public var selectedPeer: String { selected }
     public var isActive: Bool { active }
+    private func isStoragePeer(_ peer: String) -> Bool { peers[peer]?["role"] as? String == "storage" }
+    // Only write apps sync the device clock and serve device HTTP requests (VamOS docs/vamosd.md, "Roles").
+    private func hasWriteRole(_ peer: String) -> Bool { peers[peer] != nil && (peers[peer]?["role"] as? String ?? "write") == "write" }
     private static var uptime: Double { ProcessInfo.processInfo.systemUptime }
     private static var milliseconds: Double { Date().timeIntervalSince1970 * 1000 }
 
@@ -120,7 +123,7 @@ import Foundation
         return try recordingKeys.unwrap(document: document, keyId: keyId, recipient: publicKey)
     }
     public func snapshot() -> SessionObject {
-        let result: SessionObject = ["publicKey": publicKey, "peers": peers, "bluetoothDevices": devices,
+        let result: SessionObject = ["publicKey": publicKey, "selected": selected, "peers": peers, "bluetoothDevices": devices,
             "web": webState, "bluetooth": bleState,
             "events": latest.values.filter { Self.milliseconds - ($0["receivedAt"] as? Double ?? 0) < 5000 },
             "diagnostics": ["implementation": "swift", "bluetoothAttempts": bluetoothAttempts, "relayAttempts": relayAttempts,
@@ -149,7 +152,7 @@ import Foundation
         let url = options["relay"] as? String ?? relayURL
         if relayURL != url { closeRelay(); relayURL = url }
         // QR pairing can open this room before the UI selects its device.
-        if !relayReady && peers[selected] != nil && relay?.connected(selected) == true {
+        if !relayReady && peers[selected] != nil && !isStoragePeer(selected) && relay?.connected(selected) == true {
             relayReady = true; relayConnectedAt = Self.uptime; state("web", connected: true)
         }
         if pairing && !bleBusy { closeBluetooth() }
@@ -178,20 +181,22 @@ import Foundation
     private func tick() {
         guard identity != nil else { return }
         // iOS has no general always-running service. Relay is foreground-only.
+        // A storage app reads recordings from the storage server only. The device refuses its sessions.
+        let wantConnection = active && !isStoragePeer(selected)
         checkRelayHealth()
-        if active && !relayURL.isEmpty && !selected.isEmpty && relay?.connected(selected) != true && opening == nil && automatic { Task { try? await connect(url: relayURL) } }
+        if wantConnection && !relayURL.isEmpty && !selected.isEmpty && relay?.connected(selected) != true && opening == nil && automatic { Task { try? await connect(url: relayURL) } }
         if !active { closeRelay() }
         if !active && !bleBusy { closeBluetooth() }
-        if active && !pairing && !bleAuthorized && !bleBusy, peers[selected] != nil, let id = devices[selected], automatic {
+        if wantConnection && !pairing && !bleAuthorized && !bleBusy, peers[selected] != nil, let id = devices[selected], automatic {
             Task { try? await connectBluetooth(deviceId: id, expectedPeer: selected, pair: false) }
         }
-        if bleAuthorized && active {
+        if bleAuthorized && wantConnection {
             if Self.uptime - lastBleReceive > 30 { closeBluetooth() }
             else { Task { _ = try? await send(peer: selected, text: json(["type": "ble-ping", "id": UUID().uuidString]), preferred: "bluetooth") } }
         }
     }
     private func checkRelayHealth() {
-        guard active, relayReady, !pairing, pairings.isEmpty, peers[selected] != nil else { webProbe = nil; return }
+        guard active, relayReady, !pairing, pairings.isEmpty, peers[selected] != nil, !isStoragePeer(selected) else { webProbe = nil; return }
         if webProbe?.peer != selected { webProbe = nil }
         let now = Self.uptime
         if let probe = webProbe {
@@ -236,6 +241,7 @@ import Foundation
         try require(!url.isEmpty, "Relay is disabled. Use Bluetooth.")
         if relayURL != url { closeRelay(); relayURL = url }
         if selected.isEmpty { _ = try await relayLink(); return }
+        if isStoragePeer(selected) { return }
         if relay?.connected(selected) == true { return }
         if let opening { try await opening.wait(seconds: 16, message: "Room admission timed out"); return }
         let opening = AsyncReply<Void>(); self.opening = opening
@@ -252,6 +258,7 @@ import Foundation
     public func connectBluetooth(deviceId: String, expectedPeer: String?, pair: Bool) async throws -> SessionObject {
         try require(!bleBusy, "Bluetooth is already connecting")
         try require(identity != nil, "App identity is not loaded")
+        if !pair, let expectedPeer { try require(!isStoragePeer(expectedPeer), "This app can view recordings only for this device") }
         closeBluetooth(); bleBusy = true; bluetoothAttempts += 1
         let revision = bleGeneration
         state("bluetooth", connecting: true, peer: expectedPeer ?? "")
@@ -269,6 +276,7 @@ import Foundation
                 _ = try await confirmation.wait(seconds: 20, message: "Device pairing timed out")
             } else {
                 try require(peers[peer] != nil, "Pair this device before connecting")
+                try require(!isStoragePeer(peer), "This app can view recordings only for this device")
                 _ = try await request(peer: peer, body: ["type": "ble-session"], kind: "bluetooth", timeout: 10, handshake: true)
             }
             try require(revision == bleGeneration && ble.connected && peers[peer] != nil, "Bluetooth connection was replaced")
@@ -327,7 +335,10 @@ import Foundation
         case "pair-response":
             guard let confirmation = pairings[from], confirmation.kind == kind else { return }
             try require(message["publicKey"] as? String == from, "Pairing identity mismatch")
-            let peer: SessionObject = ["publicKey": from, "label": message["name"] as? String ?? "Device", "deviceType": message["deviceType"] as? String ?? ""]
+            let rawRole = message["role"] as? String
+            let role = (rawRole == "write" || rawRole == "read" || rawRole == "storage") ? rawRole! : "write"
+            let name = (message["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Device"
+            let peer: SessionObject = ["publicKey": from, "label": name, "deviceType": message["deviceType"] as? String ?? "", "role": role]
             let old = peers[from]; peers[from] = peer
             do { try persist() } catch { peers[from] = old; confirmation.result.fail(error); throw error }
             confirmation.result.succeed(peer); emit("paired", ["peer": peer])
@@ -346,7 +357,7 @@ import Foundation
             let event: SessionObject = ["name": name, "payload": payload, "from": from, "receivedAt": Self.milliseconds]
             if name == "liveState" && peers[from] != nil {
                 latest[from] = event
-                httpProxy.update(peer: from, requests: (payload as? SessionObject)?["httpRequests"])
+                if hasWriteRole(from) { httpProxy.update(peer: from, requests: (payload as? SessionObject)?["httpRequests"]) }
                 if let label = (payload as? SessionObject)?["deviceName"] as? String, !label.isEmpty, peers[from]?["label"] as? String != label {
                     peers[from]?["label"] = label; try persist()
                 }
@@ -444,7 +455,7 @@ import Foundation
         if ble.peer == peer { closeBluetooth() }
     }
     private func syncClock(_ peer: String) {
-        guard automatic, peers[peer] != nil, Self.uptime - (clockSyncs[peer] ?? -60) >= 60 else { return }
+        guard automatic, hasWriteRole(peer), Self.uptime - (clockSyncs[peer] ?? -60) >= 60 else { return }
         clockSyncs[peer] = Self.uptime
         Task {
             do {

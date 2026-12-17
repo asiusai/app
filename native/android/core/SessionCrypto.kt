@@ -16,14 +16,6 @@ class SessionCrypto(private val seed: ByteArray) {
 
     fun sign(bytes: ByteArray): ByteArray = signingKey.sign(bytes)
 
-    fun token(data: JSONObject, lifetime: Long): String {
-        val now = System.currentTimeMillis() / 1000
-        val header = b64(JSONObject().put("alg", "ML-DSA-65").put("typ", "JWT").put("key", signingPublicKey).toString().toByteArray())
-        val body = b64(JSONObject(data.toString()).put("iat", now).put("nbf", now).put("exp", now + lifetime).toString().toByteArray())
-        val message = "$header.$body"
-        return "$message.${b64(sign(message.toByteArray()))}"
-    }
-
     companion object {
         private const val ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
         fun random(size: Int) = ByteArray(size).also { SecureRandom().nextBytes(it) }
@@ -53,19 +45,30 @@ class SessionCrypto(private val seed: ByteArray) {
             require(header.getString("alg") == "ML-DSA-65")
             require(verify(peer, header.getString("key"), "${parts[0]}.${parts[1]}".toByteArray(), unb64(parts[2]))) { "Invalid pairing signature" }
             val body = JSONObject(String(unb64(parts[1])))
-            if (body.optString("type") == "pair") {
-                require(body.getString("to") == peer && body.getString("jti").length in 32..128) { "Invalid pairing invitation" }
-                return body // The issuer enforces monotonic expiry and single use.
+            require(body.optString("type") == "pair" && body.getString("to") == peer && body.getString("jti").length in 32..128) { "Invalid pairing invitation" }
+            return body // The issuer enforces monotonic expiry and single use.
+        }
+        private fun quote(value: String): String = buildString(value.length + 2) {
+            append('"')
+            for (ch in value) {
+                when (ch) {
+                    '"' -> append("\\\"")
+                    '\\' -> append("\\\\")
+                    '\b' -> append("\\b")
+                    '\u000C' -> append("\\f")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
+                }
             }
-            val now = System.currentTimeMillis() / 1000
-            require(body.getLong("exp") + 30 >= now && body.getLong("nbf") - 30 <= now) { "Pairing link expired" }
-            return body
+            append('"')
         }
         fun canonical(value: Any?): String = when (value) {
             null, JSONObject.NULL -> "null"
-            is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") { JSONObject.quote(it) + ":" + canonical(value.get(it)) }
+            is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") { quote(it) + ":" + canonical(value.get(it)) }
             is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { canonical(value.get(it)) }
-            is String -> JSONObject.quote(value).replace("\\/", "/")
+            is String -> quote(value)
             else -> value.toString()
         }
     }

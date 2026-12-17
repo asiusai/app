@@ -57,6 +57,7 @@ class RelayLink(private val scope: CoroutineScope, private val http: OkHttpClien
                             room.socket.send(JSONObject().put("type", if (accept) "admit" else "remove").put("connection", body.getString("connection")).put("sequence", ++room.sequence).toString())
                         }
                         "leave" -> { if (room.members[body.optString("from")] == body.optString("connection")) { room.members.remove(body.getString("from")); onClose?.invoke(body.getString("from"), null) } }
+                        "error" -> { onMessage?.invoke(body) }
                         else -> {
                             val from = body.getString("from")
                             check(if (peer == identity.publicKey) room.members[from] == body.optString("connection") else from == peer) { "Unexpected room sender" }

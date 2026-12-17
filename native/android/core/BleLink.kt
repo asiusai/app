@@ -162,11 +162,9 @@ class BleLink(private val context: Context, private val receive: (String) -> Uni
                 check(runCatching { SessionCrypto.unbase58(peer) }.isSuccess) { "Device identity is unavailable. Check device setup before pairing." }
                 if (!expectedPeer.isNullOrEmpty()) check(peer == expectedPeer) { "Selected Bluetooth device does not match this device" }
                 check(known(peer) || (pairing && status.getBoolean("pairingMode"))) { "Device pairing mode is off. Hold the device button for 3 seconds until the lights blink blue." }
-                val startBond = device.bondState == BluetoothDevice.BOND_NONE && status.getBoolean("pairingMode")
-                if (startBond) check(device.createBond()) { "Could not open the system Bluetooth pairing prompt" }
-                if (startBond || device.bondState == BluetoothDevice.BOND_BONDING) {
+                if (!pairing) check(device.bondState == BluetoothDevice.BOND_BONDED) { "Pair this device over Bluetooth again." }
+                if (device.bondState == BluetoothDevice.BOND_BONDING) {
                     withTimeout(65000) {
-                        delay(500)
                         while (device.bondState == BluetoothDevice.BOND_BONDING) {
                             check(gatt != null) { "Bluetooth connection closed" }
                             delay(200)

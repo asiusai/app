@@ -22,8 +22,11 @@ for (const [source, envelope] of [
   test(`protected recording keys decrypt the ${source} envelope`, async () => {
     const recording = envelope
     const identity = await createStorageIdentity(fromBase64Url(recording.root))
-    const key = await unwrapStorageKey(recording.document.keys[0].grants.find((g) => g.to === recording.recipient) as Parameters<typeof unwrapStorageKey>[0], recording.document.owner, identity)
+    const grant = recording.document.keys[0].grants.find((g) => g.to === recording.recipient) as Parameters<typeof unwrapStorageKey>[0]
+    const key = await unwrapStorageKey(grant, recording.document.owner, identity)
     expect(key).toEqual(fromBase64Url(recording.contentKey))
     expect(identity.storagePublicKey).toBe(recording.storagePublicKey)
+    await expect(unwrapStorageKey({ ...grant, iv: 'AA' }, recording.document.owner, identity)).rejects.toThrow('Invalid storage grant')
+    await expect(unwrapStorageKey({ ...grant, ciphertext: 'AA' }, recording.document.owner, identity)).rejects.toThrow('Invalid storage grant')
   })
 }

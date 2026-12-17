@@ -76,6 +76,8 @@ import Crypto
                     case "leave":
                         let from = try body.string("from")
                         if room.members[from] == body["connection"] as? String { room.members.removeValue(forKey: from); self.onClose?(from, nil) }
+                    case "error":
+                        self.onMessage?(body)
                     default:
                         let from = try body.string("from")
                         try require(peer == identity.publicKey ? room.members[from] == body["connection"] as? String : from == peer, "Unexpected room sender")

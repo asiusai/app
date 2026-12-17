@@ -5,7 +5,6 @@ import { Bluetooth, BluetoothOff, ChevronDown, LoaderCircle } from 'lucide-react
 import { DeviceWorkspace } from './device-workspace.tsx'
 import { NetworkSettings } from './network-page.tsx'
 import { SetupWifi } from './setup-wifi.tsx'
-import { AsiusBluetoothTransport } from './bluetooth.ts'
 import { type AppClient, deviceModelName } from './app-client.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 import { CarLogo, DeviceIndicators, DeviceLinkSummary, IssueBadge, lastConnected } from './device-home.tsx'
@@ -112,7 +111,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
             {selectedBluetoothState?.error ? <BluetoothErrorMessage message={selectedBluetoothState.error} detail={selectedBluetoothState.errorDetail} /> : null}
             {!bluetoothConnected && !selectedBluetoothState?.connecting ? (
               <>
-                {(!bleDevices[to] || (!client.native && !AsiusBluetoothTransport.canReconnect(bleDevices[to]))) && <p className="mt-2 text-xs text-[var(--sheet-muted)]">Select your device to reconnect Bluetooth.</p>}
+                {!bleDevices[to] && <p className="mt-2 text-xs text-[var(--sheet-muted)]">Select your device to reconnect Bluetooth.</p>}
                 <Button variant="primary" className="mt-3 w-full" onClick={retryBluetooth} disabled={!to}>
                   Connect Bluetooth
                 </Button>

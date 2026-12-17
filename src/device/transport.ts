@@ -55,7 +55,8 @@ export abstract class TransportClient {
     return this.sendRaw(JSON.stringify({ type: 'peer', from: this.publicKey, to: wire.to, payload: JSON.stringify(wire) }))
   }
 
-  private async establish(to: string) {
+  /** Open the authenticated session with `to`. sendText also does this. */
+  async establish(to: string) {
     if (this.session.ready(to)) return
     const existing = this.waiting.get(to)
     if (existing) return existing.promise

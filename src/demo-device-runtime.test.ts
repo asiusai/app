@@ -188,8 +188,10 @@ test('demo terminal reaches subscribers, edits device state, and stays isolated 
   try {
     await demo.callMethod(DEMO_DEVICE_PUBLIC_KEY, 'setParams', { params: { DemoDriving: false } })
     await demo.sendEvent(DEMO_DEVICE_PUBLIC_KEY, 'terminal', { action: 'open', sessionId: 'test' })
-    await demo.sendEvent(DEMO_DEVICE_PUBLIC_KEY, 'terminal', { action: 'input', sessionId: 'test', data: btoa('params put IsMetric false\rparams get IsMetric\r') })
+    const input = 'params put IsMetric false\rparams get IsMetric\r'
+    await demo.sendEvent(DEMO_DEVICE_PUBLIC_KEY, 'terminal', { action: 'data', sessionId: 'test', data: btoa(input) })
     expect(output[0].action).toBe('opened')
+    expect(output).toContainEqual({ action: 'ack', sessionId: 'test', bytes: input.length })
     expect(
       output
         .filter((message) => message.action === 'data')

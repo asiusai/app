@@ -777,13 +777,15 @@ export class DemoDevice {
     if (this.terminal?.id !== p.sessionId) throw new Error('Terminal session is closed')
     if (p.action === 'close') {
       this.terminal = undefined
-      send('closed', { exitCode: 0 })
+      send('close', { exitCode: 0 })
       return true
     }
-    if (p.action === 'resize') return true
-    if (p.action !== 'input' || !p.data) throw new Error('Invalid terminal action')
-    const input = new TextDecoder().decode(fromBase64(p.data))
+    if (p.action === 'resize' || p.action === 'ack' || p.action === 'ping') return true
+    if (p.action !== 'data' || !p.data) throw new Error('Invalid terminal action')
+    const bytes = fromBase64(p.data)
+    const input = new TextDecoder().decode(bytes)
     if (input.length + this.terminal.input.length > 16384) throw new Error('Terminal input is too large')
+    send('ack', { bytes: bytes.length })
     for (const char of input) {
       if (!this.terminal) return true
       if (char === '\r' || char === '\n') {
@@ -791,7 +793,7 @@ export class DemoDevice {
         this.terminal.input = ''
         if (line === 'exit') {
           this.terminal = undefined
-          send('closed', { exitCode: 0 })
+          send('close', { exitCode: 0 })
           return true
         }
         let output = ''

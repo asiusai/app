@@ -5,7 +5,6 @@ test('native links accept app routes and reject proxy documents and foreign orig
   expect(nativeLinkPath('https://app.asius.ai/pair#token=abc')).toBe('/pair#token=abc')
   expect(nativeLinkPath('https://app.asius.ai/pair/approve#screen=abc')).toBe('/pair/approve#screen=abc')
   expect(nativeLinkPath('https://app.asius.ai/pair/phone')).toBe('/pair/phone')
-  expect(nativeLinkPath('https://app.asius.ai/pair/qr')).toBe('/pair/qr')
   expect(nativeLinkPath('https://app.asius.ai/3kjfVhjCZQuJfJYAcEEuMNXKEZ73jwENyj7mdm4WtF3M/routes')).toBe('/3kjfVhjCZQuJfJYAcEEuMNXKEZ73jwENyj7mdm4WtF3M/routes')
   for (const url of [
     'https://evil.test/pair',
@@ -16,6 +15,7 @@ test('native links accept app routes and reject proxy documents and foreign orig
     'https://app.asius.ai/%5fcapacitor_http_interceptor_?u=x',
     'https://app.asius.ai//evil.test',
     'https://user@app.asius.ai/pair',
+    'https://app.asius.ai/pair/qr',
   ])
     expect(nativeLinkPath(url)).toBeUndefined()
 })

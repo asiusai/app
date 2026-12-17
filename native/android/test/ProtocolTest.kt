@@ -119,12 +119,26 @@ class ProtocolTest {
         assertEquals(f.getString("plaintext"), String(result!!))
         assertArrayEquals(byteArrayOf(), parser.feed(BleFrames.encode(byteArrayOf(), 20).single()))
     }
-    @Test fun tokensRequireValidSignatureAndExpiry() {
+    private fun signToken(signer: SessionCrypto, data: JSONObject): String {
+        val header = SessionCrypto.b64(JSONObject().put("alg", "ML-DSA-65").put("typ", "JWT").put("key", signer.signingPublicKey).toString().toByteArray())
+        val body = SessionCrypto.b64(data.toString().toByteArray())
+        val message = "$header.$body"
+        return "$message.${SessionCrypto.b64(signer.sign(message.toByteArray()))}"
+    }
+    @Test fun pairingTokensRequireValidSignatureAndClaims() {
         val signer = SessionCrypto(ByteArray(64) { it.toByte() })
-        val data = JSONObject().put("type", "navigation").put("to", signer.publicKey)
-        assertEquals(signer.publicKey, SessionCrypto.verifyToken(signer.token(data, 300), signer.publicKey).getString("to"))
-        assertThrows(IllegalArgumentException::class.java) { SessionCrypto.verifyToken(signer.token(data, -60), signer.publicKey) }
         val other = SessionCrypto(ByteArray(64) { (it + 32).toByte() })
-        assertThrows(IllegalArgumentException::class.java) { SessionCrypto.verifyToken(signer.token(data, 300), other.publicKey) }
+        val valid = JSONObject().put("type", "pair").put("to", signer.publicKey).put("jti", "a".repeat(36))
+        assertEquals(signer.publicKey, SessionCrypto.verifyToken(signToken(signer, valid), signer.publicKey).getString("to"))
+        assertThrows(IllegalArgumentException::class.java) { SessionCrypto.verifyToken(signToken(signer, valid), other.publicKey) }
+        assertThrows(IllegalArgumentException::class.java) { SessionCrypto.verifyToken(signToken(signer, JSONObject().put("type", "navigation").put("to", signer.publicKey).put("jti", "a".repeat(36))), signer.publicKey) }
+        assertThrows(IllegalArgumentException::class.java) { SessionCrypto.verifyToken(signToken(signer, JSONObject().put("type", "pair").put("to", signer.publicKey).put("jti", "short")), signer.publicKey) }
+    }
+    @Test fun canonicalJsonPreservesLiteralBackslashSlashAndControlEscapes() {
+        val value = JSONObject()
+            .put("a/b", "x\\/y")
+            .put("k\\/1", "a/b")
+            .put("ctrl", "\"\\\b\u000C\n\r\t\u0000\u001f")
+        assertEquals("{\"a/b\":\"x\\\\/y\",\"ctrl\":\"\\\"\\\\\\b\\f\\n\\r\\t\\u0000\\u001f\",\"k\\\\/1\":\"a/b\"}", SessionCrypto.canonical(value))
     }
 }

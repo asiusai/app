@@ -16,6 +16,17 @@ export function serviceUrl(service: AuthService, path: string, method: string, s
   if (!origin) throw new Error('Storage is disabled. Use Bluetooth to access the device.')
   const url = new URL(path, origin)
   if (url.origin !== new URL(origin).origin) throw new Error('Invalid service origin')
+  const rawPathname = path.split('?', 1)[0]
+  const hasDotSegment = rawPathname.split('/').some((segment) => {
+    if (segment === '.' || segment === '..') return true
+    try {
+      const decoded = decodeURIComponent(segment)
+      return decoded === '.' || decoded === '..'
+    } catch {
+      return true
+    }
+  })
+  if (hasDotSegment || `${url.pathname}${url.search}` !== path) throw new Error('Noncanonical service path')
   const valid = service === 'navigation' ? method === 'GET' && url.pathname.startsWith('/v1/nav/') : ['GET', 'POST', 'PUT', 'DELETE'].includes(method) && url.pathname.startsWith('/v1/')
   if (!valid) throw new Error('Unsupported authenticated operation')
   return url

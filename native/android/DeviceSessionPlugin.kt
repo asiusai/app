@@ -125,10 +125,11 @@ class DeviceSessionPlugin : Plugin() {
     private suspend fun bondFirst(address: String) {
         val device = context.getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice(address)
         if (device.bondState != BluetoothDevice.BOND_NONE) return
-        // The device also has classic Bluetooth. The public createBond() can bond over BR/EDR, and the
-        // GATT link then fails LE security. Bond on LE, which the Asius service uses.
+        // The device also has classic Bluetooth. Never fall back to classic createBond(), which can
+        // bond over BR/EDR and break LE GATT security. If LE createBond(int) is unavailable, let
+        // the TRANSPORT_LE GATT read of the secured characteristic trigger LE-only bonding instead.
         val started = runCatching { BluetoothDevice::class.java.getMethod("createBond", Int::class.javaPrimitiveType).invoke(device, BluetoothDevice.TRANSPORT_LE) as Boolean }
-            .getOrElse { device.createBond() }
+            .getOrNull() ?: return
         check(started) { "Could not open the system Bluetooth pairing prompt" }
         withTimeout(65000) {
             withTimeout(5000) { while (device.bondState == BluetoothDevice.BOND_NONE) delay(100) }

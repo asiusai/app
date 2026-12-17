@@ -8,7 +8,7 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https',
   },
-  // DeviceSession owns native Bluetooth and GPS. The BLE npm package is web-only.
+  // DeviceSession owns native Bluetooth. Keep only the active Capacitor plugins.
   includePlugins: ['@capacitor/app', '@capacitor/status-bar', '@capacitor/screen-orientation'],
 }
 

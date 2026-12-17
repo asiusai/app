@@ -1,10 +1,11 @@
 import { Bluetooth, LoaderCircle } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { Navigate } from 'react-router'
 import { SettingsField } from './settings-fields.tsx'
 import { Button, Select } from './ui.tsx'
 import type { AppSession } from './use-app-session.ts'
 import { ApproveScreen, ConnectWithPhone } from './screen-pairing-ui.tsx'
-import { parseScreenPairingUrl } from './screen-pairing.ts'
+import { parseScreenPairingUrl, type ScreenPairingRequest } from './screen-pairing.ts'
 import { type BlePairingState, peerDisplayName } from './app-state.ts'
 import type { PairingStage } from './bluetooth-errors.ts'
 import { DeviceLights, SetupSteps, type StepState, StepError, StepStatus } from './setup-steps.tsx'
@@ -12,6 +13,24 @@ import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 
 export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing' | 'connectBluetooth' | 'client' | 'pairPage' | 'location' | 'selectPeer' | 'navigate' | 'to' | 'status' | 'deviceBusy'> }) {
   const { blePairing, connectBluetooth } = session
+  const incomingRequest = useMemo(
+    () => (session.pairPage === 'approve' ? parseScreenPairingUrl(`https://app.asius.ai${session.location.pathname}${session.location.search}${session.location.hash}`) : undefined),
+    [session.pairPage, session.location.pathname, session.location.search, session.location.hash],
+  )
+  const [approvedRequest, setApprovedRequest] = useState<ScreenPairingRequest | undefined>(incomingRequest)
+
+  useEffect(() => {
+    if (session.pairPage !== 'approve') {
+      setApprovedRequest(undefined)
+      return
+    }
+    if (!incomingRequest) return
+    setApprovedRequest(incomingRequest)
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#screen=')) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
+    }
+  }, [session.pairPage, incomingRequest])
+
   const onPaired = (peer: { publicKey: string }) => {
     session.selectPeer(peer.publicKey)
     session.navigate(`/${peer.publicKey}`, { replace: true })
@@ -24,7 +43,7 @@ export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing
     )
   }
   if (session.pairPage === 'approve') {
-    const request = parseScreenPairingUrl(`https://app.asius.ai${session.location.pathname}${session.location.search}${session.location.hash}`)
+    const request = incomingRequest ?? approvedRequest
     const devices = Object.values(session.client.peers).filter((peer) => peer.publicKey !== DEMO_DEVICE_PUBLIC_KEY)
     if (!request)
       return (
@@ -66,7 +85,19 @@ export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing
     )
   }
   if (session.pairPage === 'demo') return null
-  if (!session.client.native || session.pairPage !== 'bluetooth') return <Navigate to="/pair" replace />
+  if (session.pairPage !== 'bluetooth') return <Navigate to="/pair" replace />
+  if (!session.client.native) {
+    return (
+      <div className="setup-page">
+        <p className="app-notice">Bluetooth pairing requires the Asius iOS or Android app. To use this browser, share access by QR code from an app that already has device access.</p>
+        <div className="setup-page-actions">
+          <Button variant="primary" className="w-full" onClick={() => session.navigate('/pair/phone')}>
+            With QR code
+          </Button>
+        </div>
+      </div>
+    )
+  }
   return <BluetoothPairing pairing={blePairing} onSelect={() => void connectBluetooth({ pick: true, startPairing: true }).catch(() => {})} />
 }
 

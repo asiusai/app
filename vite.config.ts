@@ -128,9 +128,6 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       output: {
         chunkFileNames: (chunk) => (chunk.facadeModuleId?.includes('/src/dbc/') ? 'assets/dbc/[name]-[hash].js' : 'assets/[name]-[hash].js'),
-        // Load the BLE client's web implementation with the client itself,
-        // instead of fetching another module at the first connection attempt.
-        manualChunks: (id) => (id.includes('/@capacitor-community/bluetooth-le/') ? 'bluetooth' : undefined),
       },
     },
   },

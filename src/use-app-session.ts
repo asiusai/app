@@ -12,7 +12,6 @@ import { Capacitor } from '@capacitor/core'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { type DeviceTab } from './device-workspace.tsx'
-import { AsiusBluetoothTransport } from './bluetooth.ts'
 import { type AppClient, type TransportState } from './app-client.ts'
 import { bluetoothError } from './bluetooth-errors.ts'
 import { IDENTITY_RESET_STORAGE_KEY, resetClientIdentity, saveClientState } from './client-storage.ts'
@@ -234,8 +233,8 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   )
 
   const retryBluetooth = useCallback(() => {
-    if (!to || bluetoothStates[to]?.connected || bluetoothStates[to]?.connecting) return
-    const canReconnect = !!bleDevices[to] && (client.native || AsiusBluetoothTransport.canReconnect(bleDevices[to]))
+    if (!client.native || !to || bluetoothStates[to]?.connected || bluetoothStates[to]?.connecting) return
+    const canReconnect = !!bleDevices[to]
     void connectBluetooth({ pick: !canReconnect, peer: to }).catch((error) => {
       const failure = bluetoothError(error)
       setBluetoothStates((states) => ({ ...states, [to]: { ...states[to], kind: 'bluetooth', peer: to, connected: false, connecting: false, error: failure.message, errorDetail: failure.detail } }))
@@ -511,7 +510,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
         'app-settings': 'App settings',
       } as Partial<Record<Mode, string>>
     )[mode] ?? ''
-  const bluetoothAvailable = client.native || AsiusBluetoothTransport.available()
+  const bluetoothAvailable = client.native
 
   return {
     settings,

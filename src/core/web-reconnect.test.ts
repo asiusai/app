@@ -193,24 +193,6 @@ describe('automatic internet recovery', () => {
 
   it('sends one encrypted internet echo after five seconds and reconnects only after three more seconds', async () => {
     const h = await harness()
-    const bluetoothMessages: string[] = []
-    const ble = await h.app.createBluetooth(() => ({
-      connected: true,
-      peer: h.options.peer,
-      pick: async () => ({ publicKey: h.options.peer }),
-      reconnect: async () => ({ publicKey: h.options.peer }),
-      send: async (message) => {
-        bluetoothMessages.push(message)
-        return true
-      },
-      close: () => {},
-    }))
-    h.app.attachTransport(ble)
-    // Keep Bluetooth encrypted sends out of this internet-only fixture.
-    ble.sendText = async (_peer, message) => {
-      bluetoothMessages.push(message)
-      return true
-    }
     h.app.configure(h.options)
     await h.ready(1)
     h.state.answer = false
@@ -219,14 +201,11 @@ describe('automatic internet recovery', () => {
     await h.advance(1)
     await waitFor(() => expect(h.echoes).toHaveLength(1))
     for (let i = 0; i < 3; i++) h.app.configure(h.options)
-    ble.onactivity?.(h.options.peer)
     await h.advance(2999)
     expect(h.sockets).toHaveLength(1)
     expect(h.echoes).toHaveLength(1)
-    expect(bluetoothMessages.some((text) => JSON.parse(text).method === 'echo')).toBe(false)
     await h.advance(1)
     await h.ready(2)
-    expect(h.app.transportConnected('bluetooth', h.options.peer)).toBe(true)
   })
 
   it('keeps the socket when the encrypted echo succeeds without regular status updates', async () => {

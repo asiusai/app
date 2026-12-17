@@ -10,6 +10,10 @@ test('device storage overrides stay on secure storage origins', () => {
   expect(serviceUrl('storage', '/v1/owner/recordings', 'GET', 'https://owner.example/').href).toBe('https://owner.example/v1/owner/recordings')
   expect(() => serviceUrl('storage', '/v1/owner/recordings', 'GET', 'http://owner.example')).toThrow('https')
   expect(() => serviceUrl('storage', '//other.example/v1/recordings', 'GET', 'https://owner.example')).toThrow('path')
+  expect(() => serviceUrl('storage', '/v1/owner/./recordings', 'GET', 'https://owner.example')).toThrow('Noncanonical')
+  expect(() => serviceUrl('storage', '/v1/owner/../recordings', 'GET', 'https://owner.example')).toThrow('Noncanonical')
+  expect(() => serviceUrl('storage', '/v1/owner/%2e%2e/recordings', 'GET', 'https://owner.example')).toThrow('Noncanonical')
+  expect(() => serviceUrl('storage', '/v1/owner/%2e/recordings', 'GET', 'https://owner.example')).toThrow('Noncanonical')
   expect(() => serviceUrl('navigation', '/v1/nav/search', 'GET', 'https://owner.example')).toThrow('Only storage')
 })
 

@@ -70,7 +70,7 @@ class DeviceSession private constructor(private val context: Context) {
     private var relayAttempts = 0
     private var messagesReceived = 0L
     private val pending = mutableMapOf<String, Pending>()
-    private val pairings = mutableMapOf<String, CompletableDeferred<JSONObject>>()
+    private val pairings = mutableMapOf<String, Pairing>()
     private val liveStates = LiveStateDecoder()
     private val httpProxy = HttpProxy(
         { peer, method, params -> check(peers.has(peer)); call(peer, method, params, 15000) as JSONObject },
@@ -83,6 +83,10 @@ class DeviceSession private constructor(private val context: Context) {
     private var loop: Job? = null
     var connectionChanged: ((String) -> Unit)? = null
     private data class Pending(val peer: String, val kind: String, val result: CompletableDeferred<Any?>)
+    private data class Pairing(val kind: String, val result: CompletableDeferred<JSONObject>)
+    private fun isStoragePeer(peer: String) = peers.optJSONObject(peer)?.optString("role") == "storage"
+    // Only write apps sync the device clock and serve device HTTP requests (VamOS docs/vamosd.md, "Roles").
+    private fun hasWriteRole(peer: String) = peers.optJSONObject(peer)?.optString("role")?.ifEmpty { "write" } == "write"
     fun hasIdentity() = identity != null || store.exists()
     val publicKey get() = identity?.publicKey ?: ""
     val connectionDescription get(): String {
@@ -101,6 +105,7 @@ class DeviceSession private constructor(private val context: Context) {
     fun setCarActive(value: Boolean) { carActive = value; tick() }
     fun selectPeer(peer: String) {
         check(peers.has(peer)) { "Pair the device on your phone first" }
+        check(!isStoragePeer(peer)) { "This app can view recordings only for this device" }
         configure(JSONObject().put("peer", peer).put("selectPeer", true).put("bluetoothDevices", devices).put("pairing", false).put("relay", relayUrl))
     }
     private fun state(kind: String, connected: Boolean = false, connecting: Boolean = false, peer: String = "", error: String? = null) {
@@ -178,7 +183,7 @@ class DeviceSession private constructor(private val context: Context) {
         val nextRelay = options.optString("relay", relayUrl)
         if (nextRelay != relayUrl) { closeRelay(); relayUrl = nextRelay }
         // QR pairing can open this room before the UI selects its device.
-        if (!relayReady && peers.has(selected) && relay?.connected(selected) == true) {
+        if (!relayReady && peers.has(selected) && !isStoragePeer(selected) && relay?.connected(selected) == true) {
             relayReady = true; relayConnectedAt = SystemClock.elapsedRealtime(); state("web", connected = true)
         }
         if (pairing && !bleBusy) closeBluetooth()
@@ -222,7 +227,7 @@ class DeviceSession private constructor(private val context: Context) {
         phoneSessionOpen = false; active = false
         backgroundService = false
         context.stopService(Intent(context, BackgroundConnectionService::class.java))
-        pairings.values.forEach { it.cancel() }; pairings.clear()
+        pairings.values.forEach { it.result.cancel() }; pairings.clear()
         // A projected car session has its own lifetime and can remain open.
         if (!carActive) { closeBluetooth(); closeRelay() }
         tick()
@@ -241,12 +246,14 @@ class DeviceSession private constructor(private val context: Context) {
             if (!active && SystemClock.elapsedRealtime() - disconnectedAt >= 60000) { closePhoneSession(); return }
         }
         val background = carActive || (phoneSessionOpen && (connectionHolds > 0 || backgroundService))
-        if (active || background) {
+        // A storage app reads recordings from the storage server only. The device refuses its sessions.
+        val wantConnection = (active || background) && !isStoragePeer(selected)
+        if (wantConnection) {
             checkRelayHealth()
             if (relayUrl.isNotEmpty() && selected.isNotEmpty() && relay?.connected(selected) != true && relayOpening == null) scope.launch { runCatching { connect(relayUrl) } }
         } else if (pairings.isEmpty()) closeRelay()
         if (!active && !background) closeBluetooth()
-        if ((active || background) && !pairing && !bleAuthorized && !bleBusy && bleRetry == null && peers.has(selected) && devices.has(selected)) {
+        if (wantConnection && !pairing && !bleAuthorized && !bleBusy && bleRetry == null && peers.has(selected) && devices.has(selected)) {
             scope.launch { runCatching { connectBluetooth(devices.getString(selected), selected, false) } }
         }
         if (bleAuthorized) {
@@ -255,7 +262,7 @@ class DeviceSession private constructor(private val context: Context) {
         }
     }
     private fun checkRelayHealth() {
-        val running = active || carActive || (phoneSessionOpen && (connectionHolds > 0 || backgroundService))
+        val running = !isStoragePeer(selected) && (active || carActive || (phoneSessionOpen && (connectionHolds > 0 || backgroundService)))
         if (!running || !relayReady || pairing || pairings.isNotEmpty() || !peers.has(selected)) { webProbe = null; return }
         if (webProbe?.peer != selected) webProbe = null
         val now = SystemClock.elapsedRealtime()
@@ -273,8 +280,8 @@ class DeviceSession private constructor(private val context: Context) {
         } }
     }
     private fun retryBluetooth() {
-        if (bleRetry != null || bleBusy || bleAuthorized || pairing ||
-            !(active || carActive || (phoneSessionOpen && (connectionHolds > 0 || backgroundService))) || !peers.has(selected) || !devices.has(selected)) return
+        val wantConnection = !isStoragePeer(selected) && (active || carActive || (phoneSessionOpen && (connectionHolds > 0 || backgroundService)))
+        if (bleRetry != null || bleBusy || bleAuthorized || pairing || !wantConnection || !peers.has(selected) || !devices.has(selected)) return
         val delayMs = bleRetryDelay
         bleRetryDelay = (bleRetryDelay * 2).coerceAtMost(5000L)
         bleRetry = scope.launch {
@@ -294,7 +301,7 @@ class DeviceSession private constructor(private val context: Context) {
         link.onClose = { peer, error ->
             peerRevision[peer] = (peerRevision[peer] ?: 0) + 1
             sessions["web"]?.forget(peer)
-            if (ble?.peer != peer) pairings[peer]?.completeExceptionally(IllegalStateException("Room closed"))
+            if (pairings[peer]?.kind == "web") pairings[peer]?.result?.completeExceptionally(IllegalStateException("Room closed"))
             handshakes.remove("web:$peer")?.completeExceptionally(IllegalStateException("Room closed"))
             pending.values.filter { it.kind == "web" && it.peer == peer }.forEach { it.result.completeExceptionally(IllegalStateException("Room closed")) }
             if (peer == selected && relay === link) { relayReady = false; webLastSeen.remove(peer); webProbe = null; state("web", error = error) }
@@ -311,6 +318,7 @@ class DeviceSession private constructor(private val context: Context) {
         check(phoneSessionOpen || carActive) { "Open Asius to connect" }
         if (relayUrl != url) { closeRelay(); relayUrl = url }
         if (selected.isEmpty()) { relayLink(); return }
+        if (isStoragePeer(selected)) return
         if (relay?.connected(selected) == true) return
         relayOpening?.let { it.await(); return }
         val opening = CompletableDeferred<Unit>(); relayOpening = opening
@@ -327,6 +335,7 @@ class DeviceSession private constructor(private val context: Context) {
 
     suspend fun connectBluetooth(address: String, expected: String?, pair: Boolean): JSONObject {
         check(phoneSessionOpen || carActive) { "Open Asius to connect" }
+        if (!pair && !expected.isNullOrEmpty()) check(!isStoragePeer(expected)) { "This app can view recordings only for this device" }
         check(!bleBusy) { "Bluetooth is already connecting" }
         bleBusy = true; bluetoothAttempts++; closeBluetooth()
         val startedAt = SystemClock.elapsedRealtime()
@@ -361,13 +370,16 @@ class DeviceSession private constructor(private val context: Context) {
             }
             val peer = link.peer
             if (pair) {
-                val confirmation = CompletableDeferred<JSONObject>(); pairings[peer] = confirmation
+                val confirmation = CompletableDeferred<JSONObject>()
+                val entry = Pairing("bluetooth", confirmation)
+                pairings[peer] = entry
                 try {
                     send(peer, JSONObject().put("type", "ble-pair-request").put("publicKey", publicKey).put("storagePublicKey", recordingKeys!!.publicKey).put("id", UUID.randomUUID().toString()).put("label", "Android app").toString(), "bluetooth", true)
                     withTimeout(20000) { confirmation.await() }
-                } finally { pairings.remove(peer) }
+                } finally { if (pairings[peer] === entry) pairings.remove(peer) }
             } else {
                 check(peers.has(peer)) { "Pair this device before connecting" }
+                check(!isStoragePeer(peer)) { "This app can view recordings only for this device" }
                 request(peer, JSONObject().put("type", "ble-session"), "bluetooth", 10000, true)
             }
             check(ble === link && link.connected && peers.has(peer)) { "Bluetooth connection was replaced" }
@@ -419,13 +431,15 @@ class DeviceSession private constructor(private val context: Context) {
         when (message.optString("type")) {
             "pair-response" -> {
                 val confirmation = pairings[from] ?: return
+                if (confirmation.kind != kind) return
                 check(message.getString("publicKey") == from)
-                val peer = JSONObject().put("publicKey", from).put("label", message.optString("name").ifEmpty { "Device" }).put("deviceType", message.optString("deviceType"))
-                peers.put(from, peer); persist(); confirmation.complete(peer); emit("paired", JSONObject().put("peer", peer))
+                val role = message.optString("role").takeIf { it in setOf("write", "read", "storage") } ?: "write"
+                val peer = JSONObject().put("publicKey", from).put("label", message.optString("name").ifEmpty { "Device" }).put("deviceType", message.optString("deviceType")).put("role", role)
+                peers.put(from, peer); persist(); confirmation.result.complete(peer); emit("paired", JSONObject().put("peer", peer))
             }
             "ble-error" -> {
                 val error = DeviceRpcException.from(message.opt("error"))
-                pairings[from]?.completeExceptionally(error)
+                if (pairings[from]?.kind == kind) pairings[from]?.result?.completeExceptionally(error)
                 emit("pairError", JSONObject().put("from", from).put("message", error.message).put("code", error.code ?: JSONObject.NULL))
             }
             "event" -> {
@@ -435,7 +449,7 @@ class DeviceSession private constructor(private val context: Context) {
                 val event = JSONObject().put("name", name).put("payload", payload).put("from", from).put("receivedAt", System.currentTimeMillis())
                 if (name == "liveState" && peers.has(from)) {
                     latest[from] = event
-                    httpProxy.update(from, (payload as? JSONObject)?.optJSONArray("httpRequests"), scope)
+                    if (hasWriteRole(from)) httpProxy.update(from, (payload as? JSONObject)?.optJSONArray("httpRequests"), scope)
                     val label = (payload as? JSONObject)?.optString("deviceName")
                     if (!label.isNullOrBlank() && peers.getJSONObject(from).optString("label") != label) { peers.getJSONObject(from).put("label", label); persist() }
                 }
@@ -511,7 +525,7 @@ class DeviceSession private constructor(private val context: Context) {
         .put("bluetooth", bleAuthorized && ble?.peer == peer)
         .put("internet", relayReady && webLastSeen[peer]?.let { SystemClock.elapsedRealtime() - it < 12000 } == true)
     suspend fun probeInternet(peer: String) {
-        if (!relayReady || !peers.has(peer)) return
+        if (!relayReady || !peers.has(peer) || isStoragePeer(peer)) return
         request(peer, JSONObject().put("jsonrpc", "2.0").put("method", "echo").put("params", JSONObject().put("message", "car")), "web", 5000)
     }
     suspend fun pair(token: String): JSONObject {
@@ -521,13 +535,15 @@ class DeviceSession private constructor(private val context: Context) {
         check(valid.getString("type") == "pair")
         openRelayRoom(peer, valid.getString("jti"))
         check(!pairings.containsKey(peer)) { "Pairing is already in progress" }
-        val confirmation = CompletableDeferred<JSONObject>(); pairings[peer] = confirmation
+        val confirmation = CompletableDeferred<JSONObject>()
+        val entry = Pairing("web", confirmation)
+        pairings[peer] = entry
         try {
             check(send(peer, JSONObject().put("type", "pair-request").put("publicKey", publicKey).put("storagePublicKey", recordingKeys!!.publicKey).put("pairToken", token).put("label", "Android app").toString(), "web"))
             return withTimeout(20000) { confirmation.await() }
-        } finally { pairings.remove(peer) }
+        } finally { if (pairings[peer] === entry) pairings.remove(peer) }
     }
-    fun cancelPair(peer: String) { pairings.remove(peer)?.cancel() }
+    fun cancelPair(peer: String) { pairings.remove(peer)?.result?.cancel() }
     suspend fun authenticatedRequest(service: String, path: String, method: String, body: String?, storageOrigin: String? = null): JSONObject =
         (authenticatedHttp ?: error("App identity is not loaded")).request(service, path, method, body, requestedStorageOrigin = storageOrigin)
     fun forget(peer: String) {
@@ -538,7 +554,7 @@ class DeviceSession private constructor(private val context: Context) {
         persist()
     }
     private fun syncClock(peer: String) {
-        if (!peers.has(peer)) return
+        if (!hasWriteRole(peer)) return
         val now = SystemClock.elapsedRealtime()
         if (now - (clockSyncs[peer] ?: -60000) < 60000) return
         clockSyncs[peer] = now
@@ -552,7 +568,9 @@ class DeviceSession private constructor(private val context: Context) {
         sessions[kind]?.clear()
         handshakes.filterKeys { it.startsWith("$kind:") }.values.forEach { it.completeExceptionally(IllegalStateException("$kind connection closed")) }
         handshakes.keys.removeAll { it.startsWith("$kind:") }
-        pending.values.filter { it.kind == kind }.forEach { it.result.completeExceptionally(IllegalStateException("$kind connection closed")) } }
+        pending.values.filter { it.kind == kind }.forEach { it.result.completeExceptionally(IllegalStateException("$kind connection closed")) }
+        pairings.values.filter { it.kind == kind }.forEach { it.result.completeExceptionally(IllegalStateException("$kind connection closed")) }
+    }
     private fun closeRelay() {
         val link = relay; relay = null; relayReady = false; webProbe = null; webLastSeen.clear(); link?.close()
         relayOpening?.cancel(); relayOpening = null; rejectPending("web")
@@ -563,7 +581,7 @@ class DeviceSession private constructor(private val context: Context) {
         blePingId = ""; val link = ble; ble = null; bleAuthorized = false; link?.close(); rejectPending("bluetooth"); state("bluetooth", peer = link?.peer ?: selected)
     }
     fun close(kind: String? = null) {
-        if (kind == null) { loop?.cancel(); loop = null; latest.clear(); lastSeen.clear(); clockSyncs.clear(); pairings.values.forEach { it.cancel() }; pairings.clear() }
+        if (kind == null) { loop?.cancel(); loop = null; latest.clear(); lastSeen.clear(); clockSyncs.clear(); pairings.values.forEach { it.result.cancel() }; pairings.clear() }
         if (kind != "bluetooth") closeRelay()
         if (kind != "web") closeBluetooth()
     }

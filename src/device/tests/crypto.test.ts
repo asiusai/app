@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Address } from '../helpers.ts'
-import { fromBase64Url, base58ToBytes, bytesToBase58, decodeJWT, generateKeypair, publicKeyFromPrivateKey, signJWT, verifyJWT } from '../crypto.ts'
+import { fromBase64Url, base58ToBytes, bytesToBase58, decodeJWT, generateKeypair, publicKeyFromPrivateKey } from '../crypto.ts'
+import { createIdentity, signIdentityToken, verifyPairingInvitation } from '../session.ts'
 
 import fixture from '../../../native/android/fixtures/protocol.json'
 
@@ -29,39 +30,18 @@ describe('device crypto', () => {
     expect(Address.safeParse('z'.repeat(44)).success).toBe(false)
   })
 
-  test('signs, decodes, and verifies identity JWTs', async () => {
-    const keys = await generateKeypair()
-    const token = await signJWT({ identity: keys.publicKey }, keys.privateKey)
+  test('verifies signed pairing invitations and rejects malformed or foreign tokens', async () => {
+    const device = await createIdentity()
+    const other = await createIdentity()
+    const jti = crypto.randomUUID()
+    const token = await signIdentityToken(device, { type: 'pair', to: device.publicKey, jti }, 300)
+    const foreign = await signIdentityToken(other, { type: 'pair', to: device.publicKey, jti }, 300)
 
-    expect(token).toBeString()
-    expect(decodeJWT(token!)).toMatchObject({ identity: keys.publicKey })
-    expect(await verifyJWT(token!, keys.publicKey)).toMatchObject({ identity: keys.publicKey })
-  })
-
-  test('rejects a token with a substituted public key', async () => {
-    const keys = await generateKeypair(), other = await generateKeypair()
-    const token = await signJWT({ identity: keys.publicKey }, keys.privateKey)
-    const foreign = await signJWT({ identity: keys.publicKey }, other.privateKey)
-    expect(await verifyJWT(foreign!, keys.publicKey)).toBeUndefined()
-    expect(await verifyJWT(token!, keys.publicKey)).toBeDefined()
-  })
-
-  test('rejects malformed JWTs', async () => {
-    const keys = await generateKeypair()
-
+    expect(decodeJWT(token)).toMatchObject({ type: 'pair', to: device.publicKey, jti })
+    expect(await verifyPairingInvitation(token, device.publicKey)).toMatchObject({ type: 'pair', to: device.publicKey, jti })
+    expect(await verifyPairingInvitation(foreign, device.publicKey)).toBeUndefined()
+    expect(await verifyPairingInvitation(token, other.publicKey)).toBeUndefined()
     expect(decodeJWT('not-a-token')).toBeUndefined()
-    expect(await verifyJWT('not.a.jwt', keys.publicKey)).toBeUndefined()
-  })
-
-  test('rejects JWTs signed by a different key or outside their validity window', async () => {
-    const signer = await generateKeypair()
-    const other = await generateKeypair()
-    const validToken = await signJWT({ identity: signer.publicKey }, signer.privateKey)
-    const expiredToken = await signJWT({ identity: signer.publicKey }, signer.privateKey, -31)
-    const futureToken = await signJWT({ identity: signer.publicKey }, signer.privateKey, { notBeforeOffsetSeconds: 31 })
-
-    expect(await verifyJWT(validToken!, other.publicKey)).toBeUndefined()
-    expect(await verifyJWT(expiredToken!, signer.publicKey)).toBeUndefined()
-    expect(await verifyJWT(futureToken!, signer.publicKey)).toBeUndefined()
+    expect(await verifyPairingInvitation('not.a.jwt', device.publicKey)).toBeUndefined()
   })
 })

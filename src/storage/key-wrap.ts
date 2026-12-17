@@ -36,9 +36,12 @@ export async function wrapStorageKey(folderKey: Uint8Array, owner: string, keyId
 export async function unwrapStorageKey(wrapped: StorageGrant, owner: string, identity: Pick<StorageIdentity, 'publicKey' | 'storageKey'>) {
   if (wrapped.v !== STORAGE_PROTOCOL || wrapped.to !== identity.publicKey || wrapped.from !== owner || wrapped.alg !== 'XWING-HKDF-SHA384-A256GCM') throw new Error('Invalid storage grant')
   const { ciphertext, ...header } = wrapped
+  const iv = fromBase64Url(wrapped.iv)
+  const encrypted = fromBase64Url(ciphertext)
+  if (iv.length !== 12 || encrypted.length !== 48) throw new Error('Invalid storage grant')
   const shared = xwing.decapsulate(fromBase64Url(wrapped.kem), identity.storageKey)
   const key = await wrappingKey(shared, owner, wrapped.keyId, wrapped.from, wrapped.to)
-  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(fromBase64Url(wrapped.iv)), additionalData: text(canonical({ ...header, owner })) }, key, bytes(fromBase64Url(ciphertext)))
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(iv), additionalData: text(canonical({ ...header, owner })) }, key, bytes(encrypted))
   if (plain.byteLength !== 32) throw new Error('Invalid storage key length')
   return new Uint8Array(plain)
 }

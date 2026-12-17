@@ -131,14 +131,20 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(try parser.feed(BleFrames.encode(Data(), frameBytes: 20)[0]), Data())
         XCTAssertThrowsError(try BleFrames.encode(Data(count: BleFrames.maximumMessage + 1), frameBytes: 20))
     }
-    func testTokenSignatureExpiryAndAudienceClaims() throws {
+    private func signToken(_ signer: SessionCrypto, claims: SessionObject) throws -> String {
+        let header = SessionCrypto.b64(Data(try json(["alg": "ML-DSA-65", "typ": "JWT", "key": signer.signingPublicKey]).utf8))
+        let message = header + "." + SessionCrypto.b64(Data(try json(claims).utf8))
+        return message + "." + SessionCrypto.b64(try signer.sign(Data(message.utf8)))
+    }
+    func testPairingTokenVerification() throws {
         let signer = try SessionCrypto(); let other = try SessionCrypto()
-        let claims: SessionObject = ["type": "navigation", "aud": "asius-navigation", "identity": signer.publicKey]
-        let token = try signer.token(claims, lifetime: 60, now: 100)
-        let verified = try SessionCrypto.verifyToken(token, peer: signer.publicKey, now: 120)
-        XCTAssertEqual(verified["identity"] as? String, signer.publicKey)
-        XCTAssertEqual(verified["aud"] as? String, "asius-navigation")
-        XCTAssertThrowsError(try SessionCrypto.verifyToken(token, peer: signer.publicKey, now: 200))
-        XCTAssertThrowsError(try SessionCrypto.verifyToken(token, peer: other.publicKey, now: 120))
+        let jti = String(repeating: "a", count: 36)
+        let token = try signToken(signer, claims: ["type": "pair", "to": signer.publicKey, "jti": jti])
+        let verified = try SessionCrypto.verifyToken(token, peer: signer.publicKey)
+        XCTAssertEqual(verified["to"] as? String, signer.publicKey)
+        XCTAssertEqual(verified["jti"] as? String, jti)
+        XCTAssertThrowsError(try SessionCrypto.verifyToken(token, peer: other.publicKey))
+        XCTAssertThrowsError(try SessionCrypto.verifyToken(try signToken(signer, claims: ["type": "navigation", "to": signer.publicKey, "jti": jti]), peer: signer.publicKey))
+        XCTAssertThrowsError(try SessionCrypto.verifyToken(try signToken(signer, claims: ["type": "pair", "to": signer.publicKey, "jti": "short"]), peer: signer.publicKey))
     }
 }

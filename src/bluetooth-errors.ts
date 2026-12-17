@@ -22,7 +22,7 @@ export const pairingModeOffError = (detail = 'pairing mode is off') => new Bluet
 
 /**
  * A message and pairing stage for a Bluetooth failure. Device errors match on their JSON-RPC code (VamOS docs/vamosd.md).
- * The other patterns match platform errors from Web Bluetooth, Android, and iOS, which have no stable codes.
+ * The other patterns match platform errors from Android and iOS, which have no stable codes.
  */
 export const bluetoothError = (error: unknown, phase?: string, pairingMode?: boolean): BluetoothConnectionError => {
   if (error instanceof BluetoothConnectionError) return error

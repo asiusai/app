@@ -3,18 +3,10 @@ import { fromBase64, toBase64 } from '../base64'
 
 const IDENTITY_BYTES = 32
 const IDENTITY_LENGTH = 44
-const JWT_LEEWAY_SECONDS = 30
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 const BASE58 = new Map([...BASE58_ALPHABET].map((char, index) => [char, index]))
 
-const textEncoder = new TextEncoder()
 const textDecoder = new TextDecoder()
-
-type SignJWTOptions = {
-  expiresInSeconds?: number
-  notBeforeOffsetSeconds?: number
-  issuedAtSeconds?: number
-}
 
 export const toBase64Url = (data: Uint8Array | string) => toBase64(data).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
 
@@ -69,7 +61,6 @@ export const generateKeypair = async () => {
   return { publicKey, privateKey }
 }
 
-export const publicKeyFromPrivateKeyAsync = (privateKey: string) => publicKeyFromPrivateKey(privateKey)
 export const signingPublicKeyFromPrivateKey = (privateKey: string) => {
   const key = signingKeyFromRoot(fromBase64Url(privateKey))
   try {
@@ -78,27 +69,10 @@ export const signingPublicKeyFromPrivateKey = (privateKey: string) => {
     key.secretKey.fill(0)
   }
 }
+
 export const publicKeyFromPrivateKey = async (privateKey: string) => {
   try {
     return identityFromPublic(fromBase64Url(signingPublicKeyFromPrivateKey(privateKey)))
-  } catch {
-    return undefined
-  }
-}
-
-export const generateSecret = () => bytesToBase58(crypto.getRandomValues(new Uint8Array(IDENTITY_BYTES)))
-
-export const signJWT = async (data: object, privateKey: string, options: number | SignJWTOptions = 3600) => {
-  try {
-    const expiresInSeconds = typeof options === 'number' ? options : (options.expiresInSeconds ?? 3600)
-    const notBeforeOffsetSeconds = typeof options === 'number' ? 0 : (options.notBeforeOffsetSeconds ?? 0)
-    const now = typeof options === 'number' ? Math.floor(Date.now() / 1000) : (options.issuedAtSeconds ?? Math.floor(Date.now() / 1000))
-    const header = { alg: 'ML-DSA-65', typ: 'JWT', key: signingPublicKeyFromPrivateKey(privateKey) }
-    const payload = { ...data, iat: now, nbf: now + notBeforeOffsetSeconds, exp: now + expiresInSeconds }
-    const signingInput = `${toBase64Url(JSON.stringify(header))}.${toBase64Url(JSON.stringify(payload))}`
-    const signature = await signMLDSA65(textEncoder.encode(signingInput), privateKey)
-
-    return `${signingInput}.${toBase64Url(signature)}`
   } catch {
     return undefined
   }
@@ -110,27 +84,6 @@ export const decodeJWT = (token: string) => {
     const [_, payload] = parts
 
     return JSON.parse(textDecoder.decode(fromBase64Url(payload)))
-  } catch {
-    return undefined
-  }
-}
-
-export const verifyJWT = async (token: string, publicKey: string) => {
-  try {
-    const parts = token.split('.')
-    if (parts.length !== 3) return undefined
-    const [header, payload, signature] = parts
-
-    const decodedHeader = JSON.parse(textDecoder.decode(fromBase64Url(header)))
-    const decoded = decodeJWT(token)
-    if (!decoded || decodedHeader.alg !== 'ML-DSA-65' || typeof decodedHeader.key !== 'string') return undefined
-
-    const now = Math.floor(Date.now() / 1000)
-    if (typeof decoded.exp !== 'number' || typeof decoded.nbf !== 'number') return undefined
-    if (decoded.exp + JWT_LEEWAY_SECONDS < now) return undefined
-    if (decoded.nbf - JWT_LEEWAY_SECONDS > now) return undefined
-
-    return (await verifyMLDSA65(fromBase64Url(signature), textEncoder.encode(`${header}.${payload}`), publicKey, decodedHeader.key)) ? decoded : undefined
   } catch {
     return undefined
   }

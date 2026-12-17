@@ -93,6 +93,10 @@ export class SecureSession {
     const channel = this.active.get(peer)
     return !!channel && this.usable(channel)
   }
+  /** The id of the active session with `peer`. Both sides derive it from the signed handshake. */
+  sessionId(peer: string) {
+    return this.active.get(peer)?.sid
+  }
   private usable(channel: Channel, extra = 0) {
     return this.now() - channel.started < 86_400_000 && Math.max(channel.tx, channel.rx) < (1 << 20) - 1 && channel.bytesUsed + extra <= 2 ** 30
   }

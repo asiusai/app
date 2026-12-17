@@ -7,13 +7,9 @@ export {
   decodeJWT,
   fromBase64Url,
   generateKeypair,
-  generateSecret,
   parseJSON,
   publicKeyFromPrivateKey,
-  publicKeyFromPrivateKeyAsync,
-  signJWT,
   toBase64Url,
-  verifyJWT,
 } from './crypto.ts'
 
 export const Address = z.string().refine((value) => {
@@ -39,7 +35,6 @@ const ErrorMessage = z.object({
 
 export const Message = z.discriminatedUnion('type', [PeerMessage, ErrorMessage])
 
-export const IdentityToken = z.object({ iat: z.number().optional(), nbf: z.number().optional(), exp: z.number().optional(), identity: Address })
 export const PairingToken = z.object({
   jti: z.string().min(32).max(128),
   iat: z.number().optional(),

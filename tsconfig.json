@@ -11,7 +11,7 @@
     "allowJs": true,
     "noEmit": true,
     "strict": true,
-    "types": ["bun", "vite/client", "vite-plugin-pwa/client", "vite-plugin-pwa/pwa-assets", "web-bluetooth", "geojson"],
+    "types": ["bun", "vite/client", "vite-plugin-pwa/client", "vite-plugin-pwa/pwa-assets", "geojson"],
     "skipLibCheck": true,
     "incremental": true
   },
