@@ -1,6 +1,8 @@
 import { Database, MonitorSmartphone, RefreshCw, Smartphone, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { asiusSharingKeys, type AsiusSharingKeys, shareWithAsius } from './asius-sharing.ts'
 import type { AppRole } from './device-methods.ts'
+import { SHARE_DATA_DESCRIPTION } from './settings-format.tsx'
 import { Button, Select } from './ui.tsx'
 
 type AuthorizedPeer = { publicKey: string; label?: string; createdAt?: number; role: AppRole }
@@ -10,6 +12,12 @@ const COMPACT_ROLES = [
   { value: 'read' as const, label: 'Read' },
   { value: 'storage' as const, label: 'Storage' },
 ]
+
+/** The Asius mark in the current text color. */
+const AsiusMark = ({ size }: { size: number }) => <span aria-hidden="true" className="asius-mark" style={{ width: size, height: size }} />
+
+/** This app first, then Asius, then the other apps by key. */
+const rank = (peer: AuthorizedPeer, self: string, asius?: string) => (peer.publicKey === self ? 0 : peer.publicKey === asius ? 1 : 2)
 
 export const AuthorizedApps = ({
   appPublicKey,
@@ -26,6 +34,7 @@ export const AuthorizedApps = ({
   onSelfRoleChange: () => void
 }) => {
   const [peers, setPeers] = useState<AuthorizedPeer[]>()
+  const [sharing, setSharing] = useState<AsiusSharingKeys>()
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -38,15 +47,20 @@ export const AuthorizedApps = ({
     setPeers(undefined)
     setConfirming(undefined)
     setError('')
+    // Without sharing keys from the storage server, Asius is an ordinary row and the share button stays hidden.
+    const keys = asiusSharingKeys().catch(() => undefined)
     try {
       const result = (await callMethod('getAuthorizedPeers')) as { peers: AuthorizedPeer[] }
-      if (request === generation.current) setPeers([...result.peers].sort((a, b) => a.publicKey.localeCompare(b.publicKey)))
+      const loaded = await keys
+      if (request !== generation.current) return
+      setSharing(loaded)
+      setPeers([...result.peers].sort((a, b) => rank(a, appPublicKey, loaded?.sharingPublicKey) - rank(b, appPublicKey, loaded?.sharingPublicKey) || a.publicKey.localeCompare(b.publicKey)))
     } catch (error) {
       if (request === generation.current) setError(error instanceof Error ? error.message : String(error))
     } finally {
       if (request === generation.current) setLoading(false)
     }
-  }, [callMethod])
+  }, [appPublicKey, callMethod])
 
   useEffect(() => {
     void refresh()
@@ -89,6 +103,24 @@ export const AuthorizedApps = ({
     }
   }
 
+  const share = async () => {
+    if (!sharing) return
+    setBusy(true)
+    setError('')
+    try {
+      await shareWithAsius(callMethod, sharing)
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error))
+      return
+    } finally {
+      setBusy(false)
+    }
+    // The device list is the source of truth: Asius appears there and the button goes away.
+    await refresh()
+  }
+
+  const asiusListed = !!sharing && !!peers?.some((peer) => peer.publicKey === sharing.sharingPublicKey)
+
   return (
     <section aria-label="Authorized apps" className="settings-field">
       <div className="-my-2 flex items-center justify-between">
@@ -111,27 +143,33 @@ export const AuthorizedApps = ({
           ) : null}
           {peers?.map((peer) => {
             const isSelf = peer.publicKey === appPublicKey
-            const name = isSelf ? 'This app' : nameForPeer(peer)
+            const isAsius = !isSelf && peer.publicKey === sharing?.sharingPublicKey
+            const name = isSelf ? 'This app' : isAsius ? 'Asius' : nameForPeer(peer)
             const Icon = ROLE_ICONS[peer.role]
             return (
               <div key={peer.publicKey} className="border-b border-(--sheet-border) last:border-b-0">
-                <div className="flex min-h-15 items-center gap-2.5 py-2">
-                  <span className="app-row-icon shrink-0">
-                    <Icon size={20} />
+                <div className="flex min-h-15 items-center gap-3 py-2">
+                  <span className="authorized-app-tile" data-kind={isSelf ? 'self' : isAsius ? 'asius' : undefined}>
+                    {isAsius ? <AsiusMark size={17} /> : <Icon size={18} aria-hidden="true" />}
                   </span>
-                  <span className="app-row-label min-w-0 flex-1 truncate">{name}</span>
-                  {/* The device refuses a change that leaves no app with full access. */}
-                  <Select<AppRole>
-                    ariaLabel={`Access for ${name}`}
-                    className="app-select-compact"
-                    value={peer.role}
-                    disabled={busy}
-                    onChange={(role) => void changeRole(peer.publicKey, role)}
-                    options={COMPACT_ROLES}
-                  />
+                  <span className="app-row-text">
+                    <span className="app-row-label truncate">{name}</span>
+                    {isSelf ? <span className="app-row-description">In use now</span> : isAsius ? <span className="app-row-description">Reads your uploaded recordings</span> : null}
+                  </span>
+                  {/* Asius keeps the storage role. The device refuses a change that leaves no app with full access. */}
+                  {isAsius ? null : (
+                    <Select<AppRole>
+                      ariaLabel={`Access for ${name}`}
+                      className="app-select-compact"
+                      value={peer.role}
+                      disabled={busy}
+                      onChange={(role) => void changeRole(peer.publicKey, role)}
+                      options={COMPACT_ROLES}
+                    />
+                  )}
                   <Button
-                    aria-label={`Unpair ${name}`}
-                    title={`Unpair ${name}`}
+                    aria-label={isAsius ? 'Stop sharing with Asius' : `Unpair ${name}`}
+                    title={isAsius ? 'Stop sharing with Asius' : `Unpair ${name}`}
                     variant="icon"
                     className="-mr-2 shrink-0 text-(--sheet-muted) hover:text-(--sheet-red)"
                     onClick={() => setConfirming(peer.publicKey)}
@@ -143,14 +181,18 @@ export const AuthorizedApps = ({
                 {confirming === peer.publicKey ? (
                   <div className="grid gap-3 pb-3.5">
                     <p className="settings-hint text-[13px]">
-                      {isSelf ? 'Revoke this app’s access and forget this device? You will need to pair again to reconnect.' : `Revoke access for ${name}? It will need to pair again to use this device.`}
+                      {isSelf
+                        ? 'Revoke this app’s access and forget this device? You will need to pair again to reconnect.'
+                        : isAsius
+                          ? 'Stop sharing with Asius? Asius can no longer read your uploaded recordings.'
+                          : `Revoke access for ${name}? It will need to pair again to use this device.`}
                     </p>
                     <div className="grid grid-cols-2 gap-3">
                       <Button variant="secondary" onClick={() => setConfirming(undefined)} disabled={busy}>
                         Cancel
                       </Button>
                       <Button variant="danger" onClick={() => void unpair(peer.publicKey)} disabled={busy}>
-                        {busy ? 'Unpairing…' : 'Unpair'}
+                        {busy ? (isAsius ? 'Stopping…' : 'Unpairing…') : isAsius ? 'Stop sharing' : 'Unpair'}
                       </Button>
                     </div>
                   </div>
@@ -159,6 +201,14 @@ export const AuthorizedApps = ({
             )
           })}
           {peers?.length === 0 ? <p className="py-5 text-center text-sm text-(--sheet-muted)">No authorized apps reported.</p> : null}
+        </div>
+      ) : null}
+      {peers && sharing && !asiusListed ? (
+        <div className="grid gap-2">
+          <Button variant="secondary" className="w-full" onClick={() => void share()} disabled={busy}>
+            <AsiusMark size={16} /> {busy ? 'Sharing…' : 'Share with Asius'}
+          </Button>
+          <p className="settings-hint text-center text-[13px]">{SHARE_DATA_DESCRIPTION}</p>
         </div>
       ) : null}
     </section>

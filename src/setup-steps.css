@@ -278,7 +278,12 @@
   display: grid;
   gap: 8px;
   margin-top: auto;
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom));
+}
+/* A step page under a page header fills the rest of the scroll area, so its actions stay in view. */
+.app-content > .setup-page {
+  flex: 1 0 auto;
+  min-height: 0;
 }
 .setup-page-mark {
   display: grid;
@@ -293,6 +298,34 @@
 /* A QR code or scanner inside a step. */
 .setup-step-media {
   margin-top: 10px;
+}
+/* A small icon button at the right of a step title, for example Copy link. */
+.setup-step-action {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.setup-step.has-action .setup-step-body {
+  padding-right: 32px;
+}
+.copy-link-button.app-icon-button[data-copied] {
+  color: var(--sheet-green, #3ee08f);
+}
+.copy-link-status {
+  position: absolute;
+  right: 100%;
+  white-space: nowrap;
+  color: var(--sheet-muted, #8b9391);
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+.copy-link-status[data-visible] {
+  opacity: 1;
+}
+.copy-link-status[data-tone='error'] {
+  color: var(--sheet-red, #ff6b6b);
 }
 /* A step page nested in another step page fills the rest of it. */
 .setup-page .setup-page {

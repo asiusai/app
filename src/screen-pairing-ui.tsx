@@ -1,7 +1,7 @@
 import { LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { AppClient, AppPeer } from './app-client.ts'
-import { PairingQRCode, QRScanner } from './pairing-qr.tsx'
+import { CopyLinkButton, PairingQRCode, QRScanner } from './pairing-qr.tsx'
 import { approveScreenPairing, parseScreenPairingUrl, ScreenPairingSession, type ScreenPairingRequest, type ScreenPairingState, screenPairingUrl } from './screen-pairing.ts'
 import { SetupSteps, StepError, StepStatus } from './setup-steps.tsx'
 import { RolePicker } from './access-roles.tsx'
@@ -33,6 +33,7 @@ export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPa
             title: 'Scan this code',
             detail: 'Hold the paired phone over the code.',
             state: failed ? 'error' : phase === 'connecting' ? 'done' : phase === 'waiting' ? 'active' : 'todo',
+            action: request && phase === 'waiting' ? <CopyLinkButton url={screenPairingUrl(request)} /> : undefined,
             children:
               phase === 'opening' ? (
                 <StepStatus busy>Connecting to the internet</StepStatus>

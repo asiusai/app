@@ -7,7 +7,7 @@ import { deviceErrorMessage } from './device-errors.ts'
 import { OnboardingStatus, ProgramOnboarding, type OnboardingPage } from './device-methods.ts'
 import { SHARE_DATA_DESCRIPTION } from './settings-format.tsx'
 import { DeviceLights } from './setup-steps.tsx'
-import { setAsiusSharing } from './asius-sharing.ts'
+import { shareWithAsius } from './asius-sharing.ts'
 import { Button, ToggleRow } from './ui.tsx'
 import './onboarding.css'
 
@@ -235,7 +235,7 @@ export function SetupFlow({
         setBusy(true)
         setError('')
         try {
-          await setAsiusSharing((method, params) => client.callMethod(device, method, params), true)
+          await shareWithAsius((method, params) => client.callMethod(device, method, params))
         } catch (failure) {
           setError(deviceErrorMessage(failure))
           return

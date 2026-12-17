@@ -7,7 +7,7 @@ type Room = {
   ws: WebSocket
   ready: boolean
   opening: Promise<void>
-  cancel(): void
+  cancel(reason?: string): void
   sequence: number
   members: Map<string, string>
   invitation?: string
@@ -59,9 +59,9 @@ export class RelayClient extends TransportClient {
       ws,
       ready: false,
       opening,
-      cancel: () => {
+      cancel: (reason = 'Room closed') => {
         clearTimeout(timer)
-        reject(new Error('Room closed'))
+        reject(new Error(reason))
       },
       sequence: 0,
       members: new Map(),
@@ -71,11 +71,13 @@ export class RelayClient extends TransportClient {
     this.rooms.set(peer, room)
     let signing = false,
       delivery = Promise.resolve()
+    // A browser cannot read why the relay refused a socket. Before admission the usual cause is an offline device or an expired code.
+    const refused = handoff ? 'The pairing code is no longer open. Show a new QR code and scan it again.' : 'Could not reach the device over the internet. Check that the device is online, then try again.'
     ws.onclose = () => {
-      if (this.rooms.get(peer) === room) this.closeRoom(peer)
+      if (this.rooms.get(peer) === room) this.closeRoom(peer, room.ready ? undefined : refused)
     }
     ws.onerror = () => {
-      if (this.rooms.get(peer) === room) this.closeRoom(peer)
+      if (this.rooms.get(peer) === room) this.closeRoom(peer, room.ready ? undefined : refused)
     }
     ws.onmessage = (event) => {
       const next = delivery
@@ -136,11 +138,11 @@ export class RelayClient extends TransportClient {
     room.ws.send(JSON.stringify({ ...message, connection, sequence: ++room.sequence }))
     return true
   }
-  closeRoom = (peer: string) => {
+  closeRoom = (peer: string, reason?: string) => {
     const room = this.rooms.get(peer)
     if (!room) return
     this.rooms.delete(peer)
-    room.cancel()
+    room.cancel(reason)
     this.forgetPeer(peer)
     for (const member of room.members.keys()) this.forgetPeer(member)
     room.ws.close(1000)

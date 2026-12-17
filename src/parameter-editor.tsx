@@ -73,6 +73,7 @@ function ParameterRow({ client, device, entry, disabled, onSaved }: Props & { en
   const [error, setError] = useState('')
   const writing = useRef(false)
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset the draft when the device value changes
   useEffect(() => {
     setDraft(undefined)
     setError('')

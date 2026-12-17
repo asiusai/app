@@ -1,8 +1,9 @@
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
 import scannerWasm from 'zxing-wasm/reader/zxing_reader.wasm?url'
 import QRCode from 'qrcode'
+import { Check, Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Button } from './ui.tsx'
+import { Button, IconButton } from './ui.tsx'
 import { blankPoster } from './blank-poster.ts'
 
 export const QRScanner = ({ onUrl, caption = 'Scan the QR code' }: { onUrl: (url: string) => boolean; caption?: string }) => {
@@ -98,7 +99,34 @@ export const QRScanner = ({ onUrl, caption = 'Scan the QR code' }: { onUrl: (url
   )
 }
 
-export const PairingQRCode = ({ url, showUrl = true }: { url: string; showUrl?: boolean }) => {
+/** Copies a link without showing it: a check and a short note confirm the copy. */
+export const CopyLinkButton = ({ url }: { url: string }) => {
+  const [status, setStatus] = useState<'idle' | 'copied' | 'error'>('idle')
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const copy = async () => {
+    clearTimeout(timer.current)
+    try {
+      await navigator.clipboard.writeText(url)
+      setStatus('copied')
+    } catch {
+      setStatus('error')
+    }
+    timer.current = setTimeout(() => setStatus('idle'), 2000)
+  }
+  return (
+    <span className="relative flex items-center">
+      <span role="status" className="copy-link-status" data-tone={status === 'error' ? 'error' : undefined} data-visible={status !== 'idle' || undefined}>
+        {status === 'copied' ? 'Copied' : status === 'error' ? 'Could not copy' : ''}
+      </span>
+      <IconButton label="Copy link" onClick={() => void copy()} className="copy-link-button" data-copied={status === 'copied' || undefined}>
+        {status === 'copied' ? <Check size={17} aria-hidden="true" /> : <Copy size={17} aria-hidden="true" />}
+      </IconButton>
+    </span>
+  )
+}
+
+export const PairingQRCode = ({ url }: { url: string }) => {
   const [dataUrl, setDataUrl] = useState('')
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -117,11 +145,10 @@ export const PairingQRCode = ({ url, showUrl = true }: { url: string; showUrl?: 
     }
   }, [url])
   return (
-    <div className="grid justify-items-center gap-3">
+    <div className="grid justify-items-center">
       <div className="grid aspect-square w-full max-w-72 place-items-center overflow-hidden rounded-xl bg-white">
         {dataUrl ? <img className="size-full" src={dataUrl} alt="Pairing QR code" /> : <span className="p-4 text-sm text-[var(--sheet-dim)]">{failed ? 'Could not create QR code. Reload and try again.' : 'Creating QR code...'}</span>}
       </div>
-      {showUrl ? <div className="w-full break-all rounded-[14px] bg-[var(--sheet-panel)] p-3 font-mono text-[0.7rem] text-[var(--sheet-muted)]">{url}</div> : null}
     </div>
   )
 }

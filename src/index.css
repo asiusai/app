@@ -398,6 +398,31 @@ select.settings-input {
     color: var(--sheet-muted, #8b9391);
     font-size: 14px;
   }
+  /* Authorized apps: this app and Asius get colored tiles. */
+  .authorized-app-tile {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    background: var(--sheet-raised, #1b1e1e);
+    color: var(--sheet-muted, #8b9391);
+  }
+  .authorized-app-tile[data-kind='self'] {
+    background: color-mix(in srgb, var(--sheet-blue, #55a2ff) 18%, transparent);
+    color: var(--sheet-blue, #55a2ff);
+  }
+  .authorized-app-tile[data-kind='asius'] {
+    background: var(--sheet-text, #f2f4f3);
+    color: var(--sheet-bg, #070808);
+  }
+  .asius-mark {
+    display: inline-block;
+    flex: none;
+    background: currentColor;
+    mask: url('/asius-logo.svg') center / contain no-repeat;
+  }
   .app-row-chevron {
     flex: none;
     color: var(--sheet-dim, #4f5655);

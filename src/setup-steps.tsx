@@ -10,6 +10,8 @@ export type SetupStep = {
   state?: StepState
   /** Status, error, or controls that belong to this step. */
   children?: ReactNode
+  /** A small icon button at the right of the title. */
+  action?: ReactNode
 }
 
 /** Numbered instruction steps. The app highlights the steps it knows are current. */
@@ -19,7 +21,7 @@ export function SetupSteps({ steps, label }: { steps: SetupStep[]; label: string
       {steps.map((step, index) => {
         const state = step.state ?? 'todo'
         return (
-          <li key={index} className={`setup-step is-${state}`} aria-current={state === 'active' ? 'step' : undefined}>
+          <li key={index} className={`setup-step is-${state}${step.action ? ' has-action' : ''}`} aria-current={state === 'active' ? 'step' : undefined}>
             <span className="setup-step-badge" aria-hidden="true">
               {state === 'done' ? <Check size={14} strokeWidth={3} /> : state === 'error' ? '!' : index + 1}
             </span>
@@ -31,6 +33,7 @@ export function SetupSteps({ steps, label }: { steps: SetupStep[]; label: string
               {step.detail ? <p className="setup-step-detail">{step.detail}</p> : null}
               {step.children}
             </div>
+            {step.action ? <div className="setup-step-action">{step.action}</div> : null}
           </li>
         )
       })}
