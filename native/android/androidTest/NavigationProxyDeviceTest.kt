@@ -13,6 +13,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 /** Opt-in bench test. Block only the device navigation HTTPS endpoint before running. */
 @RunWith(AndroidJUnit4::class)
@@ -28,13 +29,13 @@ class NavigationProxyDeviceTest {
                 while (!withContext(Dispatchers.Main) { session.connection(expected).optBoolean("bluetooth") }) delay(250)
             }
             val forwarded = mutableSetOf<String>()
-            @Volatile var latestNavigation: JSONObject? = null
+            val latestNavigation = AtomicReference<JSONObject?>(null)
             val remove = withContext(Dispatchers.Main) {
                 assertEquals(expected, session.selectedPeer)
                 session.observe { event ->
                     if (event.optString("from") == expected && event.optString("name") == "liveState") {
                         val payload = event.optJSONObject("payload")
-                        payload?.optJSONObject("navigation")?.let { latestNavigation = it }
+                        payload?.optJSONObject("navigation")?.let { latestNavigation.set(it) }
                         val ids = payload?.optJSONArray("httpRequests")
                         if (ids != null) for (i in 0 until ids.length()) forwarded.add(ids.getString(i))
                     }
@@ -42,12 +43,12 @@ class NavigationProxyDeviceTest {
             }
             suspend fun rpc(method: String, params: JSONObject? = null) = withContext(Dispatchers.Main) { session.call(expected, method, params, 45000) }
             suspend fun navState(): JSONObject = withTimeout(10000) {
-                while (latestNavigation == null) delay(100)
-                latestNavigation!!
+                while (latestNavigation.get() == null) delay(100)
+                latestNavigation.get()!!
             }
             suspend fun route(previousRevision: String? = null): JSONObject = withTimeout(95000) {
                 while (true) {
-                    val state = latestNavigation
+                    val state = latestNavigation.get()
                     if (state != null && state.optString("status") == "ready" && state.optString("revision") != previousRevision) return@withTimeout state
                     if (state != null) assertNotEquals(state.toString(), "error", state.optString("status"))
                     delay(500)
