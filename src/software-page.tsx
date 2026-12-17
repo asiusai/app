@@ -237,10 +237,28 @@ function ProgramCard({ session }: { session: Session }) {
   )
 }
 
+/** Plain text for a VamOS update. A committed update is the running system, so it gets no line. */
+export const osUpdateText = (update: { state?: string | null; version?: string | null }) => {
+  const name = `VamOS ${update.version ?? 'update'}`
+  switch (update.state) {
+    case 'writing':
+      return `Installing ${name}…`
+    case 'verified':
+      return `${name} is installed but not active yet.`
+    case 'ready':
+      return `${name} starts at the next restart.`
+    case 'failed':
+      return `${name} failed to install.`
+    default:
+      return undefined
+  }
+}
+
 /** VamOS version, update status, and factory reset. */
 function SystemUpdate({ session }: { session: Session }) {
   const { deviceHome, busyRestricted } = session
   const osUpdate = deviceHome.osUpdate ?? undefined
+  const updateText = osUpdate ? osUpdateText(osUpdate) : undefined
   const [resetState, setResetState] = useState('')
   const [resetError, setResetError] = useState('')
   const progress = typeof osUpdate?.progress === 'number' && ['writing', 'verified', 'ready'].includes(osUpdate.state ?? '') ? Math.round(osUpdate.progress) : undefined
@@ -269,12 +287,7 @@ function SystemUpdate({ session }: { session: Session }) {
         {icon(HardDrive)}
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium">VamOS {deviceHome.osVersion || ''}</div>
-          {osUpdate?.state ? (
-            <div className="mt-0.5 truncate text-sm text-[var(--sheet-muted)]">
-              Update {osUpdate.version ? `${osUpdate.version} ` : ''}
-              {osUpdate.phase || osUpdate.state}
-            </div>
-          ) : null}
+          {updateText ? <div className="mt-0.5 truncate text-sm text-[var(--sheet-muted)]">{updateText}</div> : null}
         </div>
       </div>
       {progress !== undefined && progress < 100 ? (
