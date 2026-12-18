@@ -529,55 +529,44 @@ export default function NavigationHome({ client, device, home, active, camera, s
         </div>
       </div>
       <HomeSheet sidebar={sidebar}>
-        {error && !searchOpen ? (
+        {/* A route preview without routes shows only Refresh routes, not the error text. */}
+        {error && !searchOpen && !(draft && !draft.routes) ? (
           <p className="navigation-error" role="alert">
             {error}
           </p>
         ) : null}
         {draft ? (
+          // The size of the route card: the personality row below stays in view.
           <div className="navigation-route-preview" aria-label="Route preview">
-            <div className="navigation-preview-heading">
-              <div>
-                <strong>{draft.destination.name}</strong>
-                <small>{draft.destination.address}</small>
-              </div>
-              <Button className="icon-frame" aria-label="Cancel route preview" disabled={busy && !!draft.routes} onClick={cancelPreview}>
-                <X size={20} />
-              </Button>
+            <div className="navigation-preview-info">
+              <strong>{draft.destination.name}</strong>
+              {selectedPreview ? (
+                <span aria-live="polite">
+                  <b>{durationLabel(selectedPreview.duration)}</b> · <b>{distanceLabel(selectedPreview.distance, metric)}</b> · <b>{formatTime(new Date(now + selectedPreview.duration * 1000))}</b>
+                </span>
+              ) : !draft.routes && busy ? (
+                <span role="status">
+                  <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> Finding routes...
+                </span>
+              ) : (
+                <span>{draft.destination.address}</span>
+              )}
             </div>
-            {!draft.routes && busy ? (
-              <p className="navigation-preview-loading" role="status">
-                <LoaderCircle size={18} className="animate-spin" />
-                Finding routes...
-              </p>
+            {error ? (
+              <Button variant="secondary" className="navigation-refresh" aria-label="Refresh routes" title="Refresh routes" disabled={busy} onClick={() => void choose(draft.destination)}>
+                <RotateCw size={16} aria-hidden="true" />
+                {draft.routes ? null : 'Refresh'}
+              </Button>
             ) : null}
-            {selectedPreview ? (
-              <div className="navigation-preview-summary" aria-live="polite">
-                <div>
-                  <strong>{durationLabel(selectedPreview.duration)}</strong>
-                  Drive
-                </div>
-                <div>
-                  <strong>{distanceLabel(selectedPreview.distance, metric)}</strong>
-                  {selectedPreview.legs?.[0]?.summary ? `via ${selectedPreview.legs[0].summary}` : 'Distance'}
-                </div>
-                <div>
-                  <strong>{formatTime(new Date(now + selectedPreview.duration * 1000))}</strong>
-                  Arrive
-                </div>
-              </div>
-            ) : null}
-            <div className="navigation-preview-actions">
-              {error ? (
-                <Button disabled={busy} onClick={() => void choose(draft.destination)}>
-                  Refresh routes
-                </Button>
-              ) : null}
+            {draft.routes || !error ? (
               <Button className="navigation-go" disabled={busy || !draft.routes || !home.connected} onClick={() => void start()}>
                 {busy && draft.routes ? 'Starting...' : started ? 'Go' : 'Send to car'}
                 <ArrowRight size={16} aria-hidden="true" />
               </Button>
-            </div>
+            ) : null}
+            <Button className="navigation-preview-cancel icon-frame" aria-label="Cancel route preview" disabled={busy && !!draft.routes} onClick={cancelPreview}>
+              <X size={18} />
+            </Button>
           </div>
         ) : mapDestination ? (
           <div className="navigation-active">

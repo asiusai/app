@@ -7,8 +7,9 @@
   display: none;
 }
 .navigation-home {
-  /* The 2 px top padding of .home-top plus the stage height. */
-  --home-top-height: calc(min(54svh, 480px) + 2px);
+  /* The sheet always shows this much below the stage (after its 12 px margin): search with recents, a route preview, or the route card. */
+  --home-sheet-peek: 156px;
+  --home-top-height: max(40svh, calc(100svh - var(--device-header-height) - 12px - var(--home-sheet-peek) - var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))));
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
@@ -401,55 +402,71 @@
 }
 
 /* Route preview and active route. */
-.navigation-route-preview,
 .navigation-active {
   display: grid;
-  gap: 14px;
-}
-.navigation-preview-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: 12px;
 }
-.navigation-preview-heading > div {
+/* The route preview and the route card take the height of search with recents, so the personality row never moves. */
+.navigation-home .navigation-route-preview,
+.navigation-home .navigation-trip-summary {
+  min-height: 77px;
+}
+/* One card the size of the route card: name and trip facts, then Refresh or Go, and close. */
+.navigation-home .navigation-route-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 16px;
+  border-radius: 18px;
+  background: var(--sheet-raised);
+}
+.navigation-preview-info {
   display: grid;
+  flex: 1;
+  gap: 2px;
   min-width: 0;
 }
-.navigation-preview-heading strong {
-  font-size: 26px;
+.navigation-preview-info strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 18px;
   font-weight: 700;
-  letter-spacing: -0.045em;
-  line-height: 1.1;
+  letter-spacing: -0.03em;
 }
-.navigation-preview-heading small {
-  margin-top: 4px;
+.navigation-preview-info span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--sheet-muted);
-  font-size: 14px;
+  font-size: 13px;
 }
-.navigation-preview-heading > button {
+.navigation-preview-info span[role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.navigation-route-preview .navigation-go {
+  flex: none;
+}
+.navigation-preview-info b {
+  color: var(--sheet-text);
+  font-weight: 650;
+}
+.navigation-preview-cancel {
   display: grid;
   place-items: center;
   flex: none;
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: var(--sheet-raised);
+  background: var(--sheet-bg);
 }
-.navigation-preview-loading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  color: var(--sheet-muted);
-}
-.navigation-preview-summary,
 .navigation-trip-facts {
   display: flex;
   gap: 18px;
   min-width: 0;
 }
-.navigation-preview-summary > div,
 .navigation-trip-facts > div {
   display: grid;
   min-width: 0;
@@ -457,7 +474,6 @@
   font-size: 12px;
   font-weight: 600;
 }
-.navigation-preview-summary strong,
 .navigation-trip-facts strong {
   white-space: nowrap;
   color: var(--sheet-text);
@@ -473,9 +489,12 @@
 .navigation-trip-facts .navigation-trip-arrival {
   color: #3ee08f;
 }
-.navigation-preview-actions {
-  display: grid;
-  gap: 8px;
+.navigation-refresh.app-button {
+  flex: none;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
 }
 .navigation-go {
   justify-self: start;

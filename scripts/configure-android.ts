@@ -97,6 +97,9 @@ if (!manifest.includes('androidx.car.app.category.FEATURE_CLUSTER')) {
     '<category android:name="androidx.car.app.category.NAVIGATION"/>\n        <category android:name="androidx.car.app.category.FEATURE_CLUSTER"/>',
   )
 }
+if (!manifest.includes('androidx.car.app.theme')) {
+  manifest = manifest.replace('<service android:name=".car.AsiusCarAppService"', '<meta-data android:name="androidx.car.app.theme" android:resource="@style/AsiusCarTheme" />\n    <service android:name=".car.AsiusCarAppService"')
+}
 const drawableDirectory = new URL('../android/app/src/main/res/drawable/', import.meta.url)
 await mkdir(drawableDirectory, { recursive: true })
 await copyFile(new URL('../native/android/ic_stat_asius.xml', import.meta.url), new URL('ic_stat_asius.xml', drawableDirectory))
@@ -128,7 +131,10 @@ for (const dependency of [
   'implementation "com.mapbox.maps:android-ndk27:11.32.0"',
   'implementation "com.squareup.okhttp3:okhttp:4.12.0"',
   'implementation "org.bouncycastle:bcprov-jdk18on:1.83"',
+  // Android Auto live video. 150.7871.09 (2026-11-26); its AAR ships no R8 rules (see proguard-rules.pro).
+  'implementation "io.github.webrtc-sdk:android:150.7871.09"',
   'testImplementation "org.json:json:20240303"',
+  'androidTestImplementation "androidx.car.app:app-testing:1.7.0"',
 ])
   if (!gradle.includes(dependency)) gradle = gradle.replace('dependencies {', `dependencies {\n    ${dependency}`)
 await writeFile(gradlePath, gradle)

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android Auto accents in the app's colors: blue actions, green for engaged. -->
+    <style name="AsiusCarTheme">
+        <item name="carColorPrimary">#368CFF</item>
+        <item name="carColorPrimaryDark">#368CFF</item>
+        <item name="carColorSecondary">#17C55B</item>
+        <item name="carColorSecondaryDark">#17C55B</item>
+    </style>
+</resources>

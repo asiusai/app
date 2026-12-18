@@ -17,6 +17,7 @@ class CarDemo(private val request: suspend (String, Map<String, String>) -> JSON
         NavPoint(58.3957, 26.7491).json().put("name", "Estonian National Museum").put("address", "Muuseumi tee 2, Tartu"),
     )
     var metric = true
+    var personality = 1
     var preview: JSONObject? = null; private set
     var route = emptyList<NavPoint>(); private set
     val active get() = destination != null
@@ -95,6 +96,7 @@ class CarDemo(private val request: suspend (String, Map<String, String>) -> JSON
         val moving = active && travelled < distances.last()
         return CarDeviceState(true, "Demo - no device connected", if (moving) "Simulated driving" else "Simulated stop",
             "Demo software", "Simulated device status", emptyList(), metric,
-            if (moving) (12 * if (metric) 3.6 else 2.236936).roundToInt() else 0, null)
+            if (moving) (12 * if (metric) 3.6 else 2.236936).roundToInt() else 0, personality,
+            engaged = moving, driver = if (moving) CarDriverState(true, 0, 0.0) else null)
     }
 }

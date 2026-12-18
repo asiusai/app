@@ -2,11 +2,13 @@ package ai.asius.app.car
 
 import ai.asius.app.core.NavPoint
 import ai.asius.app.core.CarCameraUpdates
+import ai.asius.app.core.CarRoute
+import ai.asius.app.core.CarModelOverlay
 import android.animation.ValueAnimator
+import android.content.Context
 import android.graphics.*
 import android.os.SystemClock
 import android.view.Surface
-import androidx.car.app.CarContext
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import com.mapbox.bindgen.Value
@@ -20,29 +22,41 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.*
 
-/** Native Standard renderer on the host surface. Car templates still own search and guidance. */
+/** The app's Home map on the host surface: same map style, route, markers, and driving display. Car templates still own search and guidance. */
 @OptIn(MapboxExperimental::class)
-class CarMap(private val controller: CarController, private val context: CarContext, private val cluster: Boolean = false) : SurfaceCallback {
+class CarMap(private val controller: CarController, private val context: Context, private val cluster: Boolean = false) : SurfaceCallback {
     private var surface: Surface? = null
     private var renderer: MapSurface? = null
     private var width = 0
     private var height = 0
     private var density = 1f
     private var visible = Rect()
+    private var stable = Rect()
     private var following = true
     private var followTask: Job? = null
     private var lastPosition: NavPoint? = null
     private var displayedPosition: NavPoint? = null
     private var positionAnimation: ValueAnimator? = null
     private var lastPeer = ""
-    private var routeKey = ""
+    private var routePoints: List<NavPoint>? = null
+    private var routePreview: JSONObject? = null
+    private var route: CarRoute? = null
+    private var routeProgress = -1.0
+    private var destinationKey = ""
     private val cameraUpdates = CarCameraUpdates()
     private var cameraInitialized = false
-    private var night: Boolean? = null
+    private var styleUri: String? = null
+    private var video: CarLiveVideo? = null
+    private var paused = false
+    private var modelState: org.json.JSONObject? = null
+    private var modelCamera = -1
+    private var zoomOffset = 0.0
+    private var videoRenderer: CarVideoRenderer? = null
     private var ready = false
     private var released = false
     private var hud: BitmapWidget? = null
     private var hudKey = ""
+    private val hudPainter by lazy { CarHud(context) }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     override fun onSurfaceAvailable(container: SurfaceContainer) {
@@ -51,34 +65,55 @@ class CarMap(private val controller: CarController, private val context: CarCont
         surface = container.surface; width = container.width; height = container.height
         density = container.dpi / 160f
         val target = surface?.takeIf { it.isValid } ?: return
+        if (video != null) startVideo(target) else createMap(target)
+    }
+    private fun createMap(target: Surface) {
         CarMapResources.install(context)
         val options = MapInitOptions.getDefaultMapOptions(context).toBuilder()
             .contextMode(ContextMode.SHARED).pixelRatio(density).build()
         val position = controller.state.position ?: lastPosition?.takeIf { lastPeer == controller.peer } ?: controller.state.lastKnownPosition
-        val initialCamera = CameraOptions.Builder().zoom(if (position == null) 1.0 else 16.8).pitch(if (position == null) 0.0 else 50.0)
+        val initialCamera = CameraOptions.Builder().zoom(if (position == null) 1.0 else 16.0).pitch(0.0)
             .apply { position?.let { center(Point.fromLngLat(it.longitude, it.latitude)); bearing(it.heading ?: 0.0) } }.build()
         val mapSurface = MapSurface(context, target, MapInitOptions(context, mapOptions = options, cameraOptions = initialCamera, styleUri = null))
         renderer = mapSurface
         mapSurface.surfaceCreated(); mapSurface.surfaceChanged(width, height); mapSurface.onStart()
-        mapSurface.mapboxMap.loadStyle(Style.STANDARD) { style ->
-            if (renderer !== mapSurface || released) return@loadStyle
-            style.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value(false))
-            style.setStyleImportConfigProperty("basemap", "showTransitLabels", Value(false))
-            style.setStyleImportConfigProperty("basemap", "show3dFacades", Value(true))
-            style.addStyleSource("asius-route", value("""{"type":"geojson","data":{"type":"FeatureCollection","features":[]}}"""))
-            style.addStyleLayer(value("""{"id":"asius-route-halo","type":"line","source":"asius-route","slot":"middle","layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#eef7ff","line-width":10,"line-emissive-strength":1}}"""), null)
-            style.addStyleLayer(value("""{"id":"asius-route-line","type":"line","source":"asius-route","slot":"middle","layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#3084ff","line-width":6,"line-emissive-strength":1}}"""), null)
+        loadStyle(mapSurface)
+    }
+    /** The app's Dark map style, by day and by night (product decision 2026-12-18: dark only, no light map for now). */
+    private fun loadStyle(mapSurface: MapSurface) {
+        val uri = STYLE
+        styleUri = uri; ready = false
+        routePoints = null; routePreview = null; routeProgress = -1.0; destinationKey = ""
+        mapSurface.mapboxMap.loadStyle(uri) { style ->
+            if (renderer !== mapSurface || released || styleUri != uri) return@loadStyle
+            // These styles default to the globe, and Mapbox cannot fit a route preview on the globe.
+            style.setStyleProjection(value("""{"name":"mercator"}"""))
+            // As on Home: the whole route dark, the part ahead of the car blue.
+            style.addStyleSource("asius-route", value("""{"type":"geojson","lineMetrics":true,"data":$EMPTY}"""))
+            style.addStyleLayer(value("""{"id":"asius-route","type":"line","source":"asius-route","layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#293f66","line-width":10}}"""), null)
+            style.addStyleLayer(value("""{"id":"asius-route-ahead","type":"line","source":"asius-route","layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#4e9eff","line-width":6}}"""), null)
             style.addImage("asius-arrow", arrowBitmap())
-            style.addImage("asius-last-position", lastPositionBitmap())
-            style.addStyleSource("asius-position", value("""{"type":"geojson","data":{"type":"FeatureCollection","features":[]}}"""))
-            style.addStyleLayer(value("""{"id":"asius-position","type":"symbol","source":"asius-position","layout":{"icon-image":["case",["get","stale"],"asius-last-position","asius-arrow"],"icon-size":0.65,"icon-allow-overlap":true,"icon-ignore-placement":true,"icon-rotation-alignment":"map","icon-pitch-alignment":"viewport","icon-rotate":["get","heading"]},"paint":{"icon-emissive-strength":1}}"""), null)
-            ready = true; draw()
+            style.addImage("asius-dot", dotBitmap(Color.rgb(54, 140, 255)))
+            style.addImage("asius-last-position", dotBitmap(Color.rgb(142, 142, 147)))
+            style.addImage("asius-destination", destinationBitmap())
+            style.addStyleSource("asius-destination", value("""{"type":"geojson","data":$EMPTY}"""))
+            style.addStyleLayer(value("""{"id":"asius-destination","type":"symbol","source":"asius-destination","layout":{"icon-image":"asius-destination","icon-size":0.65,"icon-allow-overlap":true,"icon-ignore-placement":true}}"""), null)
+            style.addStyleSource("asius-position", value("""{"type":"geojson","data":$EMPTY}"""))
+            style.addStyleLayer(value("""{"id":"asius-position","type":"symbol","source":"asius-position","layout":{"icon-image":["case",["get","stale"],"asius-last-position",["get","directed"],"asius-arrow","asius-dot"],"icon-size":0.65,"icon-allow-overlap":true,"icon-ignore-placement":true,"icon-rotation-alignment":"map","icon-pitch-alignment":"map","icon-rotate":["get","heading"]}}"""), null)
+            ready = true; hudKey = ""; draw()
         }
     }
     override fun onSurfaceDestroyed(container: SurfaceContainer) { destroySurface() }
     override fun onVisibleAreaChanged(area: Rect) { visible = Rect(area); cameraUpdates.invalidate(); draw() }
-    override fun onStableAreaChanged(area: Rect) { visible = Rect(area); cameraUpdates.invalidate(); draw() }
+    /** The driving display uses the stable area, so it does not jump while host cards animate. */
+    override fun onStableAreaChanged(area: Rect) { stable = Rect(area); draw() }
     fun follow() { followTask?.cancel(); following = true; cameraUpdates.reset(); draw() }
+    /** The + and - buttons. While following, the map keeps following at the new zoom. */
+    fun zoom(step: Int) {
+        val map = renderer?.mapboxMap ?: return
+        if (following) { zoomOffset = (zoomOffset + step).coerceIn(-5.0, 3.0); cameraUpdates.invalidate(); draw() }
+        else map.easeTo(CameraOptions.Builder().zoom((map.cameraState.zoom + step).coerceIn(3.0, 19.0)).build(), MapAnimationOptions.Builder().duration(300).build())
+    }
     private fun pauseFollowing() {
         following = false; followTask?.cancel()
         cameraUpdates.reset()
@@ -95,29 +130,44 @@ class CarMap(private val controller: CarController, private val context: CarCont
         renderer?.mapboxMap?.scaleBy(scaleFactor.toDouble(), ScreenCoordinate(if (focusX < 0) width / 2.0 else focusX.toDouble(), if (focusY < 0) height / 2.0 else focusY.toDouble()), MapAnimationOptions.Builder().duration(0).build())
     }
     fun draw() {
-        val map = renderer?.mapboxMap ?: return
-        if (!ready || released) return
+        if (released) return
+        if (video != null) {
+            // The speed limit still comes from the route while the camera shows.
+            if (controller.route !== routePoints || controller.preview !== routePreview) {
+                routePoints = controller.route; routePreview = controller.preview; route = CarRoute(controller.route, controller.preview)
+            }
+            if (videoRenderer != null && !cluster) { updateHud(false); updateModel() }
+            return
+        }
+        val mapSurface = renderer ?: return
+        val map = mapSurface.mapboxMap
+        if (released) return
+        if (!ready) return
         if (lastPeer != controller.peer) {
             lastPeer = controller.peer; lastPosition = null; displayedPosition = null
-            map.setStyleSourceProperty("asius-position", "data", value("""{"type":"FeatureCollection","features":[]}"""))
+            map.setStyleSourceProperty("asius-position", "data", value(EMPTY))
             positionAnimation?.cancel(); followTask?.cancel(); following = true; cameraUpdates.reset()
-        }
-        if (night != context.isDarkMode) {
-            night = context.isDarkMode
-            map.setStyleImportConfigProperty("basemap", "lightPreset", Value(if (night == true) "night" else "day"))
         }
         val current = controller.state.position
         val previous = lastPosition
         lastPosition = current ?: lastPosition ?: controller.state.lastKnownPosition
         val position = current ?: lastPosition
         val route = controller.route
-        val nextRoute = route.joinToString(";") { "${it.longitude},${it.latitude}" }
-        if (nextRoute != routeKey) {
-            routeKey = nextRoute
-            val data = if (route.size < 2) """{"type":"FeatureCollection","features":[]}""" else JSONObject()
-                .put("type", "Feature").put("properties", JSONObject())
-                .put("geometry", JSONObject().put("type", "LineString").put("coordinates", JSONArray(route.map { JSONArray(listOf(it.longitude, it.latitude)) }))).toString()
-            map.setStyleSourceProperty("asius-route", "data", value(data))
+        if (route !== routePoints || controller.preview !== routePreview) {
+            if (route !== routePoints) {
+                val data = if (route.size < 2) EMPTY else JSONObject()
+                    .put("type", "Feature").put("properties", JSONObject())
+                    .put("geometry", JSONObject().put("type", "LineString").put("coordinates", JSONArray(route.map { JSONArray(listOf(it.longitude, it.latitude)) }))).toString()
+                map.setStyleSourceProperty("asius-route", "data", value(data))
+            }
+            routePoints = route; routePreview = controller.preview
+            this.route = CarRoute(route, controller.preview); routeProgress = -1.0
+        }
+        val destination = controller.state.destination
+        val nextDestination = destination?.let { "${it.longitude},${it.latitude}" }.orEmpty()
+        if (nextDestination != destinationKey) {
+            destinationKey = nextDestination
+            map.setStyleSourceProperty("asius-destination", "data", value(if (destination == null) EMPTY else point(destination, JSONObject()).toString()))
         }
         if (current == null && position != null) {
             positionAnimation?.cancel(); displayedPosition = position; updatePosition(position)
@@ -127,16 +177,22 @@ class CarMap(private val controller: CarController, private val context: CarCont
             val area = if (visible.isEmpty) Rect(0, 0, width, height) else visible
             val navigating = controller.state.instruction != null
             val preview = controller.state.destination != null && !controller.state.started && route.size > 1
-            val key = "$position:$area:$navigating:$preview:${if (preview) routeKey else ""}"
+            val key = "$position:$area:$navigating:$preview:${if (preview) System.identityHashCode(route) else 0}"
             // Frequent telemetry must not cancel the return from a distant zoom.
             val duration = cameraUpdates.next(key, SystemClock.uptimeMillis(), cameraInitialized)
             if (duration != null) {
-                val insets = EdgeInsets(area.top.toDouble() + if (navigating) area.height() * 0.28 else 0.0, area.left.toDouble(), (height - area.bottom).toDouble(), (width - area.right).toDouble())
-                val camera = if (preview) map.cameraForCoordinates(route.map { Point.fromLngLat(it.longitude, it.latitude) }, CameraOptions.Builder().bearing(0.0).pitch(0.0).build(), EdgeInsets(64.0, 64.0, 64.0, 64.0), 16.5, null)
-                else CameraOptions.Builder().center(Point.fromLngLat(position.longitude, position.latitude)).bearing(position.heading ?: 0.0)
-                    .zoom(if (navigating) 16.8 else 16.2).pitch(if (navigating) 50.0 else 40.0).padding(insets).build()
-                if (!cameraInitialized) { map.setCamera(camera); cameraInitialized = true }
-                else map.easeTo(camera, MapAnimationOptions.Builder().duration(duration).build())
+                val move = { camera: CameraOptions ->
+                    if (!cameraInitialized) { map.setCamera(camera); cameraInitialized = true }
+                    else map.easeTo(camera, MapAnimationOptions.Builder().duration(duration).build())
+                }
+                val left = area.left.toDouble(); val right = (width - area.right).toDouble(); val bottom = (height - area.bottom).toDouble()
+                // The whole route in the visible area. The callback waits until the map knows its size.
+                // Mapbox adds the camera padding to the fit padding, so the follow padding must not stay.
+                if (preview) map.cameraForCoordinates(route.map { Point.fromLngLat(it.longitude, it.latitude) }, CameraOptions.Builder().bearing(0.0).pitch(0.0).padding(EdgeInsets(0.0, 0.0, 0.0, 0.0)).build(),
+                    EdgeInsets(area.top + 48.0, left + 48.0, bottom + 48.0, right + 48.0), 16.5, null) { camera -> if (renderer === mapSurface && following) move(camera) }
+                // As in Google Maps: the car in the middle of the free map right of the host's cards, and while guiding, low in it to show more road ahead.
+                else move(CameraOptions.Builder().center(Point.fromLngLat(position.longitude, position.latitude)).bearing(position.heading ?: 0.0)
+                    .zoom((if (navigating) 16.5 else 16.0) + zoomOffset).pitch(0.0).padding(EdgeInsets(area.top + if (navigating) area.height() * 0.36 else 0.0, left, bottom, right)).build())
             }
         }
         if (!cluster) updateHud(current == null)
@@ -161,43 +217,74 @@ class CarMap(private val controller: CarController, private val context: CarCont
     }
     private fun updatePosition(position: NavPoint) {
         if (!ready) return
-        val data = JSONObject().put("type", "Feature")
-            .put("properties", JSONObject().put("heading", position.heading ?: 0.0).put("stale", controller.state.position == null))
-            .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray(listOf(position.longitude, position.latitude))))
-        renderer?.mapboxMap?.setStyleSourceProperty("asius-position", "data", value(data.toString()))
+        val map = renderer?.mapboxMap ?: return
+        val properties = JSONObject().put("heading", position.heading ?: 0.0).put("directed", position.heading != null).put("stale", controller.state.position == null)
+        map.setStyleSourceProperty("asius-position", "data", value(point(position, properties).toString()))
+        // Trim the line at the drawn arrow, not at the next GPS fix.
+        val progress = if (controller.state.instruction != null) route?.progress(position) ?: 0.0 else 0.0
+        if (abs(progress - routeProgress) >= 1e-7) {
+            routeProgress = progress
+            map.setStyleLayerProperty("asius-route-ahead", "line-trim-offset", value("[0,${progress.coerceIn(0.0, 1.0)}]"))
+        }
+    }
+    private fun point(position: NavPoint, properties: JSONObject) = JSONObject().put("type", "Feature").put("properties", properties)
+        .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray(listOf(position.longitude, position.latitude))))
+    /** Lane lines over the road and wide video, as in the app's live view, from the stream's latest inCarState. */
+    private fun updateModel() {
+        val video = video ?: return; val renderer = videoRenderer ?: return
+        val state = video.state
+        if (state === modelState && video.camera == modelCamera) return
+        val frameWidth = renderer.frameWidth; val frameHeight = renderer.frameHeight
+        // Telemetry can come before the first frame: try again on the next draw.
+        if (state != null && frameWidth <= 0) return
+        modelState = state; modelCamera = video.camera
+        val camera = CarLiveVideo.CAMERAS[video.camera]
+        val input = if (state == null || frameWidth <= 0 || camera == "driver") null else CarModelOverlay.parse(state, camera == "wideRoad")
+        if (input == null) { renderer.drawModel(null); return }
+        val (model, calibration, flags) = input
+        val overlay = CarModelOverlay.overlay(model, calibration, camera == "wideRoad", frameWidth.toDouble(), frameHeight.toDouble(), overriding = flags.first, showPath = flags.second)
+        renderer.drawModel { canvas -> hudPainter.drawModel(canvas, overlay, frameWidth, frameHeight, width, height) }
     }
     private fun updateHud(stale: Boolean) {
-        val key = "${controller.device.speed}:${controller.device.cruise}:${controller.device.metric}:${controller.busy}:$stale:${lastPosition != null}:$width:$height:$density:$visible"
+        val device = controller.device
+        val position = controller.state.position
+        val limit = if (position != null && controller.state.instruction != null) route?.speedLimit(position, device.metric != false) else null
+        val driver = device.driver?.let { it.copy(rotation = Math.round(it.rotation).toDouble()) }
+        val video = video
+        val status = if (video != null) video.status else if (!stale) null else if (lastPosition == null) "Waiting for GPS" else "Last device position"
+        val state = CarHudState(device.speed, limit, device.tone, driver, status, device.metric != false)
+        val area = if (!stable.isEmpty) stable else if (!visible.isEmpty) visible else Rect(0, 0, width, height)
+        val key = "$state:$width:$height:$density:$area"
         if (key == hudKey) return
         hudKey = key
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        drawControls(canvas)
-        if (stale) {
-            canvas.save(); canvas.scale(density, density)
-            val area = if (visible.isEmpty) Rect(0, 0, width, height) else visible
-            val label = if (lastPosition == null) "Waiting for GPS" else "Last device position"
-            val x = area.exactCenterX() / density
-            val y = area.top / density + 112f
-            paint.textSize = 18f; paint.textAlign = Paint.Align.CENTER; paint.color = Color.rgb(28, 30, 34)
-            val halfWidth = paint.measureText(label) / 2 + 12f
-            canvas.drawRoundRect(RectF(x - halfWidth, y - 25f, x + halfWidth, y + 9f), 12f, 12f, paint)
-            paint.color = Color.WHITE; canvas.drawText(label, x, y, paint)
-            canvas.restore()
-        }
+        hudPainter.draw(Canvas(bitmap), state, width, height, area, density)
+        videoRenderer?.let { it.setOverlay(bitmap); return }
         val current = hud
         if (current == null) {
             hud = BitmapWidget(bitmap, WidgetPosition.Builder().setHorizontalAlignment(WidgetPosition.Horizontal.LEFT).setVerticalAlignment(WidgetPosition.Vertical.TOP).build())
             renderer?.addWidget(hud!!)
         } else current.updateBitmap(bitmap)
     }
-    private fun lastPositionBitmap(): Bitmap {
+    /** The app's position dot: a white ring around blue, or gray for the last known position. */
+    private fun dotBitmap(color: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(80, 80, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         paint.style = Paint.Style.FILL; paint.color = Color.WHITE
+        paint.setShadowLayer(5f, 0f, 1f, Color.argb(0x66, 0, 0, 0))
         canvas.drawCircle(40f, 40f, 19f, paint)
-        paint.color = Color.rgb(142, 142, 147)
-        canvas.drawCircle(40f, 40f, 15f, paint)
+        paint.clearShadowLayer()
+        paint.color = color
+        canvas.drawCircle(40f, 40f, 14.5f, paint)
+        return bitmap
+    }
+    private fun destinationBitmap(): Bitmap {
+        val bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        paint.style = Paint.Style.FILL; paint.color = Color.WHITE
+        canvas.drawCircle(20f, 20f, 14f, paint)
+        paint.color = Color.rgb(0xf9, 0x73, 0x16)
+        canvas.drawCircle(20f, 20f, 9.5f, paint)
         return bitmap
     }
     private fun arrowBitmap(): Bitmap {
@@ -205,41 +292,52 @@ class CarMap(private val controller: CarController, private val context: CarCont
         val canvas = Canvas(bitmap)
         val arrow = Path().apply { moveTo(40f, 7f); lineTo(65f, 67f); lineTo(40f, 54f); lineTo(15f, 67f); close() }
         paint.style = Paint.Style.STROKE; paint.strokeJoin = Paint.Join.ROUND; paint.strokeWidth = 7f; paint.color = Color.WHITE
-        canvas.drawPath(arrow, paint); paint.style = Paint.Style.FILL; paint.color = Color.rgb(48,132,255); canvas.drawPath(arrow, paint)
+        canvas.drawPath(arrow, paint); paint.style = Paint.Style.FILL; paint.color = Color.rgb(54, 140, 255); canvas.drawPath(arrow, paint)
         return bitmap
     }
     private fun value(json: String) = Value.fromJson(json).value!!
-    private fun drawControls(canvas: Canvas) {
-        val x = width / density - 48f
-        val y = height / density - 48f
-        canvas.save(); canvas.scale(density, density)
-        drawSpeed(canvas, x, y)
-        canvas.restore()
-    }
-    private fun drawSpeed(canvas: Canvas, x: Float, y: Float) {
-        val device = controller.device
-        val speed = device.speed ?: return
-        paint.color = Color.rgb(28, 30, 34); paint.style = Paint.Style.FILL
-        canvas.drawCircle(x, y, 32f, paint)
-        paint.textAlign = Paint.Align.CENTER; paint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        paint.color = Color.WHITE; paint.textSize = 28f
-        canvas.drawText(speed.toString(), x, y + 5, paint)
-        paint.typeface = Typeface.DEFAULT; paint.textSize = 11f; paint.color = Color.LTGRAY
-        canvas.drawText(if (device.metric != false) "km/h" else "mph", x, y + 20, paint)
-        device.cruise?.let { cruise ->
-            val cruiseX = x - 30f; val cruiseY = y - 34f
-            paint.color = Color.rgb(28, 30, 34); canvas.drawCircle(cruiseX, cruiseY, 22f, paint)
-            paint.color = Color.rgb(100, 179, 255); paint.style = Paint.Style.STROKE; paint.strokeWidth = 3f
-            canvas.drawCircle(cruiseX, cruiseY, 20.5f, paint)
-            paint.style = Paint.Style.FILL; paint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            paint.textSize = 20f; canvas.drawText(cruise.toString(), cruiseX, cruiseY + 7f, paint)
-        }
-        paint.typeface = Typeface.DEFAULT
+    private fun destroyMap() {
+        ready = false; positionAnimation?.cancel()
+        renderer?.apply { if (!paused) { onStop(); surfaceDestroyed() }; onDestroy() }; renderer = null; paused = false
+        hud = null; hudKey = ""; routePoints = null; routePreview = null; route = null; routeProgress = -1.0; destinationKey = ""
+        cameraUpdates.reset(); cameraInitialized = false; styleUri = null
     }
     private fun destroySurface() {
-        ready = false; positionAnimation?.cancel()
-        renderer?.apply { onStop(); surfaceDestroyed(); onDestroy() }; renderer = null
-        surface?.release(); surface = null; hud = null; hudKey = ""; routeKey = ""; cameraUpdates.reset(); cameraInitialized = false; night = null
+        destroyMap()
+        videoRenderer?.release(); videoRenderer = null
+        surface?.release(); surface = null
     }
+    /** Show the live camera in place of the map, or the map again with null. The caller owns the stream. */
+    fun showVideo(next: CarLiveVideo?) {
+        if (next === video) return
+        video?.sink = null
+        video = next; modelState = null; modelCamera = -1
+        videoRenderer?.release(); videoRenderer = null
+        val target = surface?.takeIf { it.isValid } ?: return
+        if (next != null) { pauseMap(); startVideo(target); return }
+        val map = renderer
+        if (map == null) { createMap(target); return }
+        // The paused map keeps its style, route, and camera. It draws on the same surface again.
+        map.surfaceCreated(); map.surfaceChanged(width, height); map.onStart()
+        // The route, destination, and position moved on while the camera showed: draw them again.
+        paused = false; hudKey = ""; routePoints = null; routePreview = null; routeProgress = -1.0; destinationKey = ""; cameraUpdates.invalidate()
+        draw()
+    }
+    /** Free the surface for the video. Destroying the map would make Mapbox release the host's surface. */
+    private fun pauseMap() {
+        if (paused) return
+        renderer?.apply { onStop(); surfaceDestroyed() }
+        paused = renderer != null
+    }
+    private fun startVideo(target: Surface) {
+        val video = video ?: return
+        videoRenderer = CarVideoRenderer(video.egl.eglBaseContext, target, width, height).also { video.sink = it }
+        draw()
+    }
+
     fun close() { released = true; followTask?.cancel(); destroySurface() }
+    private companion object {
+        const val STYLE = "mapbox://styles/mapbox/dark-v11"
+        const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
+    }
 }

@@ -122,26 +122,28 @@ class CarController private constructor(context: Context) {
         }
         changed()
     }
-    fun setMetric(enabled: Boolean) {
-        demo?.let { it.metric = enabled; update(); return }
-        setBoolean("IsMetric", "Speed units", enabled) { it.metric }
+    /** The personality the car screen shows: the requested one until telemetry confirms it or the save fails, as in the app. */
+    var pendingPersonality: Int? = null; private set
+    val personality get() = pendingPersonality ?: device.personality
+    fun setPersonality(value: Int) {
+        if (busy || value !in 0..2) return
+        demo?.let { it.personality = value; update(); return }
+        if (device.personality == null) return
+        val selected = peer
+        pendingPersonality = value; changed()
+        operation {
+            try {
+                // A failure is a JSON-RPC error; only telemetry confirms the value.
+                core.call(selected, "setParams", JSONObject().put("params", JSONObject().put("LongitudinalPersonality", value)), 10000)
+                withTimeoutOrNull(5000) { while (peer == selected && device.personality != value) delay(100) }
+                check(peer == selected && device.personality == value) { "Driving personality was not confirmed by the device" }
+            } finally { pendingPersonality = null }
+        }
     }
     suspend fun search(query: String, session: String): List<JSONObject> =
         demo?.search(query, session) ?: api.search(peer, query, session, state.position)
     suspend fun retrieve(suggestion: JSONObject, session: String): JSONObject =
         demo?.retrieve(suggestion, session) ?: api.retrieve(peer, suggestion, session)
-    private fun setBoolean(param: String, label: String, enabled: Boolean, value: (CarDeviceState) -> Boolean?) {
-        if (busy || value(device) == null) return
-        val selected = peer
-        operation {
-            // A failure is a JSON-RPC error; only telemetry confirms the value.
-            core.call(selected, "setParams", JSONObject().put("params", JSONObject().put(param, enabled)), 10000)
-            withTimeoutOrNull(5000) {
-                while (peer == selected && value(device) != enabled) delay(100)
-            }
-            check(peer == selected && value(device) == enabled) { "$label was not confirmed by the device" }
-        }
-    }
     suspend fun navigate(destination: JSONObject) {
         check(NavPoint.parse(destination) != null) { "Invalid destination" }
         check(!busy) { "Wait for the current navigation request" }

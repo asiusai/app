@@ -49,36 +49,75 @@ class CarDeviceTest {
         assertTrue(notices.any { it.id == "processes" && it.detail == "modeld" })
         assertTrue(CarDeviceState.from(event.put("receivedAt", System.currentTimeMillis() - 6000), link(bluetooth = true)).notices.isEmpty())
     }
-    @Test fun speedsUseValidCarDataAndRespectUnitsAndUnavailableCruise() {
+    @Test fun speedsUseValidCarDataAndRespectUnitsAndEngagement() {
         val event = event()
         val payload = event.getJSONObject("payload")
         val services = payload.getJSONObject("services")
         services.getJSONObject("deviceState").put("started", true)
         val car = JSONObject().put("canValid", true).put("vEgo", 22.0).put("vEgoCluster", 22.8).put("vCruiseCluster", 90.0)
         services.put("carState", car)
-        assertNull(CarDeviceState.from(event, link(true)).cruise)
+        assertFalse(CarDeviceState.from(event, link(true)).engaged)
         services.put("selfdriveState", JSONObject().put("enabled", false))
-        assertNull(CarDeviceState.from(event, link(true)).cruise)
+        assertEquals(CarDrivingTone.NONE, CarDeviceState.from(event, link(true)).tone)
         services.getJSONObject("selfdriveState").put("enabled", true)
         payload.getJSONObject("params").put("IsMetric", true)
         val metric = CarDeviceState.from(event, link(true))
-        assertEquals(82, metric.speed); assertEquals(90, metric.cruise)
+        assertEquals(82, metric.speed); assertTrue(metric.engaged); assertEquals(CarDrivingTone.ENGAGED, metric.tone)
         payload.getJSONObject("params").put("IsMetric", false)
         val imperial = CarDeviceState.from(event, link(true))
-        assertEquals(51, imperial.speed); assertEquals(56, imperial.cruise)
-        car.put("vCruiseCluster", 255)
-        assertNull(CarDeviceState.from(event, link(true)).cruise)
+        assertEquals(51, imperial.speed)
         car.put("canValid", false)
         assertNull(CarDeviceState.from(event, link(true)).speed)
         car.put("canValid", true)
         services.getJSONObject("deviceState").put("started", false)
         val parked = CarDeviceState.from(event, link(true))
         assertEquals(0, parked.speed)
-        assertNull(parked.cruise)
+        assertFalse(parked.engaged)
         assertNull(CarDeviceState.from(event, link()).speed)
         services.getJSONObject("deviceState").remove("started")
         assertNull(CarDeviceState.from(event, link(true)).speed)
         services.getJSONObject("deviceState").put("started", false)
         assertNull(CarDeviceState.from(event.put("receivedAt", 1), link(true)).speed)
+    }
+    @Test fun drivingAlertsColorTheBorderOverEngagement() {
+        val event = event()
+        val services = event.getJSONObject("payload").getJSONObject("services")
+        services.getJSONObject("deviceState").put("started", true)
+        val driving = JSONObject().put("enabled", true).put("alertText1", "Pay attention").put("alertSize", "mid").put("alertStatus", "userPrompt")
+        services.put("selfdriveState", driving)
+        assertEquals(CarDrivingTone.WARNING, CarDeviceState.from(event, link(true)).tone)
+        driving.put("alertStatus", "critical")
+        assertEquals(CarDrivingTone.ERROR, CarDeviceState.from(event, link(true)).tone)
+        driving.put("alertStatus", "normal")
+        assertEquals(CarDrivingTone.ENGAGED, CarDeviceState.from(event, link(true)).tone)
+    }
+    @Test fun driverMonitoringFollowsTheVisionPolicyWhileStarted() {
+        val event = event()
+        val services = event.getJSONObject("payload").getJSONObject("services")
+        val monitoring = JSONObject().put("activePolicy", "vision").put("alertLevel", "none").put("isRHD", false)
+            .put("visionPolicyState", JSONObject().put("faceDetected", true).put("pose", JSONObject().put("pitch", -Math.PI / 30).put("yaw", 0.3)))
+        services.put("driverMonitoringState", monitoring)
+        assertNull(CarDeviceState.from(event, link(true)).driver)
+        services.getJSONObject("deviceState").put("started", true)
+        val attentive = CarDeviceState.from(event, link(true)).driver!!
+        assertTrue(attentive.face); assertEquals(0, attentive.level)
+        // Neutral pitch with yaw turns the cone 90 degrees, as in the app.
+        assertEquals(90.0, attentive.rotation, 1e-9)
+        assertEquals(-90.0, CarDeviceState.headRotation(-Math.PI / 30, 0.3, true), 1e-9)
+        monitoring.put("alertLevel", "two")
+        assertEquals(1, CarDeviceState.from(event, link(true)).driver!!.level)
+        monitoring.put("alertLevel", "three").put("activePolicy", "wheel")
+        val critical = CarDeviceState.from(event, link(true)).driver!!
+        assertEquals(2, critical.level); assertFalse(critical.face)
+    }
+    @Test fun drivingPersonalityComesFromTheDeviceParams() {
+        val event = event()
+        val params = event.getJSONObject("payload").getJSONObject("params")
+        assertNull(CarDeviceState.from(event, link(true)).personality)
+        for ((value, expected) in listOf(2 to 2, "0" to 0, 1 to 1, 3 to null, "x" to null)) {
+            params.put("LongitudinalPersonality", value)
+            assertEquals(expected, CarDeviceState.from(event, link(true)).personality)
+        }
+        assertNull(CarDeviceState.from(event, link()).personality)
     }
 }

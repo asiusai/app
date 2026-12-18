@@ -60,6 +60,8 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
         })
         stopObserving = controller.observe {
             if (!cluster) updateAlerts()
+            // The stream belongs to one device. A new selection or the demo ends it.
+            if (live?.peer?.let { it != controller.peer || controller.demoMode } == true) stopVideo()
             if (!refreshPending) {
                 refreshPending = true
                 refreshHandler.postDelayed(refresh, 250)
@@ -68,10 +70,13 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
         var initialIntent: Intent? = intent
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
+                // Android Auto can create the session before its host is reachable; the first registration then gets lost.
+                // Register again whenever the car shows the app, or the map surface never arrives.
+                carContext.getCarService(AppManager::class.java).setSurfaceCallback(map)
                 if (!cluster) initialIntent?.let { initialIntent = null; handleIntent(it); updateGuidance(); updateAlerts() }
             }
             override fun onDestroy(owner: LifecycleOwner) {
-                stopObserving?.invoke(); refreshHandler.removeCallbacks(refresh); endGuidance(); map.close(); controller.close(); screens.clear()
+                stopObserving?.invoke(); refreshHandler.removeCallbacks(refresh); endGuidance(); stopVideo(); map.close(); controller.close(); screens.clear()
                 carContext.getCarService(AppManager::class.java).setSurfaceCallback(null)
             }
         })
@@ -88,7 +93,6 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
     }
     private fun header(title: String, back: Boolean = false) = Header.Builder().setTitle(title).setStartHeaderAction(if (back) Action.BACK else Action.APP_ICON).build()
     private fun icon(resource: Int, tint: CarColor = CarColor.DEFAULT) = CarIcon.Builder(IconCompat.createWithResource(carContext, resource)).setTint(tint).build()
-    private fun action(title: String, resource: Int, click: () -> Unit) = Action.Builder().setTitle(title).setIcon(icon(resource)).setOnClickListener(click).build()
     private fun distance(meters: Double): Distance = if (controller.state.metric)
         if (meters >= 1000) Distance.create(meters / 1000, Distance.UNIT_KILOMETERS_P1) else Distance.create(meters, Distance.UNIT_METERS)
         else if (meters >= 160.934) Distance.create(meters / 1609.344, Distance.UNIT_MILES_P1) else Distance.create(meters * 3.28084, Distance.UNIT_FEET)
@@ -155,17 +159,58 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
         if (notice == null) { manager.dismissAlert(alertId); return }
         manager.showAlert(Alert.Builder(alertId, CarText.create(notice.title.take(80)), 10000)
             .setSubtitle(CarText.create(notice.detail.take(160)))
-            .setIcon(icon(android.R.drawable.ic_dialog_alert, if (notice.error) CarColor.RED else CarColor.YELLOW))
+            .setIcon(alertIcon(notice.error))
             .addAction(Action.Builder().setTitle("Dismiss").setOnClickListener { manager.dismissAlert(alertId) }.build()).build())
     }
-    private fun noticeRow(notice: ai.asius.app.core.CarDeviceNotice) = Row.Builder().setTitle(notice.title.take(80)).addText(notice.detail.take(180))
-        .setImage(icon(android.R.drawable.ic_dialog_alert, if (notice.error) CarColor.RED else CarColor.YELLOW), Row.IMAGE_TYPE_ICON).build()
-    private fun settingsAction(click: () -> Unit) = Action.Builder()
-        .setFlags(Action.FLAG_IS_PERSISTENT)
-        .setIcon(icon(ai.asius.app.R.drawable.ic_car_settings)).setOnClickListener(click).build()
+    /** The app's alert icons: an octagon for errors, a triangle for warnings. */
+    private fun alertIcon(error: Boolean) = icon(if (error) ai.asius.app.R.drawable.ic_car_alert_error else ai.asius.app.R.drawable.ic_car_alert, if (error) CarColor.RED else CarColor.YELLOW)
+    /** The driving personality's icon and color as in the app; a tap selects the next one: Relaxed, Standard, Aggressive. */
+    private fun personalityAction(): Action? {
+        val value = controller.personality ?: return null
+        val (resource, color) = when (value) {
+            2 -> ai.asius.app.R.drawable.ic_car_relaxed to 0xff75cba9.toInt()
+            1 -> ai.asius.app.R.drawable.ic_car_standard to 0xff86baf5.toInt()
+            else -> ai.asius.app.R.drawable.ic_car_aggressive to 0xfff6a96d.toInt()
+        }
+        return Action.Builder().setFlags(Action.FLAG_IS_PERSISTENT).setIcon(icon(resource, CarColor.createCustom(color, color)))
+            .setEnabled(!controller.busy && controller.state.fresh)
+            .setOnClickListener { controller.setPersonality((value + 2) % 3) }.build()
+    }
     private fun mapActions() = ActionStrip.Builder()
         // The host hides PAN on touchscreens, but requires it to forward touch gestures.
         .addAction(Action.PAN).build()
+    /** Home's map buttons: zoom in and out like Google Maps; with the camera, Road, Wide, and Cabin, the shown one in the app's blue. */
+    private fun homeMapActions() = ActionStrip.Builder().addAction(Action.PAN).apply {
+        val video = live
+        if (video == null) {
+            addAction(Action.Builder().setIcon(icon(ai.asius.app.R.drawable.ic_car_zoom_in)).setOnClickListener { map.zoom(1) }.build())
+            addAction(Action.Builder().setIcon(icon(ai.asius.app.R.drawable.ic_car_zoom_out)).setOnClickListener { map.zoom(-1) }.build())
+        } else CAMERA_ICONS.forEachIndexed { index, resource ->
+            addAction(Action.Builder().setIcon(icon(resource, if (video.camera == index) CarColor.PRIMARY else CarColor.DEFAULT))
+                .setOnClickListener { video.selectCamera(index); screens.toList().forEach { it.refresh() } }.build())
+        }
+    }.build()
+    /** Camera shows the device's live video in place of the map; Map returns. A round icon button, like Google Maps' buttons. */
+    private fun cameraAction() = if (!controller.initialized || controller.demoMode) null else Action.Builder()
+        .setFlags(Action.FLAG_IS_PERSISTENT)
+        .setIcon(icon(if (live == null) ai.asius.app.R.drawable.ic_car_camera else ai.asius.app.R.drawable.ic_car_map))
+        .setOnClickListener { if (live == null) startVideo() else stopVideo() }.build()
+    private var live: CarLiveVideo? = null
+    private fun startVideo() {
+        if (live != null) return
+        val video = CarLiveVideo(carContext, controller.core, controller.peer) { map.draw() }
+        live = video
+        map.showVideo(video)
+        video.start()
+        screens.toList().forEach { it.refresh() }
+    }
+    private fun stopVideo() {
+        val video = live ?: return
+        live = null
+        map.showVideo(null)
+        video.close()
+        screens.toList().forEach { it.refresh() }
+    }
 
     private fun phoneSetupAction() = Action.Builder().setTitle("Set up device")
         .setOnClickListener(ParkedOnlyOnClickListener.create {
@@ -176,6 +221,8 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
             })
         }).build()
     private fun screenManager() = carContext.getCarService(ScreenManager::class.java)
+    /** Icons for CarLiveVideo.CAMERAS: Road, Wide, Cabin. */
+    private val CAMERA_ICONS = listOf(ai.asius.app.R.drawable.ic_car_cam_road, ai.asius.app.R.drawable.ic_car_cam_wide, ai.asius.app.R.drawable.ic_car_cam_cabin)
 
     private abstract inner class ObservedScreen : Screen(carContext) {
         private var previousState = ""
@@ -195,12 +242,19 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
         override fun stateKey() = ""
         override fun onGetTemplate(): Template = NavigationTemplate.Builder().setActionStrip(ActionStrip.Builder().addAction(Action.APP_ICON).build()).build()
     }
+    /** Search, driving personality, and Camera or Map: round icon buttons in the host's left column. The demo has Exit demo. */
+    private fun homeActions(search: Action) = ActionStrip.Builder().addAction(search)
+        .apply {
+            personalityAction()?.let { addAction(it) }
+            if (controller.demoMode) addAction(Action.Builder().setTitle("Exit demo").setOnClickListener { controller.endDemo() }.build())
+            else cameraAction()?.let { addAction(it) }
+        }.build()
     private inner class HomeScreen : ObservedScreen() {
         override fun stateKey() = listOf(controller.initialized, controller.label, controller.device.connection,
             controller.device.notices, controller.busy, controller.error,
             controller.state.fresh, controller.state.started, controller.state.destination, controller.state.metric,
             controller.state.instruction, controller.preview?.optDouble("distance"), controller.preview?.optDouble("duration"),
-            controller.destinationName, navigating, hostStopped).joinToString("|")
+            controller.destinationName, navigating, hostStopped, live != null, live?.camera, controller.personality, controller.demoMode).joinToString("|")
         override fun onGetTemplate(): Template {
             if (!controller.initialized) return MessageTemplate.Builder(
                 "No device selected. Try the demo, or set up your device when safely parked."
@@ -214,7 +268,10 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
                 return NavigationTemplate.Builder()
                     .apply {
                         if (instruction != null) {
-                            setNavigationInfo(RoutingInfo.Builder().setCurrentStep(step(instruction), distance(instruction.getDouble("maneuverDistance"))).build())
+                            // The next turn ("Then" in the app) when the route's steps match the device's guidance.
+                            val next = ai.asius.app.core.CarRoute(emptyList(), controller.preview).nextStep(instruction)
+                            setNavigationInfo(RoutingInfo.Builder().setCurrentStep(step(instruction), distance(instruction.getDouble("maneuverDistance")))
+                                .apply { next?.let { setNextStep(step(it)) } }.build())
                             setDestinationTravelEstimate(estimate(instruction))
                         } else {
                             setNavigationInfo(if (controller.state.started || !controller.state.fresh) RoutingInfo.Builder().setLoading(true).build() else MessageInfo.Builder(controller.destinationName).build())
@@ -225,48 +282,13 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
                             }
                         }
                     }
-                    .setActionStrip(ActionStrip.Builder().addAction(search)
-                        .addAction(settingsAction { screenManager.push(SettingsScreen()) })
-                        .apply { controller.device.notices.firstOrNull()?.let { notice ->
-                            addAction(Action.Builder().setTitle("Alerts").setIcon(icon(android.R.drawable.ic_dialog_alert, if (notice.error) CarColor.RED else CarColor.YELLOW))
-                                .setOnClickListener { screenManager.push(SettingsScreen()) }.build())
-                        } }
-                        .addAction(action("End route", ai.asius.app.R.drawable.ic_car_close) { controller.stopNavigation() }).build())
-                    .setMapActionStrip(mapActions()).build()
+                    // Round icon buttons only, as in Google Maps, so the host's turn and trip cards sit at the left.
+                    // The trip card's X ends the route.
+                    .setActionStrip(homeActions(search))
+                    .setMapActionStrip(homeMapActions()).build()
             }
-            val actions = ActionStrip.Builder().addAction(search).addAction(settingsAction { screenManager.push(SettingsScreen()) })
-            controller.device.notices.firstOrNull()?.let { notice ->
-                actions.addAction(Action.Builder().setTitle(notice.title.take(40))
-                    .setIcon(icon(android.R.drawable.ic_dialog_alert, if (notice.error) CarColor.RED else CarColor.YELLOW))
-                    .setOnClickListener { screenManager.push(SettingsScreen()) }.build())
-            }
-            return NavigationTemplate.Builder().setActionStrip(actions.build()).setMapActionStrip(mapActions())
+            return NavigationTemplate.Builder().setActionStrip(homeActions(search)).setMapActionStrip(homeMapActions())
                 .apply { if (controller.demoMode) setNavigationInfo(MessageInfo.Builder("Demo - choose a destination").build()) }.build()
-        }
-    }
-    private inner class SettingsScreen : ObservedScreen() {
-        override fun onGetTemplate(): Template {
-            val rows = ItemList.Builder()
-            if (notifications?.permissionGranted == false) rows.addItem(Row.Builder().setTitle("Enable navigation notifications")
-                .addText("Only when safely parked, allow notifications on your phone.")
-                .setOnClickListener(ParkedOnlyOnClickListener.create {
-                    carContext.requestPermissions(listOf(android.Manifest.permission.POST_NOTIFICATIONS),
-                        androidx.core.content.ContextCompat.getMainExecutor(carContext)) { _, _ -> invalidate(); updateGuidance() }
-                }).build())
-            rows.addItem(Row.Builder().setTitle(if (controller.demoMode) "Exit demo" else "Try a demo")
-                .addText(if (controller.demoMode) "Return to your selected device" else "Simulate navigation without hardware")
-                .setOnClickListener(ParkedOnlyOnClickListener.create {
-                    if (controller.demoMode) controller.endDemo() else controller.startDemo()
-                    screenManager.popToRoot()
-                }).build())
-            controller.device.notices.forEach { rows.addItem(noticeRow(it)) }
-            rows.addItem(Row.Builder().setTitle(controller.label).addText(controller.device.connection).build())
-                .addItem(Row.Builder().setTitle("Use km/h").addText("Speed and distance units")
-                    .setToggle(Toggle.Builder { enabled -> controller.setMetric(enabled) }.setChecked(controller.device.metric != false)
-                        .setEnabled(!controller.busy && controller.device.metric != null).build()).build())
-                .addItem(Row.Builder().setTitle(controller.device.ignition).addText(controller.device.health).addText(controller.device.software).build())
-            if (controller.error.isNotBlank()) rows.addItem(Row.Builder().setTitle("Device request failed").addText(controller.error).build())
-            return ListTemplate.Builder().setHeader(header("Settings", true)).setSingleList(rows.build()).build()
         }
     }
     private inner class SearchScreen(private val initial: String = "") : ObservedScreen() {
