@@ -320,7 +320,7 @@ const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, 
           {quotaNotice}
         </p>
       ) : null}
-      {preservation.error ? (
+      {preservation.error && !errors.includes(preservation.error) ? (
         <p className="route-error" role="alert">
           {preservation.error}
         </p>
@@ -366,7 +366,7 @@ const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, 
       ) : null}
       {!online ? (
         <p className="route-notice">Connect to Wi-Fi to view recordings. Device controls and status work over Bluetooth.</p>
-      ) : !routes.length ? (
+      ) : !routes.length && !errors.length && !(preservedOnly && preservation.error) ? (
         <p className="route-empty">{loading || (preservedOnly && !preservation.status && !preservation.error) ? 'Loading routes…' : preservedOnly ? 'No preserved routes yet. Star a route to keep it here.' : 'No routes yet.'}</p>
       ) : null}
       {!selectedId

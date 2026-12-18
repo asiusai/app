@@ -24,7 +24,14 @@ export function AccessSettings({
       </SettingsField>
 
       {status === 'connected' ? (
-        <AuthorizedApps key={`${to}:${accessVersion}`} appPublicKey={client.publicKey} callMethod={callMethod} nameForPeer={peerDisplayName} onUnpairSelf={() => forgetDevice(to)} onSelfRoleChange={() => void session.refreshCapabilities()} />
+        <AuthorizedApps
+          key={`${to}:${accessVersion}`}
+          appPublicKey={client.publicKey}
+          callMethod={callMethod}
+          nameForPeer={peerDisplayName}
+          onUnpairSelf={() => forgetDevice(to)}
+          onSelfRoleChange={() => void session.refreshCapabilities()}
+        />
       ) : (
         <section aria-label="Authorized apps" className="settings-field">
           <h2 className="settings-label">Authorized apps</h2>
@@ -61,6 +68,14 @@ export function AccessSettings({
 }
 
 export function AccessSharingPage({ session }: { session: Pick<AppSession, 'setMode' | 'client' | 'to' | 'status' | 'deviceBusy'> }) {
-  const enabled = session.status === 'connected' && !session.deviceBusy
-  return <ApproveScreen client={session.client} device={session.to} deviceName={peerDisplayName(session.client.peers[session.to])} connected={enabled} onDone={() => session.setMode('access')} />
+  return (
+    <ApproveScreen
+      client={session.client}
+      device={session.to}
+      deviceName={peerDisplayName(session.client.peers[session.to])}
+      connected={session.status === 'connected'}
+      deviceBusy={!!session.deviceBusy}
+      onDone={() => session.setMode('access')}
+    />
+  )
 }

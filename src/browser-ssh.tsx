@@ -166,6 +166,15 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
   }, [client, devicePublicKey, disabled, disconnect, blocked, busy])
 
   useEffect(() => {
+    if (blocked && connected) {
+      cleanupRef.current?.()
+      cleanupRef.current = undefined
+      setConnected(false)
+      setStatus(busyMessage(busy!))
+    }
+  }, [blocked, connected, busy])
+
+  useEffect(() => {
     if (!devicePublicKey || disabled || blocked) return
     if (autoConnectedRef.current === devicePublicKey) return
     autoConnectedRef.current = devicePublicKey
@@ -180,7 +189,7 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
           <Button variant="primary" className="min-w-40 px-8" onClick={() => void connect()} disabled={disabled || blocked || status === 'opening'}>
             {status === 'opening' ? 'Connecting…' : 'Connect'}
           </Button>
-          {status !== 'disconnected' || blocked ? <p className="max-w-sm px-4 text-center text-sm text-[var(--sheet-muted)]">{status !== 'disconnected' ? status : busyMessage(busy!)}</p> : null}
+          {status !== 'disconnected' || blocked ? <p className="max-w-sm px-4 text-center text-sm text-[var(--sheet-muted)]">{blocked ? busyMessage(busy!) : status}</p> : null}
         </div>
       ) : null}
     </section>

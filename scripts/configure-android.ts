@@ -74,6 +74,19 @@ await cp(new URL('../native/android/test/', import.meta.url), new URL('../androi
 await mkdir(new URL('../android/app/src/androidTest/java/ai/asius/app/car/', import.meta.url), { recursive: true })
 await cp(new URL('../native/android/androidTest/', import.meta.url), new URL('../android/app/src/androidTest/java/ai/asius/app/car/', import.meta.url), { recursive: true })
 await cp(new URL('../native/android/fixtures/', import.meta.url), new URL('../android/app/src/test/resources/', import.meta.url), { recursive: true })
+if (!manifest.includes('android:host="app.asius.ai"')) {
+  manifest = manifest.replace(
+    /<category android:name="android\.intent\.category\.LAUNCHER"\s*\/>\s*<\/intent-filter>/,
+    `<category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="app.asius.ai" android:pathPrefix="/pair" />
+            </intent-filter>`,
+  )
+}
 manifest = manifest.replace(/\s*<service\b(?=[^>]*android:name="\.BackgroundConnectionService")[^>]*\/>/g, '')
 manifest = manifest.replace('</application>', '<service android:name=".BackgroundConnectionService" android:exported="false" android:foregroundServiceType="connectedDevice" android:stopWithTask="true" /></application>')
 if (!manifest.includes('android:name=".car.AsiusCarAppService"')) {

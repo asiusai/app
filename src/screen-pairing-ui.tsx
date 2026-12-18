@@ -7,6 +7,7 @@ import { SetupSteps, StepError, StepStatus } from './setup-steps.tsx'
 import { RolePicker } from './access-roles.tsx'
 import type { AppRole } from './device-methods.ts'
 import { Button } from './ui.tsx'
+import { SettingsInput } from './settings-fields.tsx'
 
 export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPaired: (peer: AppPeer) => void }) => {
   const [generation, setGeneration] = useState(0)
@@ -64,14 +65,51 @@ export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPa
   )
 }
 
-export const ApproveScreen = ({ client, device, deviceName, connected, initialRequest, onDone }: { client: AppClient; device: string; deviceName: string; connected: boolean; initialRequest?: ScreenPairingRequest; onDone: () => void }) => {
+export const ApproveScreen = ({
+  client,
+  device,
+  deviceName,
+  connected,
+  deviceBusy = false,
+  initialRequest,
+  onDone,
+}: {
+  client: AppClient
+  device: string
+  deviceName: string
+  connected: boolean
+  deviceBusy?: boolean
+  initialRequest?: ScreenPairingRequest
+  onDone: () => void
+}) => {
   const [request, setRequest] = useState(initialRequest)
+  const [link, setLink] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
   const [role, setRole] = useState<AppRole>('read')
   const operation = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => operation.current?.abort(), [])
+  useEffect(() => {
+    if (initialRequest) {
+      setRequest(initialRequest)
+      setDone(false)
+      setError('')
+      setLink('')
+    }
+  }, [initialRequest])
+  const acceptUrl = (raw: string): boolean => {
+    const next = parseScreenPairingUrl(raw.trim())
+    if (!next) return false
+    if (next.publicKey === client.publicKey) {
+      setError('This is the code of this app. In the other app, choose Show QR. Then scan or paste that link.')
+      return false
+    }
+    setRequest(next)
+    setLink('')
+    setError('')
+    return true
+  }
   const approve = async () => {
     if (!request || busy) return
     const controller = new AbortController()
@@ -95,27 +133,39 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
         steps={[
           { title: 'Show a code in the other app', detail: 'In the other app, open With QR code > Show QR.', state: scanned ? 'done' : 'active' },
           {
-            title: 'Scan the code',
-            detail: 'Point this phone at the code.',
+            title: 'Scan the code or paste a link',
+            detail: 'Point this phone at the code, or paste the copied link.',
             state: scanned ? 'done' : error ? 'error' : 'active',
             children: !scanned ? (
               <>
                 <div className="setup-step-media">
-                  <QRScanner
-                    caption="Scan a QR code from another app"
-                    onUrl={(url) => {
-                      const next = parseScreenPairingUrl(url)
-                      if (!next) return false
-                      if (next.publicKey === client.publicKey) {
-                        setError('This is the code of this app. In the other app, choose Show QR. Then scan that code.')
-                        return false
-                      }
-                      setRequest(next)
-                      setError('')
-                      return true
+                  <QRScanner caption="Scan a QR code from another app" onUrl={acceptUrl} />
+                </div>
+                <form
+                  className="mt-3 flex gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    if (!acceptUrl(link)) setError('This is not a valid pairing link. Copy the link next to the QR code in the other app.')
+                  }}
+                >
+                  <SettingsInput
+                    type="url"
+                    aria-label="Pairing link"
+                    placeholder="Paste pairing link"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={link}
+                    onChange={(event) => {
+                      const next = event.target.value
+                      setLink(next)
+                      if (error) setError('')
+                      if (next.includes('#screen=')) acceptUrl(next)
                     }}
                   />
-                </div>
+                  <Button type="submit" variant="secondary" disabled={!link.trim()}>
+                    Use link
+                  </Button>
+                </form>
                 {error ? <StepError message={error} /> : null}
               </>
             ) : null,
@@ -129,7 +179,13 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
             ) : (
               <>
                 {scanned ? <RolePicker value={role} onChange={setRole} disabled={busy} /> : null}
-                {busy ? <StepStatus busy>Waiting for the other app</StepStatus> : !connected ? <StepStatus tone="warning">Connect to {deviceName} to allow access. The device must not be busy.</StepStatus> : null}
+                {busy ? (
+                  <StepStatus busy>Waiting for the other app</StepStatus>
+                ) : !connected ? (
+                  <StepStatus tone="warning">Connect to {deviceName} to allow access.</StepStatus>
+                ) : deviceBusy ? (
+                  <StepStatus tone="warning">{deviceName} is busy. Wait until it is free to allow access.</StepStatus>
+                ) : null}
                 {scanned && error ? <StepError message={error} /> : null}
               </>
             ),
@@ -144,7 +200,7 @@ export const ApproveScreen = ({ client, device, deviceName, connected, initialRe
         </div>
       ) : scanned ? (
         <div className="setup-page-actions">
-          <Button variant="primary" className="w-full" disabled={busy || !connected} onClick={() => void approve()}>
+          <Button variant="primary" className="w-full" disabled={busy || !connected || deviceBusy} onClick={() => void approve()}>
             {busy ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : null}
             {busy ? 'Waiting…' : 'Allow access'}
           </Button>

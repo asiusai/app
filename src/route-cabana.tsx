@@ -12,7 +12,8 @@ export default function RouteCabana({ source, time, onSeek, onDbc }: { source: R
   const [loaded, setLoaded] = useState<{ path: string; log: RouteCanLog; loader: RouteLogCache }>()
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
-  const segment = Math.floor(time / 60)
+  const maxSegment = source.files.reduce((max, candidate) => Math.max(max, candidate.segment), 0)
+  const segment = Math.min(Math.floor(Math.max(0, time) / 60), source.files.length ? maxSegment : Math.floor(Math.max(0, time) / 60))
   const file = source.files.find((file) => file.segment === segment)
   // biome-ignore lint/correctness/useExhaustiveDependencies: Retry must restart the segment download and parser.
   useEffect(() => {

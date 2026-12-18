@@ -19,6 +19,15 @@ export const initCapacitor = async () => {
     if (path) window.location.href = path
   })
 
+  // Handle hardware/gesture back button using logical app hierarchy instead of raw WebView history
+  App.addListener('backButton', () => {
+    const event = new CustomEvent('asius:back', { cancelable: true })
+    window.dispatchEvent(event)
+    if (!event.defaultPrevented) {
+      void App.minimizeApp().catch(() => App.exitApp())
+    }
+  })
+
   // Handle deep link on cold start
   const launchUrl = await App.getLaunchUrl()
   if (launchUrl?.url) {

@@ -334,6 +334,16 @@ export default function NavigationHome({ client, device, home, active, camera, s
     setError('')
     setSearchOpen(false)
   }
+  useEffect(() => {
+    if (!searchOpen) return
+    const onBack = (event: Event) => {
+      event.preventDefault()
+      closeSearch()
+      root.current?.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+    }
+    window.addEventListener('asius:back', onBack, true)
+    return () => window.removeEventListener('asius:back', onBack, true)
+  })
   const openSearch = () => {
     onNavigate()
     setSearchOpen(true)
@@ -624,7 +634,21 @@ export default function NavigationHome({ client, device, home, active, camera, s
                   if (event.key === 'Escape') closeSearch()
                 }}
               />
-              {searching || busy ? <LoaderCircle size={20} className="animate-spin" /> : null}
+              {searching || busy ? (
+                <LoaderCircle size={20} className="animate-spin" />
+              ) : searchOpen ? (
+                <Button
+                  aria-label="Close search"
+                  title="Close search"
+                  className="grid size-8 shrink-0 place-items-center rounded-full text-[var(--sheet-muted)]"
+                  onClick={() => {
+                    closeSearch()
+                    root.current?.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+                  }}
+                >
+                  <X size={18} />
+                </Button>
+              ) : null}
             </div>
             {!searchOpen ? (
               fresh && places?.length ? (

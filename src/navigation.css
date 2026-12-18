@@ -267,6 +267,13 @@
   padding: 20px 16px max(16px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom)));
   border-radius: 26px 26px 0 0;
   background: var(--home-bg, var(--sheet-bg));
+  user-select: none;
+  -webkit-user-select: none;
+}
+.home-sheet input,
+.home-sheet textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 .home-sheet > * {
   flex-shrink: 0;
@@ -655,7 +662,9 @@
 .navigation-home .mapboxgl-ctrl-logo {
   display: none;
 }
-.navigation-live .home-hud { top: 0; }
+.navigation-live .home-hud {
+  top: 0;
+}
 /* Live fullscreen covers the Home stage: repeat its banners, HUD, and border over the video. */
 .live-fullscreen-overlay {
   position: absolute;
@@ -666,4 +675,6 @@
   z-index: 5;
   pointer-events: none;
 }
-.navigation-home .device-camera-pane { touch-action: pan-x pinch-zoom; }
+.navigation-home .device-camera-pane {
+  touch-action: pan-x pinch-zoom;
+}

@@ -77,8 +77,9 @@ export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing
             device={selected.publicKey}
             deviceName={peerDisplayName(selected)}
             initialRequest={request}
-            connected={session.status === 'connected' && !session.deviceBusy}
-            onDone={() => session.navigate(`/${selected.publicKey}/access`)}
+            connected={session.status === 'connected'}
+            deviceBusy={!!session.deviceBusy}
+            onDone={() => session.navigate(`/${selected.publicKey}/access`, { replace: true })}
           />
         ) : null}
       </section>

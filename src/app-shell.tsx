@@ -76,7 +76,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
   useEffect(() => {
     if (softwareMissing && !['overview', 'pair', 'app-settings'].includes(mode)) setMode('overview')
   }, [softwareMissing, mode, setMode])
-  const toggleDeviceMenu = () => setDeviceMenuOpen(open => !open)
+  const toggleDeviceMenu = () => setDeviceMenuOpen((open) => !open)
   const reportedPersonality = params.LongitudinalPersonality
   const personalityValue = (typeof reportedPersonality === 'number' || typeof reportedPersonality === 'string') && /^[012]$/.test(String(reportedPersonality)) ? Number(reportedPersonality) : undefined
   const [bluetoothMenuOpen, setBluetoothMenuOpen] = useState(false)
@@ -90,6 +90,51 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: close the connection details when navigating
   useEffect(() => setBluetoothMenuOpen(false), [location.pathname])
+
+  // Walk up the logical app hierarchy on Android Back so users never jump sideways into stale sub-pages.
+  useEffect(() => {
+    const onBack = (event: Event) => {
+      if (event.defaultPrevented) return
+      if (deviceMenuOpen) {
+        event.preventDefault()
+        setDeviceMenuOpen(false)
+        return
+      }
+      if (bluetoothMenuOpen) {
+        event.preventDefault()
+        setBluetoothMenuOpen(false)
+        return
+      }
+      if (mode === 'access-scan') {
+        event.preventDefault()
+        setMode('access')
+        return
+      }
+      if (mode === 'pair' && pairPage) {
+        event.preventDefault()
+        navigate(pairPage === 'approve' ? (to ? `/${to}` : '/') : '/pair', { replace: pairPage === 'approve' })
+        return
+      }
+      if (mode === 'routes') {
+        event.preventDefault()
+        const segments = location.pathname.split('/').filter(Boolean)
+        if (to && segments.length > 2) navigate(`/${to}/routes`)
+        else setMode('overview')
+        return
+      }
+      if (mode === 'device-settings' || mode === 'app-settings' || (mode === 'pair' && selectedPeer)) {
+        event.preventDefault()
+        setMode('overview')
+        return
+      }
+      if (activeTab === 'settings') {
+        event.preventDefault()
+        setMode('device-settings')
+      }
+    }
+    window.addEventListener('asius:back', onBack)
+    return () => window.removeEventListener('asius:back', onBack)
+  }, [activeTab, bluetoothMenuOpen, deviceMenuOpen, location.pathname, mode, navigate, pairPage, selectedPeer, setMode, to])
 
   const connectionStatus = (
     <div className="device-connection-icons relative flex shrink-0 items-center">
@@ -136,14 +181,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
   )
 
   if ((location.pathname === '/' && !selectedPeer) || (mode === 'pair' && !pairPage && !location.hash)) {
-    return (
-      <Landing
-        onBluetooth={client.native ? () => navigate('/pair/bluetooth') : undefined}
-        onQR={() => navigate('/pair/phone')}
-        pairing={mode === 'pair' || peers.some((peer) => peer !== DEMO_DEVICE_PUBLIC_KEY)}
-        onDemo={props.onDemo}
-      />
-    )
+    return <Landing onBluetooth={client.native ? () => navigate('/pair/bluetooth') : undefined} onQR={() => navigate('/pair/phone')} pairing={mode === 'pair' || peers.some((peer) => peer !== DEMO_DEVICE_PUBLIC_KEY)} onDemo={props.onDemo} />
   }
 
   return (
@@ -152,13 +190,23 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
         {standalonePage ? (
           <header className="standalone-page-header">
             <div className="device-panel-header">
-              <BackButton label={mode === 'pair' ? 'Back to pairing options' : 'Back to Home'} onClick={() => navigate(mode === 'pair' ? '/pair' : to ? `/${to}` : '/')} />
+              <BackButton
+                label={mode === 'pair' && pairPage !== 'approve' ? 'Back to pairing options' : 'Back to Home'}
+                onClick={() => navigate(mode === 'pair' && pairPage !== 'approve' ? '/pair' : to ? `/${to}` : '/', { replace: pairPage === 'approve' })}
+              />
               <h1>{pageTitle}</h1>
             </div>
           </header>
         ) : null}
 
-        <Routes owner={!standalonePage ? selectedPeer?.publicKey : undefined} appClient={client} connected={relayDeviceConnected || bluetoothConnected} uploads={features.routeUpload} active={mode === 'routes'} onBack={() => setMode('overview')}>
+        <Routes
+          owner={!standalonePage ? selectedPeer?.publicKey : undefined}
+          appClient={client}
+          connected={relayDeviceConnected || bluetoothConnected}
+          uploads={features.routeUpload}
+          active={mode === 'routes'}
+          onBack={() => setMode('overview')}
+        >
           {({ selector: routeSelector, preview: routePreview, selection: routeSelection }) => (
             <DeviceWorkspace
               routePreview={routePreview}
@@ -189,7 +237,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                   <AppHeader
                     stats={deviceDataFresh}
                     title={
-                      <Button aria-haspopup="dialog" aria-expanded={deviceMenuOpen} title="Switch device" className="flex max-w-full items-center gap-1 text-left outline-none" onClick={toggleDeviceMenu}>
+                      <Button aria-haspopup="dialog" aria-expanded={deviceMenuOpen} title="Switch device" className="mb-0.5 flex max-w-full items-center gap-1 py-0.5 text-left outline-none" onClick={toggleDeviceMenu}>
                         <span className="truncate">{selectedPeer ? peerDisplayName(selectedPeer) : 'Select device'}</span>
                         <ChevronDown size={16} className={`home-device-chevron shrink-0 transition ${deviceMenuOpen ? 'rotate-180' : ''}`} />
                       </Button>
@@ -215,13 +263,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                       </div>
                     }
                     icon={
-                      <Button
-                        aria-label="Choose device"
-                        aria-haspopup="dialog"
-                        aria-expanded={deviceMenuOpen}
-                        className="grid size-full place-items-center"
-                        onClick={toggleDeviceMenu}
-                      >
+                      <Button aria-label="Choose device" aria-haspopup="dialog" aria-expanded={deviceMenuOpen} className="grid size-full place-items-center" onClick={toggleDeviceMenu}>
                         {to ? <CarLogo device={to} info={deviceHome} /> : <img src="/asius-logo.svg" alt="Asius" className="size-8 brightness-0 invert" />}
                       </Button>
                     }
@@ -286,9 +328,17 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                     ) : mode === 'developer' ? (
                       <DeveloperSettings session={session} onboardingReset={onboardingReset} />
                     ) : mode === 'params' ? (
-                      features.show.parameters ? <ParameterEditor key={`params:${to}`} client={client} device={to} disabled={deviceControlsDisabled || !features.parameters} /> : <UnavailableFeature />
+                      features.show.parameters ? (
+                        <ParameterEditor key={`params:${to}`} client={client} device={to} disabled={deviceControlsDisabled || !features.parameters} />
+                      ) : (
+                        <UnavailableFeature />
+                      )
                     ) : mode === 'cabana' ? (
-                      features.show.live ? <LiveCabana key={to} client={client} device={to} connected={relayDeviceConnected && features.live} /> : <UnavailableFeature />
+                      features.show.live ? (
+                        <LiveCabana key={to} client={client} device={to} connected={relayDeviceConnected && features.live} />
+                      ) : (
+                        <UnavailableFeature />
+                      )
                     ) : mode === 'ssh' ? (
                       <BrowserSsh
                         client={client}

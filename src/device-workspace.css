@@ -172,16 +172,21 @@
   font-feature-settings: "tnum";
 }
 .device-app .device-page .app-content {
-  padding: var(--page-top) var(--page-gutter) var(--page-bottom);
+  padding: var(--page-top) var(--page-gutter) calc(var(--page-bottom) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
   overscroll-behavior-y: contain;
   gap: var(--page-gap);
 }
 /* Page title row: a round back button on the content edge, then the title. */
 .device-panel-header {
+  position: sticky;
+  top: calc(-1 * var(--page-top));
+  z-index: 10;
   display: flex;
   align-items: center;
   gap: var(--page-title-gap);
   min-height: 44px;
+  padding-block: 6px;
+  background: var(--sheet-bg);
   color: var(--sheet-text);
 }
 .device-panel-header h1 {
@@ -942,11 +947,30 @@
   padding: 0;
 }
 
-.driving-personality .app-segment { gap: 5px; }
-.driving-personality svg { flex: none; }
-.driving-personality .personality-relaxed { color: #75cba9; }
-.driving-personality .personality-standard { color: #86baf5; }
-.driving-personality .personality-aggressive { color: #f6a96d; }
-.driving-personality .app-segment[aria-pressed=true]:has(.personality-relaxed) { background: #193d31; color: #a4e7ca; }
-.driving-personality .app-segment[aria-pressed=true]:has(.personality-standard) { background: #21374f; color: #b7d9ff; }
-.driving-personality .app-segment[aria-pressed=true]:has(.personality-aggressive) { background: #493023; color: #ffcd9f; }
+.driving-personality .app-segment {
+  gap: 5px;
+}
+.driving-personality svg {
+  flex: none;
+}
+.driving-personality .personality-relaxed {
+  color: #75cba9;
+}
+.driving-personality .personality-standard {
+  color: #86baf5;
+}
+.driving-personality .personality-aggressive {
+  color: #f6a96d;
+}
+.driving-personality .app-segment[aria-pressed="true"]:has(.personality-relaxed) {
+  background: #193d31;
+  color: #a4e7ca;
+}
+.driving-personality .app-segment[aria-pressed="true"]:has(.personality-standard) {
+  background: #21374f;
+  color: #b7d9ff;
+}
+.driving-personality .app-segment[aria-pressed="true"]:has(.personality-aggressive) {
+  background: #493023;
+  color: #ffcd9f;
+}
