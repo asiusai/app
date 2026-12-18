@@ -27,13 +27,13 @@ try {
     release = resolve
   })
   let downloads = 0
-  await page.route('**/demo-route-rlog.zst', async (route) => {
+  await page.route('**/demo/recordings/**/rlog.zst', async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
     downloads++
     await held
     await route.continue()
   })
-  await page.goto(`${base}/EWWJMCUDYtbmAAWV86rpzymokKmcAyQAvdBEgUh6uLSo/demo-drive`)
+  await page.goto(`${base}/1fYRRC6B9Cy4QvyNqAFbUhKsPXPWZrJEf7w1CeQVTzjC/00000001--0d3e0d3e0d`)
   await page.getByRole('button', { name: 'Cabana', exact: true }).click()
   await page.getByRole('status').filter({ hasText: 'Loading CAN messages' }).waitFor()
   assert.equal(await page.locator('.route-can-message-scroll').getAttribute('aria-busy'), 'true')
@@ -68,7 +68,7 @@ try {
     const { parseRouteLogData } = await import('/src/route-log-client.ts')
     const { readRouteLogData } = await import('/src/route-log-data.ts')
     const { LogReader } = await import(`/@fs${root}/src/log-reader/index.ts`)
-    const bytes = new Uint8Array(await (await fetch('/demo-route-rlog.zst')).arrayBuffer())
+    const bytes = new Uint8Array(await (await fetch('/demo/recordings/00000001--0d3e0d3e0d/files/0/rlog.zst')).arrayBuffer())
     const start = performance.now()
     const actual = await parseRouteLogData(bytes, new AbortController().signal, 0, true)
     const workerMs = performance.now() - start

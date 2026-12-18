@@ -1,12 +1,12 @@
 import { parseRouteLocation } from './route-location.ts'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, useLocation } from 'react-router'
+import { BrowserRouter, useLocation, useNavigate } from 'react-router'
 import { type AppClient } from './app-client.ts'
 import { initCapacitor } from './capacitor.ts'
 import { systemThemeReady } from './system-theme.ts'
 import { loadClient, resetClientIdentity } from './client-storage.ts'
-import { DEMO_DEVICE_PUBLIC_KEY, demoInvitation } from './demo-device.ts'
+import { createDemoInvitation, DEMO_DEVICE_PUBLIC_KEY, demoRequested } from './demo/identity.ts'
 import './index.css'
 import './pwa.ts'
 import { savedThemePreference, themeFromPreference, applyPageTheme } from './app-preferences.ts'
@@ -19,10 +19,13 @@ applyPageTheme(themeFromPreference(savedThemePreference()))
 
 const App = () => {
   const location = useLocation()
+  const navigate = useNavigate()
   const [client, setClient] = useState<AppClient>()
+  const [demoActive, setDemoActive] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [resettingIdentity, setResettingIdentity] = useState(false)
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the client loads once; navigate only opens the demo device
   useEffect(() => {
     let alive = true
     void systemThemeReady
@@ -31,11 +34,13 @@ const App = () => {
         return loadClient()
       })
       .then(async (client) => {
-        const fragment = new URLSearchParams(window.location.hash.slice(1))
-        const demoRequested =
-          window.location.pathname === '/pair/demo' || window.location.pathname.split('/')[1] === DEMO_DEVICE_PUBLIC_KEY || !!demoInvitation(fragment.get('token') ?? '') || fragment.get('share')?.split('.')[2] === DEMO_DEVICE_PUBLIC_KEY
-        const active = demoRequested ? (await import('./demo-client.ts')).createDemoClient(client) : client
-        if (alive) setClient(active)
+        const demo = demoRequested(window.location)
+        const active = demo ? (await import('./demo/client.ts')).createDemoClient(client) : client
+        if (!alive) return
+        setClient(active)
+        setDemoActive(demo)
+        // The demo link opens the demo device like a paired device.
+        if (demo && window.location.pathname === '/pair/demo') navigate(`/${DEMO_DEVICE_PUBLIC_KEY}`, { replace: true })
       })
       .catch((error) => {
         if (alive) setLoadError(error instanceof Error ? error.message : String(error))
@@ -82,7 +87,13 @@ const App = () => {
         <PublicRoute appClient={client} key={`${route.owner}:${route.id}`} owner={route.owner} routeId={route.id} />
       </Suspense>
     )
-  return <AppShell key={client.publicKey} client={client} onIdentityReset={setClient} />
+  // The demo device pairs again like a device in Bluetooth pairing mode, also after a factory reset.
+  const startDemo = async () => {
+    if (!demoActive) return window.location.assign('/pair/demo')
+    await client.pair(createDemoInvitation())
+    navigate(`/${DEMO_DEVICE_PUBLIC_KEY}`)
+  }
+  return <AppShell key={client.publicKey} client={client} onIdentityReset={setClient} onDemo={() => void startDemo()} />
 }
 
 createRoot(document.querySelector('#root')!).render(

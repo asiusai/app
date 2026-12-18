@@ -34,5 +34,4 @@ test('bottom views use only the own footage of a camera', () => {
   const road = partial.find((option) => option.name === 'fcamera.mp4')!
   expect(road.corner).toBe(road)
   expect(partial.find((option) => option.name === 'dcamera.mp4')).toBeUndefined()
-  expect(cameraOptions([], true).every((option) => option.corner === option)).toBe(true)
 })

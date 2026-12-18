@@ -1,4 +1,4 @@
-// Isolated browser regression: generated media and logs, no device or storage access.
+// Isolated browser regression: generated, device-signed plain recordings and logs, no device or storage access.
 import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -12,7 +12,9 @@ const root = await mkdtemp(join(tmpdir(), 'route-secondary-'))
 const appRoot = fileURLToPath(new URL('..', import.meta.url))
 let server, browser
 try {
-  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=20', '-t', '125', '-c:v', 'libx264', '-preset', 'ultrafast', '-movflags', '+faststart', join(root, 'demo-road.mp4')])
+  // Three segments (60 s, 60 s, 5 s) of 20 fps video with 1 s fragments, as a device stores them.
+  for (const [index, seconds] of [60, 60, 5].entries())
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=20', '-t', String(seconds), '-c:v', 'libx264', '-preset', 'ultrafast', '-profile:v', 'baseline', '-level:v', '3.0', '-g', '20', '-keyint_min', '20', '-sc_threshold', '0', '-movflags', 'empty_moov+frag_keyframe+default_base_moof', join(root, `segment-${index}.mp4`)])
   await writeFile(join(root, 'index.html'), '<div id="root"></div><script type="module" src="/test.tsx"></script>')
   await writeFile(
     join(root, 'test.tsx'),
@@ -20,15 +22,57 @@ try {
     import React from 'react';
     import { createRoot } from 'react-dom/client';
     import { RoutePlayer } from ${JSON.stringify(resolve(appRoot, 'src/route-player.tsx'))};
+    import { generateKeypair, sha256Base64Url, signCanonical } from ${JSON.stringify(resolve(appRoot, 'src/storage/crypto.ts'))};
+    import { signingPublicKeyFromPrivateKey } from ${JSON.stringify(resolve(appRoot, 'src/device/crypto.ts'))};
     import ${JSON.stringify(resolve(appRoot, 'src/routes.css'))};
     window.loads = [];
+    // A plain recording: each file has a device-signed index of its fragments in the first 64 KiB.
+    const keys = await generateKeypair();
+    const owner = keys.publicKey;
+    const boxes = (bytes) => {
+      const view = new DataView(bytes.buffer, bytes.byteOffset), list = [];
+      for (let at = 0; at < bytes.length; at += view.getUint32(at)) list.push({ type: String.fromCharCode(...bytes.subarray(at + 4, at + 8)), start: at });
+      return list;
+    };
+    const store = async (path, file) => {
+      // The fragments fill the file to its end: drop the random access box after them.
+      const list = boxes(file), end = list.find((box) => box.type === 'mfra')?.start ?? file.length, mp4 = file.subarray(0, end);
+      const fragments = [], bytes = new Uint8Array(65536 + mp4.length);
+      bytes.set(mp4, 65536);
+      const starts = list.filter((box) => box.type === 'moof').map((box) => box.start);
+      fragments.push({ kind: 'init', offset: 65536, length: starts[0], sha256: await sha256Base64Url(mp4.subarray(0, starts[0])) });
+      for (const [index, start] of starts.entries()) {
+        const data = mp4.subarray(start, starts[index + 1] ?? end);
+        fragments.push({ kind: 'media', offset: 65536 + start, length: data.length, sha256: await sha256Base64Url(data), timeMs: index * 1000, durationMs: 1000 });
+      }
+      const unsigned = { v: 2, signingKey: signingPublicKeyFromPrivateKey(keys.privateKey), alg: 'none', owner, path, codec: 'avc1.42c01e', contentType: 'video/mp4; codecs="avc1.42c01e"', plaintextLength: bytes.length, storedLength: bytes.length, checksumSha256: await sha256Base64Url(bytes), fragments };
+      const index = new TextEncoder().encode(JSON.stringify({ ...unsigned, signature: await signCanonical(unsigned, keys.privateKey) }));
+      new DataView(bytes.buffer).setUint32(0, 65536);
+      bytes.set(new TextEncoder().encode('uuidASIUS-INDEX-V001'), 4);
+      new DataView(bytes.buffer).setUint32(24, index.length);
+      bytes.set(index, 28);
+      return bytes;
+    };
+    const objects = new Map(), files = [];
+    for (const segment of [0, 1, 2]) {
+      const mp4 = new Uint8Array(await (await fetch('/segment-' + segment + '.mp4')).arrayBuffer());
+      for (const name of ['qcamera.mp4', 'dcamera.mp4', 'ecamera.mp4']) {
+        const path = 'recordings/test/files/' + segment + '/' + name, bytes = await store(path, mp4);
+        objects.set(path, bytes);
+        files.push({ path, segment, name, contentType: 'video/mp4', plaintextLength: bytes.length, storedLength: bytes.length, checksumSha256: await sha256Base64Url(bytes), uploadedAt: 1, encryption: 'none' });
+      }
+    }
+    const client = {
+      cencKey: async () => { throw new Error('plain recordings have no key') },
+      downloadRange: async ({ path, offset, length }) => ({ bytes: objects.get(path).slice(offset, offset + length), download: { url: 'https://storage.invalid/' + path, method: 'GET', headers: {}, expiresAt: Date.now() + 60000, path } }),
+    };
     const loadLog = async (segment, signal) => {
       window.loads.push(segment);
       await new Promise(resolve => setTimeout(resolve, 100));
       signal.throwIfAborted();
       return { source: 'qlog', metric: false, gps: [], telemetry: [], frames: [], stateFrames: Array.from({length: 1201}, (_, i) => ({ time: segment * 60 + i / 20, speed: 42, enabled: false, monitoring: { activePolicy: 'vision', visionPolicyState: { faceDetected: true } }, ...(segment === 0 && i < 400 ? { alert: 'Take Control\\nSteering limit exceeded', alertSeverity: 'critical' } : {}) })), origins: { road: segment * 60, driver: segment * 60 }, counts: {}, samples: {}, truncated: false };
     };
-    createRoot(document.getElementById('root')).render(<RoutePlayer demo loadLog={loadLog} clip={{}} onClip={() => {}} />);
+    createRoot(document.getElementById('root')).render(<RoutePlayer routeId="test" storage={{ client, owner, files }} loadLog={loadLog} clip={{}} onClip={() => {}} />);
   `,
   )
   server = await createServer({
@@ -42,7 +86,6 @@ try {
   browser = await chromium.launch({ headless: true })
   const page = await browser.newPage({ viewport: { width: 844, height: 390 } })
   page.on('pageerror', (error) => console.error(error.message))
-  await page.route('**/demo-{driver,wide-road}.mp4', (route) => route.fulfill({ path: join(root, 'demo-road.mp4'), contentType: 'video/mp4' }))
   await page.goto(server.resolvedUrls.local[0])
   console.log('Checking overlay preload')
   await page.waitForFunction(() => window.loads?.includes(1))

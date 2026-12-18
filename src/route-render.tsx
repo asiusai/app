@@ -13,7 +13,6 @@ import { RouteVideoOverlay, routeDrivingTone } from './route-video-overlay.tsx'
 import { insetMap, journeyPosition, type Journey } from './route-journey.ts'
 import { mapAccessToken, mapApiUrl } from './mapbox.ts'
 import type { ExportCamera, ExportView, RouteExportProps } from './route-export.tsx'
-import { demoAssetUrl } from './demo-asset.ts'
 import './routes.css'
 
 const FPS = 20
@@ -136,16 +135,6 @@ async function storageParts(files: PlaybackFile[], start: number, end: number, s
     }
   }
   return { parts, dispose: converter.dispose }
-}
-
-async function demoParts(camera: ExportCamera, signal: AbortSignal): Promise<Parts> {
-  const path = camera.kind === 'driver' ? '/demo-driver.mp4' : camera.kind === 'wideRoad' ? '/demo-wide-road.mp4' : '/demo-road.mp4'
-  const response = await fetch(demoAssetUrl(path), { signal })
-  if (!response.ok) throw new Error('The sample video could not load. Check your internet connection.')
-  const opened = await openTrack(await response.blob())
-  const duration = await opened.track.computeDuration()
-  // The sample plays from media time zero, like the video element.
-  return { parts: [{ start: 0, end: duration, hevc: false, load: async () => ({ ...opened, origin: 0, firstTimestamp: 0 }) }], dispose: () => {} }
 }
 
 // Decodes one camera in order, at the clip's frame times. Each part is decoded once,
@@ -373,7 +362,7 @@ function roundRect(context: CanvasRenderingContext2D, x: number, y: number, widt
 }
 
 export async function renderRoute(props: RouteExportProps, signal: AbortSignal, onProgress: (progress: number) => void) {
-  const { camera, storage, demo, start, end, rate, overlays, loadLog, summary } = props
+  const { camera, storage, start, end, rate, overlays, loadLog, summary } = props
   const sources: CameraFrames[] = []
   try {
     if (![start, end, rate].every(Number.isFinite) || end <= start || rate <= 0) throw new Error('Select a playable clip first.')
@@ -381,12 +370,12 @@ export async function renderRoute(props: RouteExportProps, signal: AbortSignal, 
     const times = Array.from({ length: frames }, (_, index) => Math.min(end - 0.001, start + (index / FPS) * rate))
     const base = (camera.files[0]?.segment ?? 0) * 60
     const cameraFrames = async (source: ExportCamera) => {
-      const parts = demo ? await demoParts(source, signal) : await storageParts(storageVideoFiles(storage!.client, storage!.owner, source.files as RouteFile[]), start, end, signal)
+      const parts = await storageParts(storageVideoFiles(storage!.client, storage!.owner, source.files as RouteFile[]), start, end, signal)
       const result = new CameraFrames(parts, times)
       sources.push(result)
       return result
     }
-    if (!demo && !storage) throw new Error('Upload the recording before exporting.')
+    if (!storage) throw new Error('Upload the recording before exporting.')
     // The clip has the Main camera's footage size, also when the map is Main.
     const footage = await cameraFrames(camera)
     const main = props.mainMap ? undefined : footage
@@ -440,7 +429,6 @@ export async function renderRoute(props: RouteExportProps, signal: AbortSignal, 
     }
     await overlayLog(Math.floor(start / 60))
     const kindAt = (time: number) => {
-      if (demo) return camera.kind
       const segment = Math.floor(time / 60)
       return cameraKind((camera.files.find((file) => file.segment === segment) as RouteFile | undefined)?.name ?? camera.name)
     }

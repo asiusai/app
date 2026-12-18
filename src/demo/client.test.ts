@@ -1,9 +1,10 @@
 import { expect, spyOn, test } from 'bun:test'
-import { WebAppClient as AppClient } from './core/web-client.ts'
-import { createDemoClient } from './demo-client.ts'
-import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
+import { WebAppClient as AppClient } from '../core/web-client.ts'
+import { createDemoClient } from './client.ts'
+import { DEMO_DEVICE_PUBLIC_KEY } from './identity.ts'
+import { demoPosition } from './recording.ts'
 
-test('demo starts driving immediately without a speed ramp and clears periodic warnings', async () => {
+test('demo drives at once along the recorded drive and clears periodic warnings', async () => {
   let now = 0
   const clock = spyOn(performance, 'now').mockImplementation(() => now)
   const client = createDemoClient(await AppClient.fromRandomKeys())
@@ -13,7 +14,11 @@ test('demo starts driving immediately without a speed ramp and clears periodic w
     expect(await call('getParams', { names: ['IsOnroad', 'IsOffroad'] })).toMatchObject({ IsOnroad: true, IsOffroad: false })
     expect(await call('getParams', { names: ['IsMetric', 'UpdaterState'] })).toEqual({ IsMetric: true, UpdaterState: 'idle' })
     expect(await call('getParams', { names: [] })).toEqual({})
-    expect(await call('getMessage', { service: 'carState' })).toMatchObject({ carState: { vEgo: 11.1, gearShifter: 'drive' } })
+    expect(await call('getMessage', { service: 'carState' })).toMatchObject({ carState: { vEgo: demoPosition(0).speed, gearShifter: 'drive' } })
+    now = 15000
+    const { latitude, longitude, speed } = demoPosition(15)
+    expect(await call('getMessage', { service: 'gpsLocation' })).toMatchObject({ gpsLocation: { latitude, longitude, speed } })
+    expect(await call('getMessage', { service: 'carState' })).toMatchObject({ carState: { vEgo: speed } })
     for (const [time, text] of [
       [34999, ''],
       [35000, 'Pay attention'],
@@ -44,6 +49,7 @@ test('demo sensors drift smoothly, uptime advances, and reconnecting does not re
   }
   const message = async <K extends keyof Readings>(service: K) => ((await client.callMethod(DEMO_DEVICE_PUBLIC_KEY, 'getMessage', { service })) as Pick<Readings, K>)[service]
   try {
+    // Accuracy is the recorded GPS accuracy, in centimetres here.
     const samples: { speed: number; power: string; voltage: string; temperature: number; ram: number; accuracy: number }[] = []
     for (let second = 0; second <= 120; second++) {
       now = second * 1000
@@ -59,14 +65,15 @@ test('demo sensors drift smoothly, uptime advances, and reconnecting does not re
       expect(car.vEgo).toBeGreaterThanOrEqual(0)
       expect(car.vEgo).toBeLessThan(28)
       const previous = samples.at(-1)
-      if (previous) expect(Math.abs(car.vEgo - previous.speed)).toBeLessThan(2.5)
+      // The recorded drive repeats every 60 s: it starts again from a standstill.
+      if (previous && second % 60) expect(Math.abs(car.vEgo - previous.speed)).toBeLessThan(2.5)
       samples.push({
         speed: car.vEgo,
         power: device.powerDrawW.toFixed(1),
         voltage: (peripheral.voltage / 1000).toFixed(1),
         temperature: Math.round(device.cpuTempC[1]),
         ram: Math.round(device.memoryUsagePercent),
-        accuracy: Math.round(gps.horizontalAccuracy),
+        accuracy: Math.round(gps.horizontalAccuracy * 100),
       })
     }
     for (const key of ['speed', 'power', 'voltage', 'temperature', 'ram', 'accuracy'] as const) expect(new Set(samples.map((sample) => sample[key])).size).toBeGreaterThan(2)

@@ -16,17 +16,18 @@ Renders go to the ignored `tools/openpilot-overlay/output/` directory.
 The bundled media come from an Asius v0 recording on a Tesla Model 3 running the big driving model on the NPU (param `BigModel`).
 
 - Source window: full 60 s segment (1200 frames at 20 fps, 1344x760).
-- Feeds: `demo-road.mp4`, `demo-wide-road.mp4`, `demo-driver.mp4`, and the sanitized, 60 s clipped `demo-route-rlog.zst`.
+- Feeds: the demo recording in `public/demo/recordings/00000001--0d3e0d3e0d/files/0/`: `fcamera.mp4` (road), `ecamera.mp4` (wide), `dcamera.mp4` (driver), and the sanitized, 60 s clipped `rlog.zst`.
+- The files are in storage form: a device-signed index (64 KiB `uuid` box) before the fragmented MP4. FFmpeg and Remotion read them as they are.
 
-The normal app demo uses these same recordings.
+The app demo device uses the same recording.
 
 ## Regenerate comparisons
 
 The Python tools require an initialized openpilot environment and its Python dependencies.
 
 ```sh
-python tools/openpilot-overlay/export_overlay_fixture.py public/demo-route-rlog.zst tools/openpilot-overlay/demo-overlay.json
-python tools/openpilot-overlay/render_comma_reference.py public/demo-road.mp4 public/demo-route-rlog.zst tools/openpilot-overlay/output/comma-overlay-road.mp4
+python tools/openpilot-overlay/export_overlay_fixture.py public/demo/recordings/00000001--0d3e0d3e0d/files/0/rlog.zst tools/openpilot-overlay/demo-overlay.json
+python tools/openpilot-overlay/render_comma_reference.py public/demo/recordings/00000001--0d3e0d3e0d/files/0/fcamera.mp4 public/demo/recordings/00000001--0d3e0d3e0d/files/0/rlog.zst tools/openpilot-overlay/output/comma-overlay-road.mp4
 ```
 
 Road and wide views use their respective camera intrinsics and calibration transforms.

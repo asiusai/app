@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { createRef } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { InCarDisplay } from './in-car.tsx'
-import { createDemoDisplay } from './in-car-demo.ts'
+import { createDemoDisplay } from './demo/display.ts'
 import { inspectRouteLog, routeLogFrame } from './route-log.ts'
 import { LogReader } from './log-reader/index.ts'
 import { parseInCarFrame } from './in-car-stream.ts'
@@ -80,7 +80,7 @@ test('parked video does not recreate the removed device dashboard', () => {
 })
 
 test('live road and wide cameras render the calibrated modelV2 path and lanes', async () => {
-  const log = await inspectRouteLog(LogReader(Bun.file(new URL('../public/demo-route-rlog.zst', import.meta.url)).stream()))
+  const log = await inspectRouteLog(LogReader(Bun.file(new URL('../public/demo/recordings/00000001--0d3e0d3e0d/files/0/rlog.zst', import.meta.url)).stream()))
   for (const camera of ['road', 'wideRoad', 'driver'] as const) {
     const recorded = routeLogFrame(log, camera, 5)
     const next = parseInCarFrame(await createDemoDisplay(1, recorded, camera), 1, 100)

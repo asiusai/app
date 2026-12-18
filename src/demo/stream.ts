@@ -1,13 +1,21 @@
-import { loadDemoLog, loadDemoCan } from './demo-log.ts'
-import { DemoCan } from './demo-can.ts'
-import { routeLogFrame, type RouteLogFrame } from './route-log.ts'
-import { waitForIceGathering, type CameraName } from './webrtc.ts'
-import { demoAssetUrl } from './demo-asset.ts'
+import { loadDemoLog, loadDemoCan } from './log.ts'
+import { DemoCan } from './can.ts'
+import { routeLogFrame, type RouteLogFrame } from '../route-log.ts'
+import { waitForIceGathering, type CameraName } from '../webrtc.ts'
+import { demoAssetUrl } from './asset.ts'
+import { demoFileUrl } from './recording.ts'
 
-const sources: Record<CameraName, string> = { road: '/demo-road.mp4', wideRoad: '/demo-wide-road.mp4', driver: '/demo-driver.mp4' }
+// The cameras show the demo drive's stored road, wide, and cabin videos.
+const sources: Record<CameraName, string> = { road: demoFileUrl('0/fcamera.mp4'), wideRoad: demoFileUrl('0/ecamera.mp4'), driver: demoFileUrl('0/dcamera.mp4') }
 type Request = { sdp: string; cameras: CameraName[]; bridgeServicesOut: string[] }
 
-export async function createDemoStream(request: Request, cleanups: Set<() => void>, getState: (id: number, recorded: RouteLogFrame | undefined, camera: CameraName) => Promise<unknown>) {
+/** `driveTime` gives the device's drive time in seconds: the cameras start there. */
+export async function createDemoStream(
+  request: Request,
+  cleanups: Set<() => void>,
+  getState: (id: number, recorded: RouteLogFrame | undefined, camera: CameraName) => Promise<unknown>,
+  driveTime: () => number = () => 0,
+) {
   const abort = new AbortController()
   const videos: Partial<Record<CameraName, HTMLVideoElement>> = {}
   const pc = new RTCPeerConnection({ iceServers: [] })
@@ -88,7 +96,10 @@ export async function createDemoStream(request: Request, cleanups: Set<() => voi
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected' && !started) {
         started = true
-        for (const video of Object.values(videos)) void video.play().catch(cleanup)
+        for (const video of Object.values(videos)) {
+          video.currentTime = driveTime() % video.duration || 0
+          void video.play().catch(cleanup)
+        }
       }
       if (['closed', 'failed', 'disconnected'].includes(pc.connectionState)) cleanup()
     }

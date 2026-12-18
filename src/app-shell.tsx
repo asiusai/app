@@ -6,7 +6,7 @@ import { DeviceWorkspace } from './device-workspace.tsx'
 import { NetworkSettings } from './network-page.tsx'
 import { SetupWifi } from './setup-wifi.tsx'
 import { type AppClient, deviceModelName } from './app-client.ts'
-import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
+import { DEMO_DEVICE_PUBLIC_KEY } from './demo/identity.ts'
 import { CarLogo, DeviceIndicators, DeviceLinkSummary, IssueBadge, lastConnected } from './device-home.tsx'
 import { Routes } from './hosted-routes.tsx'
 import { Landing } from './landing.tsx'
@@ -40,7 +40,7 @@ function NeedsFullAccess() {
   return <p className="app-notice">This app can view this device and set the navigation. Ask the owner for full access to open this page.</p>
 }
 
-export function AppShell(props: { client: AppClient; onIdentityReset: (client: AppClient) => void }) {
+export function AppShell(props: { client: AppClient; onIdentityReset: (client: AppClient) => void; onDemo: () => void }) {
   const session = useAppSession(props)
   const {
     activeTab,
@@ -141,7 +141,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
         onBluetooth={client.native ? () => navigate('/pair/bluetooth') : undefined}
         onQR={() => navigate('/pair/phone')}
         pairing={mode === 'pair' || peers.some((peer) => peer !== DEMO_DEVICE_PUBLIC_KEY)}
-        onDemo={() => window.location.assign('/pair/demo')}
+        onDemo={props.onDemo}
       />
     )
   }

@@ -20,7 +20,9 @@ test('ALL logs retain original segment contents and filenames', async () => {
 })
 
 test('joined MP4 retains every encoded packet across the segment boundary', async () => {
-  const blob = new Blob([await Bun.file(new URL('../public/demo-road.mp4', import.meta.url)).arrayBuffer()])
+  // A stored video without its index box is what downloadStorageVideo returns: the init segment and the fragments.
+  const stored = new Uint8Array(await Bun.file(new URL('../public/demo/recordings/00000001--0d3e0d3e0d/files/0/qcamera.mp4', import.meta.url)).arrayBuffer())
+  const blob = new Blob([stored.subarray(new DataView(stored.buffer).getUint32(0))])
   const joined = await joinRouteVideos([async () => blob, async () => blob], new AbortController().signal)
   const source = new Input({ source: new BlobSource(blob), formats: [MP4] })
   const result = new Input({ source: new BlobSource(joined), formats: [MP4] })

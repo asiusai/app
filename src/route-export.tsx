@@ -12,7 +12,6 @@ export type ExportView = { kind: 'map' } | { kind: 'camera'; camera: ExportCamer
 export type RouteExportProps = {
   routeId: string
   storage?: { client: RouteMediaClient; owner: string }
-  demo?: boolean
   /** The Main camera. With `mainMap`, it still names the camera for overlay data. */
   camera: ExportCamera
   mainMap?: boolean

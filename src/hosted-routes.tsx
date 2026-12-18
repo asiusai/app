@@ -14,8 +14,6 @@ import { useRouteLocation } from './route-location.ts'
 import { StorageClient, isPlain } from './storage/client.ts'
 import type { RouteFile, RouteState } from './storage/schema.ts'
 import type { AppClient } from './app-client.ts'
-import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
-import { DemoRoutes } from './demo-routes.tsx'
 import { RouteFiles, routeFiles, type RouteBrowserFile } from './route-files.tsx'
 import { useRouteLogLoader } from './route-log-loader.ts'
 import { RoutePlayer, type RouteVideoSelection } from './route-player.tsx'
@@ -38,7 +36,7 @@ export type RoutesProps = {
   onBack: () => void
   children: (workspace: RouteWorkspace) => ReactNode
 }
-export const Routes = (props: RoutesProps) => (props.owner === DEMO_DEVICE_PUBLIC_KEY ? <DemoRoutes {...props} /> : <RecordedRoutes key={props.owner} {...props} />)
+export const Routes = (props: RoutesProps) => <RecordedRoutes key={props.owner} {...props} />
 const NO_PRESERVED_ROUTES: string[] = []
 
 const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, children }: RoutesProps) => {
@@ -293,9 +291,10 @@ const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, 
   }
   const groups: { day: string; entries: AvailableRoute[] }[] = []
   const today = new Date()
+  // Cards show the drive time from the summary. The upload time stands in until the summary has one.
+  const startedAt = (route: AvailableRoute) => route.hosted.summary?.startTime || route.createdAt
   for (const route of routes) {
-    const date = new Date(route.createdAt)
-    const day = route.createdAt ? formatRouteDay(date, today) : 'Time unavailable'
+    const day = startedAt(route) ? formatRouteDay(new Date(startedAt(route)), today) : 'Time unavailable'
     if (groups.at(-1)?.day === day) groups.at(-1)!.entries.push(route)
     else groups.push({ day, entries: [route] })
   }
@@ -342,7 +341,7 @@ const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, 
               <Button key={route.routeId} aria-pressed={selectedId === route.routeId} onClick={() => choose(route.routeId)}>
                 <strong>
                   {preservation.status?.preserved.includes(route.routeId) ? <Star size={15} className="route-preserved-mark" fill="currentColor" aria-label="Preserved" /> : null}
-                  <time dateTime={route.createdAt ? new Date(route.createdAt).toISOString() : undefined}>{route.createdAt ? formatTime(new Date(route.createdAt)) : 'Time unavailable'}</time>
+                  <time dateTime={startedAt(route) ? new Date(startedAt(route)).toISOString() : undefined}>{startedAt(route) ? formatTime(new Date(startedAt(route))) : 'Time unavailable'}</time>
                   {route.hosted.summary?.status !== 'deleted' && route.hosted.summary?.startLocation ? <RouteTown client={appClient} {...route.hosted.summary.startLocation} /> : null}
                 </strong>
                 {route.hosted.summary?.status === 'deleted' ? <small>Deleted route</small> : route.hosted.summary?.status === 'unfinished' ? <small>Unfinished</small> : null}

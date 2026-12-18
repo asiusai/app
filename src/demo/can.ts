@@ -1,4 +1,4 @@
-import type { RouteCanLog } from './route-can-data.ts'
+import type { RouteCanLog } from '../route-can-data.ts'
 
 /** Replay the captured bus with contiguous packets and an acknowledgement window. */
 export class DemoCan {

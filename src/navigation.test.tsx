@@ -6,7 +6,7 @@ import { devicePosition, NavigationInstruction, recentDestinations, sendDestinat
 import type { AppClient } from './app-client.ts'
 import { parseRouteLocation } from './route-location.ts'
 import { NavigationMarkerMotion, routeAhead } from './navigation-follow.ts'
-import { DemoNavigation } from './demo-navigation.ts'
+import { DemoNavigation } from './demo/navigation.ts'
 import { roadSpeedLimit } from './navigation-speed-limit.ts'
 import type { RoutePreview } from './navigation-api.ts'
 import { routeDirections } from './navigation-directions.ts'

@@ -1,9 +1,11 @@
 import { gzipSync } from 'fflate'
-import { Coordinates, RoutePreview, type Destination } from './navigation-api.ts'
-import { bearingBetween } from './navigation-follow.ts'
-import { publicMapboxFetch } from './mapbox.ts'
+import { Coordinates, RoutePreview, type Destination } from '../navigation-api.ts'
+import { bearingBetween } from '../navigation-follow.ts'
+import { publicMapboxFetch } from '../mapbox.ts'
 
 type Packed = { revision: string; bytes: Uint8Array }
+/** A recorded GPS fix of the demo drive. */
+export type DemoFix = Coordinates & { speed: number; bearingDeg: number; horizontalAccuracy: number }
 type Preview = Packed & { destination: Destination; origin: Coordinates; routes: RoutePreview[]; expires: number }
 export type DemoMapRequest = (path: string, params: Record<string, string>, signal: AbortSignal) => Promise<Response>
 const pack = async (value: unknown): Promise<Packed> => {
@@ -17,12 +19,13 @@ const pack = async (value: unknown): Promise<Packed> => {
 
 /** Device-owned navigation, including the same bounded route transfers as a real device. */
 export class DemoNavigation {
-  position: Coordinates = { latitude: 59.437, longitude: 24.7536 }
+  position: Coordinates
   destination?: Destination
+  // Places near the demo drive in Tartu.
   recent: Destination[] = [
-    { name: 'Seaplane Harbour', address: 'Vesilennuki 6, Tallinn', latitude: 59.4512, longitude: 24.7384 },
-    { name: 'Tallinn Airport', address: 'Lennujaama tee 12, Tallinn', latitude: 59.4133, longitude: 24.8328 },
-    { name: 'Balti Jaam Market', address: 'Kopli 1, Tallinn', latitude: 59.4401, longitude: 24.7355 },
+    { name: 'Tartu Town Hall Square', address: 'Raekoja plats, Tartu', latitude: 58.3804, longitude: 26.7224 },
+    { name: 'Tartu Railway Station', address: 'Vaksali 6, Tartu', latitude: 58.3726, longitude: 26.7071 },
+    { name: 'Estonian National Museum', address: 'Muuseumi tee 2, Tartu', latitude: 58.3957, longitude: 26.7491 },
   ]
   private previews = new Map<string, Preview>()
   private active?: Packed & { route: RoutePreview; origin: Coordinates; distances: number[]; travelled: number }
@@ -32,8 +35,10 @@ export class DemoNavigation {
   constructor(
     private fetchMap: DemoMapRequest = publicMapboxFetch,
     private clock = () => performance.now(),
+    start: Coordinates = { latitude: 58.364145, longitude: 26.740504 },
   ) {
     this.lastTick = clock()
+    this.position = { latitude: start.latitude, longitude: start.longitude }
   }
 
   private async routes(destination: Coordinates, signal: AbortSignal) {
@@ -132,12 +137,16 @@ export class DemoNavigation {
     const bytes = value.bytes.subarray(offset, offset + 3072)
     return { revision, offset, total: value.bytes.length, chunk: btoa(String.fromCharCode(...bytes)), nextOffset: offset + bytes.length, done: offset + bytes.length === value.bytes.length }
   }
-  tick(driving: boolean) {
+  /** Without a route, the device is where the demo drive was at this moment (`recorded`). */
+  tick(driving: boolean, recorded?: DemoFix) {
     const now = this.clock(),
       elapsed = Math.max(0, (now - this.lastTick) / 1000)
     this.lastTick = now
     const active = this.active
-    if (!active) return { gps: { ...this.position, speed: 0 }, instruction: undefined }
+    if (!active) {
+      if (recorded) this.position = { latitude: recorded.latitude, longitude: recorded.longitude }
+      return { gps: { ...(recorded ?? {}), ...this.position, speed: driving ? (recorded?.speed ?? 0) : 0 }, instruction: undefined }
+    }
     const { route, distances } = active
     const length = distances.at(-1)!
     if (driving) active.travelled = Math.min(length, active.travelled + elapsed * 12)

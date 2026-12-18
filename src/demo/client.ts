@@ -1,13 +1,21 @@
-import { DemoDevice } from './demo-device-runtime.ts'
-import { createDemoStream } from './demo-stream.ts'
-import { createDemoDisplay } from './in-car-demo.ts'
-import type { RouteLogFrame } from './route-log.ts'
-import type { CameraName } from './webrtc.ts'
-import type { AppClient, AppClientState } from './app-client.ts'
-import type { EventListener } from './core/types.ts'
-import { DEMO_DEVICE_PUBLIC_KEY, DEMO_INVITATION_PREFIX, demoInvitation } from './demo-device.ts'
+import { DemoDevice } from './device.ts'
+import { createDemoStream } from './stream.ts'
+import { createDemoDisplay } from './display.ts'
+import { DemoCloud, DEMO_STORAGE_ORIGIN } from './cloud.ts'
+import type { RouteLogFrame } from '../route-log.ts'
+import type { CameraName } from '../webrtc.ts'
+import type { AppClient, AppClientState } from '../app-client.ts'
+import type { AuthRequest, AuthService, EventListener } from '../core/types.ts'
+import { DEMO_DEVICE_PUBLIC_KEY, DEMO_INVITATION_PREFIX, demoInvitation } from './identity.ts'
 
-export const createDemoClient = (client: AppClient): AppClient => {
+/**
+ * The demo device behind the normal client contract. Calls for the demo device go to the local
+ * device, and its API and storage requests to the local cloud. Everything else reaches the real client.
+ */
+export const createDemoClient = (client: AppClient, cloud = new DemoCloud(globalThis.fetch.bind(globalThis))): AppClient => {
+  // The app reads the device's registration, storage pointer, and stored files with fetch.
+  const realFetch = globalThis.fetch
+  globalThis.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) => cloud.fetch(input, init) ?? realFetch(input, init), { preconnect: realFetch.preconnect })
   let demoActive = true
   let demoPresent = true
   const createdAt = Date.now() / 1000
@@ -35,9 +43,10 @@ export const createDemoClient = (client: AppClient): AppClient => {
   const device: DemoDevice = new DemoDevice({
     publicKey: client.publicKey,
     label: client.label,
+    cloud,
     emit: event,
     changed: emit,
-    stream: (params) => createDemoStream(params, cleanups, demoFrame),
+    stream: (params) => createDemoStream(params, cleanups, demoFrame, () => device.drivenSeconds()),
   })
   const demoFrame = async (id: number, recorded: RouteLogFrame | undefined, camera: CameraName) => {
     const frame = await createDemoDisplay(id, recorded, camera)
@@ -90,6 +99,9 @@ export const createDemoClient = (client: AppClient): AppClient => {
       if (property === 'callMethod') return (to: string, method: string, params?: unknown, timeout?: number) => (to === DEMO_DEVICE_PUBLIC_KEY ? device.call(method, params) : target.callMethod(to, method, params, timeout))
       if (property === 'sendEvent')
         return async (to: string, name: string, payload?: unknown, preferred?: 'web' | 'bluetooth') => (to === DEMO_DEVICE_PUBLIC_KEY ? device.event(name, payload) : target.sendEvent(to, name, payload, preferred))
+      if (property === 'authenticatedRequest')
+        return (service: AuthService, path: string, options: AuthRequest = {}) =>
+          service === 'storage' && options.storageOrigin === DEMO_STORAGE_ORIGIN ? cloud.storage(options.method ?? 'GET', path, options.body) : target.authenticatedRequest(service, path, options)
       if (property === 'addPairingToken') return async (token: string) => (token.startsWith(DEMO_INVITATION_PREFIX) ? demoInvitation(token) : target.addPairingToken(token))
       if (property === 'pair')
         return async (token: string, signal?: AbortSignal) => {

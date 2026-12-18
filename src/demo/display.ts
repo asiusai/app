@@ -1,6 +1,6 @@
-import type { InCarState } from './in-car-stream.ts'
-import type { RouteLogFrame } from './route-log.ts'
-import type { CameraName } from './webrtc.ts'
+import type { InCarState } from '../in-car-stream.ts'
+import type { RouteLogFrame } from '../route-log.ts'
+import type { CameraName } from '../webrtc.ts'
 
 // Sample telemetry delivered on the same WebRTC channel as real device state.
 export async function createDemoDisplay(id: number, recorded?: RouteLogFrame, camera: CameraName = 'road') {

@@ -1,14 +1,15 @@
 import { expect, test } from 'bun:test'
-import { DemoDevice } from './demo-device-runtime.ts'
-import { DemoCan } from './demo-can.ts'
-import { LiveCanData } from './live-can-data.ts'
-import { createDemoClient } from './demo-client.ts'
-import { WebAppClient } from './core/web-client.ts'
-import { DEMO_DEVICE_PUBLIC_KEY, demoInvitation } from './demo-device.ts'
-import { readDevicePreview, readDeviceRoute } from './navigation-route.ts'
-import type { AppClient } from './app-client.ts'
-import { DEMO_SOFTWARE_URL } from './demo-device-runtime.ts'
-import { DEVICE_BUSY, DeviceRpcError, METHOD_NOT_AVAILABLE } from './device-errors.ts'
+import { DemoDevice } from './device.ts'
+import { DemoCloud } from './cloud.ts'
+import { DemoCan } from './can.ts'
+import { LiveCanData } from '../live-can-data.ts'
+import { createDemoClient } from './client.ts'
+import { WebAppClient } from '../core/web-client.ts'
+import { DEMO_DEVICE_PUBLIC_KEY, demoInvitation } from './identity.ts'
+import { readDevicePreview, readDeviceRoute } from '../navigation-route.ts'
+import type { AppClient } from '../app-client.ts'
+import { DEMO_SOFTWARE_URL } from './device.ts'
+import { DEVICE_BUSY, DeviceRpcError, METHOD_NOT_AVAILABLE } from '../device-errors.ts'
 
 const destination = { latitude: 59.437, longitude: 24.7736, name: 'Main Street', address: 'Tallinn' }
 const route = {
@@ -35,9 +36,11 @@ function setup() {
   let now = 0
   const events: { name: string; payload: unknown }[] = []
   const requests: { path: string; params: Record<string, string> }[] = []
+  const cloud = new DemoCloud(async () => new Response(null, { status: 404 }))
   const device = new DemoDevice({
     publicKey: 'app',
     label: 'Test app',
+    cloud,
     emit: (name, payload) => events.push({ name, payload }),
     changed: () => {},
     clock: () => now,
@@ -57,6 +60,7 @@ function setup() {
   const saveSettings = (settings: Record<string, unknown>) => call('setSettings', { settings })
   return {
     saveSettings,
+    cloud,
     device,
     call,
     save,
@@ -141,7 +145,7 @@ test('demo Wi-Fi, updates, reboot, calibration and setup have confirmed state tr
   await call('installSoftwareUpdate')
   expect(device.connected).toBe(false)
   advance(1500)
-  expect(device.snapshot().version).toMatchObject({ version: '1.0.1-demo' })
+  expect(device.snapshot().version).toMatchObject({ version: '1.0.1', commit: '89c77b0' })
   await call('setOnboarding', { onboarding: null })
   expect(device.snapshot().onboarding.complete).toBe(false)
   await call('setOnboarding', { onboarding: { termsVersion: 'demo' } })
@@ -241,7 +245,7 @@ test('demo CAN replay preserves frames, applies acknowledgement backpressure and
 })
 
 test('time challenges, invitations, revocation and uploads enforce their lifecycle', async () => {
-  const { device, call, save, advance } = setup()
+  const { device, cloud, call, save, advance } = setup()
   await expect(call('getPairingUrl', { role: 'read' })).rejects.toThrow('Device is busy: engaged')
   await save({ DemoDriving: false })
   const challenge = (await call('getTimeChallenge')) as { challenge: string }
@@ -250,12 +254,16 @@ test('time challenges, invitations, revocation and uploads enforce their lifecyc
   const invitation = (await call('getPairingUrl', { role: 'read' })) as string
   expect(demoInvitation(new URLSearchParams(new URL(invitation).hash.slice(1)).get('token')!)?.publicKey).toBe(DEMO_DEVICE_PUBLIC_KEY)
   expect(demoInvitation('real-device-token')).toBeUndefined()
-  const paths = ['recordings/demo-drive/files/0/fcamera.mp4']
+  // The app names device files. Progress and storage use storage paths.
+  const paths = ['00000001--0d3e0d3e0d--0/fcamera.mp4']
+  const stored = 'recordings/00000001--0d3e0d3e0d/files/0/fcamera.mp4'
   expect(await call('requestRouteUpload', { paths })).toEqual({ queued: paths, uploaded: [] })
   advance(3000)
-  expect(await call('getRouteUploadProgress', {})).toMatchObject({ sent: 1000000, total: 1000000 })
+  expect(await call('getRouteUploadProgress', {})).toMatchObject({ path: stored, sent: 16008756, total: 16008756 })
+  expect(cloud.uploaded.has(stored)).toBe(true)
   expect(await call('requestRouteUpload', { paths })).toEqual({ queued: [], uploaded: paths })
-  await expect(call('requestRouteUpload', { paths: ['recordings/real-device/files/0/fcamera.mp4'] })).rejects.toThrow('unavailable')
+  await expect(call('requestRouteUpload', { paths: ['recordings/00000001--0d3e0d3e0d/files/0/fcamera.mp4'] })).rejects.toThrow('invalid recording path')
+  await expect(call('requestRouteUpload', { paths: ['00000002--0d3e0d3e0d--0/fcamera.mp4'] })).rejects.toThrow('unavailable')
   await call('removeAuthorizedPeer', { publicKey: 'app' })
   expect(device.connected).toBe(false)
   await expect(call('getParams', { names: [] })).rejects.toThrow('offline')

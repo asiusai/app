@@ -12,7 +12,6 @@ import { ServiceRegistration } from './service-registration.tsx'
 import { OnboardingStatus, StackBranches } from './device-methods.ts'
 import { ChooseSoftware } from './software-install.tsx'
 import { deviceErrorMessage } from './device-errors.ts'
-import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 import type { DeviceRegistrationState } from './use-device-registration.ts'
 import { serverUrls, usesHostedServices } from './server-urls.ts'
 
@@ -74,7 +73,7 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
   }, [installing])
   const setupRequired = enabled && home.connected && !softwareMissing && setup?.complete === false
   // Service sign-up is device-level: the VamOS agent signs the proof, so it needs no program.
-  const registrationRequired = enabled && home.connected && device !== DEMO_DEVICE_PUBLIC_KEY && usesHostedServices(serverUrls) && registered === false
+  const registrationRequired = enabled && home.connected && usesHostedServices(serverUrls) && registered === false
   useEffect(() => {
     if (setupRequired && setup && activeTab !== 'home') onTab('home')
   }, [setupRequired, setup, activeTab, onTab])

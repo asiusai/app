@@ -1,19 +1,22 @@
-import { parseRouteLog, parseRouteLogData } from './route-log-client.ts'
-import type { RouteCanLog } from './route-can-data.ts'
-import type { RouteLog } from './route-log.ts'
-import { RouteFileCache } from './route-file-cache.ts'
-import { fetchDemoAsset } from './demo-asset.ts'
+import { parseRouteLog, parseRouteLogData } from '../route-log-client.ts'
+import type { RouteCanLog } from '../route-can-data.ts'
+import type { RouteLog } from '../route-log.ts'
+import { RouteFileCache } from '../route-file-cache.ts'
+import { fetchDemoAsset } from './asset.ts'
+import { demoFileUrl } from './recording.ts'
 
+// The device's live state replays the demo drive's full log.
+const RLOG = demoFileUrl('0/rlog.zst')
 const rawLogs = new RouteFileCache(
   async (_file, signal) => {
-    const response = await fetchDemoAsset('/demo-route-rlog.zst', { signal })
+    const response = await fetchDemoAsset(RLOG, { signal })
     return new Uint8Array(await response.arrayBuffer())
   },
   (bytes) => bytes.byteLength,
   64 * 1024 * 1024,
 )
 
-export const readDemoLog = (signal: AbortSignal) => rawLogs.load({ path: '/demo-route-rlog.zst', name: 'rlog.zst', segment: 0, size: 0 }, signal)
+export const readDemoLog = (signal: AbortSignal) => rawLogs.load({ path: RLOG, name: 'rlog.zst', segment: 0, size: 0 }, signal)
 
 let cached: RouteLog | undefined
 let cachedCan: RouteCanLog | undefined

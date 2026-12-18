@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 're
 import type { RouteFile } from './storage/schema.ts'
 import { storageVideoFiles, type RouteMediaClient } from './storage-video.ts'
 import { RoutePlayback } from './route-playback.ts'
-import { fetchDemoAsset } from './demo-asset.ts'
 import { blankPoster } from './blank-poster.ts'
 
 const slotNames = { main: 'Main', left: 'Bottom left', right: 'Bottom right' }
@@ -20,11 +19,10 @@ type Props = {
   video: RefObject<HTMLVideoElement | null>
   camera: { name: string; label: string; kind: string; files: RouteFile[] }
   storage?: { client: RouteMediaClient; owner: string }
-  demo?: boolean
   baseSegment: number
 }
 
-export function RouteSecondaryVideo({ slot, onSwap, onToggle, onSize, video, camera, storage, demo, baseSegment }: Props) {
+export function RouteSecondaryVideo({ slot, onSwap, onToggle, onSize, video, camera, storage, baseSegment }: Props) {
   const secondary = useRef<HTMLVideoElement>(null)
   const [error, setError] = useState('')
   const [available, setAvailable] = useState(false)
@@ -38,13 +36,12 @@ export function RouteSecondaryVideo({ slot, onSwap, onToggle, onSize, video, cam
     if (!main || !element) return
     const abort = new AbortController()
     let playback: RoutePlayback | undefined
-    let url: string | undefined
     let ready = false
     setError('')
     setAvailable(false)
     const origin = (camera.files[0]?.segment ?? 0) * 60
     const target = () => main.currentTime + baseSegment * 60 - origin
-    const recorded = (time: number) => (demo ? time >= 0 && !(time >= element.duration) : camera.files.some((file) => file.segment === Math.floor((time + origin) / 60)))
+    const recorded = (time: number) => camera.files.some((file) => file.segment === Math.floor((time + origin) / 60))
     setPresent(recorded(target()))
     const sync = () => {
       const time = target()
@@ -73,14 +70,7 @@ export function RouteSecondaryVideo({ slot, onSwap, onToggle, onSize, video, cam
       if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause))
     }
     const start = async () => {
-      if (demo) {
-        const path = camera.kind === 'driver' ? '/demo-driver.mp4' : camera.kind === 'wideRoad' ? '/demo-wide-road.mp4' : '/demo-road.mp4'
-        const response = await fetchDemoAsset(path, { signal: abort.signal })
-        const blob = await response.blob()
-        abort.signal.throwIfAborted()
-        url = URL.createObjectURL(blob)
-        element.src = url
-      } else if (client && owner) {
+      if (client && owner) {
         // A bottom view needs less than Main. Two workers keep software HEVC memory down.
         playback = new RoutePlayback(element, storageVideoFiles(client, owner, camera.files), fail, { hevcWorkers: 2 })
         await playback.start(Math.max(0, target()))
@@ -110,13 +100,8 @@ export function RouteSecondaryVideo({ slot, onSwap, onToggle, onSize, video, cam
       for (const event of ['pause', 'waiting', 'seeking', 'emptied']) main.removeEventListener(event, pause)
       element.pause()
       playback?.destroy()
-      if (url) {
-        element.removeAttribute('src')
-        element.load()
-        URL.revokeObjectURL(url)
-      }
     }
-  }, [video, camera, client, owner, demo, baseSegment])
+  }, [video, camera, client, owner, baseSegment])
   return (
     <div
       className={slot === 'main' ? 'route-main-copy route-secondary-video' : `route-inset route-inset-${slot} route-secondary-video`}

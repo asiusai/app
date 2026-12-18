@@ -1,7 +1,9 @@
-import { DemoNavigation, type DemoMapRequest } from './demo-navigation.ts'
-import { DEMO_DEVICE_PUBLIC_KEY, DEMO_INVITATION_PREFIX } from './demo-device.ts'
-import { AGENT_METHOD_SCHEMAS, DEVICE_METHODS, STACK_METHOD_SCHEMAS, type DeviceMethod, type DeviceSettings, type StackInfo } from './device-methods.ts'
-import { DEVICE_BUSY, DeviceRpcError, INVALID_PARAMS, METHOD_NOT_AVAILABLE } from './device-errors.ts'
+import { DemoNavigation, type DemoMapRequest } from './navigation.ts'
+import { DEMO_DEVICE_PUBLIC_KEY, createDemoInvitation } from './identity.ts'
+import type { DemoCloud } from './cloud.ts'
+import { demoPosition, demoRecording } from './recording.ts'
+import { AGENT_METHOD_SCHEMAS, DEVICE_METHODS, STACK_METHOD_SCHEMAS, type DeviceMethod, type DeviceSettings, type StackInfo } from '../device-methods.ts'
+import { DEVICE_BUSY, DeviceRpcError, INVALID_PARAMS, METHOD_NOT_AVAILABLE } from '../device-errors.ts'
 
 const toBase64 = (bytes: Uint8Array) => {
   let text = ''
@@ -23,6 +25,8 @@ const OS_VERSION = '18.17'
 const DEMO_SCREEN_PUBLIC_KEY = 'DemoCarScreen1111111111111111111111111111111'
 export const DEMO_SOFTWARE_URL = 'https://github.com/asiusai/openpilot'
 const DEMO_PROGRAM = 'openpilot'
+const RELEASE = { version: '1.0.0', commit: '5df3948', date: 'Dec 14' }
+const UPDATE = { version: '1.0.1', commit: '89c77b0', date: 'Dec 16' }
 const demoStack = (): StackInfo => ({ url: DEMO_SOFTWARE_URL, branch: 'master', path: '/data/openpilot', installedAt: Math.floor(Date.now() / 1000) })
 /** Like the agent: GitHub `owner/repository` becomes an https URL. */
 const repositoryUrl = (value: string) => {
@@ -161,6 +165,8 @@ type StreamParams = { sdp: string; cameras: ('road' | 'wideRoad' | 'driver')[]; 
 type Options = {
   publicKey: string
   label: string
+  /** The device's API and storage. Uploads end there. */
+  cloud: DemoCloud
   emit: (name: string, payload: unknown) => void
   changed: () => void
   stream: (params: StreamParams) => Promise<unknown>
@@ -186,7 +192,8 @@ export class DemoDevice {
   private calibrationProgress = 30000
   private calibrationTick: number
   private branch = 'master'
-  private version = '1.0.0'
+  /** The installed program build. An update installs UPDATE; a new install gets RELEASE. */
+  private build = RELEASE
   private update: { phase: 'checking' | 'downloading'; since: number } | undefined
   private softwareUpdate: Record<string, unknown> = defaultUpdater()
   /** The installed stack. The demo starts with its demo stack installed. */
@@ -199,13 +206,17 @@ export class DemoDevice {
   private networkOperation: Record<string, unknown> | undefined
   private timeChallenge?: { value: string; expires: number }
   private upload?: { paths: string[]; since: number }
-  private uploaded = new Set(['qcamera.mp4', 'ecamera.mp4', 'dcamera.mp4', 'rlog.zst'].map((name) => `recordings/demo-drive/files/0/${name}`))
+  /** The demo drive's files are on the device until a factory reset erases them. */
+  private recordings = true
+  /** Seconds driven. Position and speed follow the demo drive's GPS at this time. */
+  private driveTime = 0
+  private driveTick: number
   private terminal?: { id: string; input: string }
   private driverViewSince?: number
   constructor(private options: Options) {
     this.clock = options.clock ?? (() => performance.now())
-    this.startedAt = this.bootAt = this.calibrationTick = this.clock()
-    this.navigation = new DemoNavigation(options.fetchMap, this.clock)
+    this.startedAt = this.bootAt = this.calibrationTick = this.driveTick = this.clock()
+    this.navigation = new DemoNavigation(options.fetchMap, this.clock, demoPosition(0))
     this.addPeer(options.publicKey, options.label)
     // A car screen with the read role shows the roles in Access.
     this.peers.set(DEMO_SCREEN_PUBLIC_KEY, { publicKey: DEMO_SCREEN_PUBLIC_KEY, label: 'Car screen', createdAt: Date.now() / 1000, role: 'read' })
@@ -239,10 +250,18 @@ export class DemoDevice {
       trainingCompleted = this.params.CompletedTrainingVersion === 'demo'
     return { termsVersion: 'demo', trainingVersion: 'demo', termsAccepted, trainingCompleted, complete: termsAccepted && trainingCompleted }
   }
+  /** The drive time in seconds. The live video and the device position follow it. */
+  drivenSeconds() {
+    this.advance()
+    return this.driveTime
+  }
   private advance() {
     const now = this.clock()
-    if (this.driving && this.connected) this.calibrationProgress = Math.min(30000, this.calibrationProgress + Math.max(0, now - this.calibrationTick))
-    this.calibrationTick = now
+    if (this.driving && this.connected) {
+      this.calibrationProgress = Math.min(30000, this.calibrationProgress + Math.max(0, now - this.calibrationTick))
+      this.driveTime += Math.max(0, now - this.driveTick) / 1000
+    }
+    this.calibrationTick = this.driveTick = now
     if (this.calibrationProgress === 30000 && this.params.CalibrationParams === null) this.params.CalibrationParams = 'demo-calibration'
     if (!this.update) return
     const elapsed = (this.clock() - this.update.since) / 1000
@@ -251,7 +270,7 @@ export class DemoDevice {
         UpdaterState: 'idle',
         UpdaterFetchAvailable: true,
         UpdaterLastFetchTime: Date.now() / 1000,
-        UpdaterNewDescription: `1.0.1 / ${this.branch} / 89c77b0 / Dec 16`,
+        UpdaterNewDescription: `${UPDATE.version} / ${this.branch} / ${UPDATE.commit} / ${UPDATE.date}`,
         UpdaterNewReleaseNotes: 'Demo software update\n\nImproved navigation and device controls.',
       })
       this.update = undefined
@@ -277,10 +296,14 @@ export class DemoDevice {
       CarDetected: true,
       NavDestination: this.navigation.destination ?? null,
       UpdaterTargetBranch: this.branch,
-      UpdaterCurrentDescription: `${this.version} / ${this.branch} / 5df3948 / Dec 14`,
+      UpdaterCurrentDescription: this.description(),
     }
   }
-  /** VamOS settings, like the agent's getSettings. */
+  /** openpilot's description of the installed build: version / branch / commit / date. */
+  private description() {
+    return `${this.build.version} / ${this.branch} / ${this.build.commit} / ${this.build.date}`
+  }
+    /** VamOS settings, like the agent's getSettings. */
   private settings(): DeviceSettings {
     const value = (name: string) => (this.params[name] ?? null) as never
     return {
@@ -306,7 +329,7 @@ export class DemoDevice {
       os: { version: OS_VERSION },
       osUpdate: null,
       settings: Object.fromEntries(LIVE_SETTINGS.map((key) => [key, this.settings()[key]])),
-      stack: this.installed ? { ...this.installed, name: DEMO_PROGRAM, version: this.version } : null,
+      stack: this.installed ? { ...this.installed, name: DEMO_PROGRAM, version: this.build.version } : null,
       busy: this.busy(),
       authorizedPeers: [...this.peers.keys()],
     }
@@ -316,9 +339,9 @@ export class DemoDevice {
   private programSnapshot(now: number, sampledAt: number) {
     const elapsed = Math.max(0, (now - this.startedAt) / 1000)
     const driving = this.driving && this.connected
-    const nav = this.navigation.tick(driving)
+    const nav = this.navigation.tick(driving, demoPosition(this.driveTime))
     const warning = driving && elapsed % 60 >= 35 && elapsed % 60 < 39
-    const speed = !driving ? 0 : this.navigation.destination ? nav.gps.speed : 11.1 + 0.6 * Math.sin(elapsed / 9) + 0.2 * Math.sin(elapsed / 3)
+    const speed = driving ? nav.gps.speed : 0
     const power = 8.7 + 0.5 * Math.sin(elapsed / 3) + 0.2 * Math.sin(elapsed / 1.2)
     const voltage = (driving ? 13.8 : 12.4) + 0.15 * Math.sin(elapsed / 7)
     const temperature = 49 + 2 * Math.sin(elapsed / 23)
@@ -328,15 +351,15 @@ export class DemoDevice {
     return {
       dongleId: DEMO_DEVICE_PUBLIC_KEY,
       serial: 'ASIUS-DEMO-V1',
-      version: { fork: 'openpilot', version: this.version, branch: this.branch, commit: '5df3948', remote: DEMO_SOFTWARE_URL },
+      version: { fork: 'openpilot', version: this.build.version, branch: this.branch, commit: this.build.commit, remote: DEMO_SOFTWARE_URL },
       params: this.values(),
-      softwareUpdate: { ...this.softwareUpdate, UpdaterTargetBranch: this.branch, UpdaterCurrentDescription: `${this.version} / ${this.branch} / 5df3948 / Dec 14` },
+      softwareUpdate: { ...this.softwareUpdate, UpdaterTargetBranch: this.branch, UpdaterCurrentDescription: this.description() },
       onboarding: this.setup(),
       navigation: this.navigation.state(),
       savedCalibration: !driving && calibrated === 100 ? calibration : null,
       car: { brand: 'tesla', fingerprint: 'TESLA_MODEL_3' },
       services: {
-        gpsLocation: { ...nav.gps, unixTimestampMillis: Date.now(), sampleMonoTime: sampledAt, connected: true, hasFix: true, horizontalAccuracy: 5.5 + 1.5 * Math.sin(Math.floor(elapsed) / 9), source: 'external' },
+        gpsLocation: { horizontalAccuracy: 5.5, ...nav.gps, unixTimestampMillis: Date.now(), sampleMonoTime: sampledAt, connected: true, hasFix: true, source: 'external' },
         navInstruction: nav.instruction,
         deviceState: {
           started: driving,
@@ -472,7 +495,7 @@ export class DemoDevice {
       case 'echo':
         return p.message
       case 'getCapabilities':
-        return { role: 'write', os: { version: OS_VERSION, methods: AGENT_METHODS }, stack: this.installed ? { ...this.installed, name: DEMO_PROGRAM, version: this.version, methods: STACK_METHODS } : null }
+        return { role: 'write', os: { version: OS_VERSION, methods: AGENT_METHODS }, stack: this.installed ? { ...this.installed, name: DEMO_PROGRAM, version: this.build.version, methods: STACK_METHODS } : null }
       case 'installStack': {
         if (this.installed) throw new Error('A stack is already installed. Uninstall it first.')
         if (this.installing) throw new Error('An installation is already running')
@@ -485,6 +508,7 @@ export class DemoDevice {
         }
         if (/no-launch/i.test(url)) throw new Error('The repository has no launch.sh in its root folder')
         this.installed = { url, branch: p.branch ?? null, path: installPath(url), installedAt: Math.floor(Date.now() / 1000) }
+        this.build = RELEASE
         this.branch = p.branch ?? 'master'
         this.options.changed()
         return this.installed
@@ -616,8 +640,7 @@ export class DemoDevice {
       case 'getPairingUrl': {
         this.notBusy()
         // This namespace opens another local demo only. It is never accepted as real device authorization.
-        const invitation = DEMO_INVITATION_PREFIX + btoa(JSON.stringify({ device: DEMO_DEVICE_PUBLIC_KEY, expires: Date.now() + 300000, nonce: crypto.randomUUID() }))
-        return `https://app.asius.ai/pair#token=${encodeURIComponent(invitation)}`
+        return `https://app.asius.ai/pair#token=${encodeURIComponent(createDemoInvitation())}`
       }
       case 'setStorageHost': {
         this.parked()
@@ -685,7 +708,8 @@ export class DemoDevice {
         this.installed = null
         this.wifi = ''
         this.savedNetworks.clear()
-        this.uploaded.clear()
+        // A reset erases the recordings on the device. Uploaded files stay in storage.
+        this.recordings = false
         this.reboot()
         this.options.changed()
         return null
@@ -693,7 +717,7 @@ export class DemoDevice {
         this.parked()
         this.advance()
         if (!this.softwareUpdate.UpdateAvailable) throw new Error('Download the update first')
-        this.version = '1.0.1-demo'
+        this.build = UPDATE
         Object.assign(this.softwareUpdate, { UpdateAvailable: false, LastUpdateTime: Date.now() / 1000 })
         this.reboot()
         this.options.changed()
@@ -726,19 +750,30 @@ export class DemoDevice {
         if (p.cancel) return { cancelled: true }
         throw new Error('No proxy request is pending')
       case 'requestRouteUpload': {
-        if (!this.params.StorageUploadEnabled) throw new Error('Storage uploads are disabled')
+        // Like the openpilot program: paths name segment files on the device (<route>--<segment>/<file>).
+        if (!this.params.StorageUploadEnabled) throw new Error('Device storage uploads are disabled')
         const paths = [...new Set<string>(p.paths)]
-        if (paths.some((path) => !/^recordings\/demo-drive\/files\/0\/(?:[qfed]camera\.mp4|[rq]log\.zst)$/.test(path))) throw new Error('Recording is unavailable')
-        const queued = paths.filter((path) => !this.uploaded.has(path))
-        if (queued.length) this.upload = { paths: [...new Set([...(this.upload?.paths ?? []), ...queued])], since: this.upload?.since ?? this.clock() }
-        return { queued, uploaded: paths.filter((path) => this.uploaded.has(path)) }
+        if (!paths.length || paths.length > 256) throw new Error('request between 1 and 256 recording files')
+        const stored = (path: string) => {
+          const [, route, segment, name] = /^([0-9a-f]{8}--[0-9a-f]{10})--(\d+)\/([a-z]+\.(?:mp4|zst))$/.exec(path) ?? []
+          if (!route) throw new Error('invalid recording path')
+          const file = demoRecording.files.find((file) => file.path === `recordings/${route}/files/${segment}/${name}`)
+          if (!file || !this.recordings || this.options.cloud.deleted) throw new Error('recording is unavailable')
+          return file.path
+        }
+        const requested = new Map(paths.map((path) => [path, stored(path)]))
+        const uploaded = this.options.cloud.uploaded
+        const queued = paths.filter((path) => !uploaded.has(requested.get(path)!))
+        if (queued.length) this.upload = { paths: [...new Set([...(this.upload?.paths ?? []), ...queued.map((path) => requested.get(path)!)])], since: this.upload?.since ?? this.clock() }
+        return { queued, uploaded: paths.filter((path) => uploaded.has(requested.get(path)!)) }
       }
       case 'getRouteUploadProgress': {
         if (!this.upload?.paths.length) return null
         const progress = Math.min(1, (this.clock() - this.upload.since) / 3000)
-        const result = { path: this.upload.paths[0], sent: Math.floor(progress * 1000000), total: 1000000, updated: this.clock() / 1000 }
+        const total = demoRecording.files.find((file) => file.path === this.upload!.paths[0])?.storedLength ?? 1
+        const result = { path: this.upload.paths[0], sent: Math.floor(progress * total), total, updated: this.clock() / 1000 }
         if (progress === 1) {
-          this.upload.paths.forEach((path) => this.uploaded.add(path))
+          this.upload.paths.forEach((path) => this.options.cloud.uploaded.add(path))
           this.upload = undefined
         }
         return result

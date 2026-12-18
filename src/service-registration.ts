@@ -1,7 +1,6 @@
 import { RegistrationStatus } from '@asiusai/api/schema'
 import type { AppClient } from './app-client.ts'
 import { methodUnavailable } from './device-errors.ts'
-import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 import { hostedServerUrls, normalizeServerUrls, saveServerUrls, serverUrls, type ServerUrls } from './server-urls.ts'
 
 // Hosted storage and relay rooms check the Asius device registry, also in mixed configurations.
@@ -36,7 +35,6 @@ export async function configureServices(client: Pick<AppClient, 'callMethod'>, d
       throw error
     }
   }
-  if (device === DEMO_DEVICE_PUBLIC_KEY) return false
   saveServerUrls(urls)
   return urls.api !== serverUrls.api || urls.storage !== serverUrls.storage
 }

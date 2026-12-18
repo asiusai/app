@@ -49,7 +49,7 @@ test('recorded monitoring keeps the reported alert stage for overlay colors', as
 })
 
 test('real recorded cereal messages parse without selecting an unrelated union field', async () => {
-  const log = await inspectRouteLog(LogReader(Bun.file(new URL('../public/demo-route-rlog.zst', import.meta.url)).stream()))
+  const log = await inspectRouteLog(LogReader(Bun.file(new URL('../public/demo/recordings/00000001--0d3e0d3e0d/files/0/rlog.zst', import.meta.url)).stream()))
   expect(log.truncated).toBe(false)
   expect(log.frames.length).toBeGreaterThan(300)
   expect(log.frames.at(-1)?.calibration?.rpyCalib).toHaveLength(3)
@@ -167,7 +167,7 @@ test('the recorded IsMetric parameter sets the speed unit; a missing value stays
   expect((await inspectRouteLog(params([{ Key: 'IsMetric', Value: '0' }]))).metric).toBe(false)
   expect((await inspectRouteLog(params([{ Key: 'IsMetric', Value: '1' }]))).metric).toBe(true)
   expect((await inspectRouteLog(params([{ Key: 'IsRhdDetected', Value: '1' }]))).metric).toBeUndefined()
-  expect((await inspectRouteLog(LogReader(Bun.file(new URL('../public/demo-route-rlog.zst', import.meta.url)).stream()))).metric).toBeUndefined()
+  expect((await inspectRouteLog(LogReader(Bun.file(new URL('../public/demo/recordings/00000001--0d3e0d3e0d/files/0/rlog.zst', import.meta.url)).stream()))).metric).toBeUndefined()
 }, 30_000)
 
 test('the recorded RecordFront parameter says whether cabin video exists', async () => {

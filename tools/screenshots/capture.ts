@@ -35,7 +35,7 @@ if (selected.some((key) => !(key in profiles))) throw new Error(`Unknown viewpor
 const themes = values.theme === 'both' ? ['dark', 'light'] : [values.theme!]
 if (themes.some((theme) => !['dark', 'light'].includes(theme))) throw new Error('Unknown theme. Choose light, dark, or both.')
 const base = values.url!.replace(/\/$/, '')
-const device = 'EWWJMCUDYtbmAAWV86rpzymokKmcAyQAvdBEgUh6uLSo'
+const device = '1fYRRC6B9Cy4QvyNqAFbUhKsPXPWZrJEf7w1CeQVTzjC'
 const output = resolve(values.output!)
 await mkdir(output, { recursive: true })
 const images: { profile: string; state: string; src: string }[] = []

@@ -1,5 +1,4 @@
 import { useVideoFullscreen } from './use-video-fullscreen.ts'
-import { fetchDemoAsset } from './demo-asset.ts'
 import type { RouteCabanaSource } from './route-cabana.tsx'
 import { cameraKind, cameraNames, cameraOptions, type CameraOption } from './route-cameras.ts'
 import { RouteAudio } from './route-audio.tsx'
@@ -18,7 +17,7 @@ import type { RouteFile, RouteSummary } from './storage/schema.ts'
 import { RoutePlayback } from './route-playback.ts'
 import type { PlaybackDecoder } from './route-decoder.ts'
 import { type RouteLog } from './route-log.ts'
-import { routeJourney, summaryJourney } from './route-journey.ts'
+import { summaryJourney } from './route-journey.ts'
 import { distanceLabel } from './navigation-api.ts'
 import { Button } from './ui.tsx'
 import './in-car.css'
@@ -36,7 +35,6 @@ type Props = {
   cabana?: RouteCabanaSource
   onDbc?: (name: string | undefined) => void
   storage?: { client: RouteMediaClient; owner: string; files: RouteFile[] }
-  demo?: boolean
   loadLog?: (segment: number, signal: AbortSignal, useRlog?: boolean) => Promise<RouteLog | undefined>
   summary?: RouteSummary
   filesLoading?: boolean
@@ -76,7 +74,7 @@ function readPlayerSettings() {
   }
 }
 
-export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, loadLog, summary, filesLoading = false, summaryLoading = false, selection, initialTime = 0, onTime, clip, onClip }: Props) {
+export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog, summary, filesLoading = false, summaryLoading = false, selection, initialTime = 0, onTime, clip, onClip }: Props) {
   const [savedSettings] = useState(readPlayerSettings)
   const video = useRef<HTMLVideoElement>(null)
   const container = useRef<HTMLDivElement>(null)
@@ -180,7 +178,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
   const overlays = overlayLog !== 'none'
   // Graphs read the overlay source. Without overlays they still prefer the rlog.
   const useRlog = overlayLog !== 'qlog'
-  const hasRlogs = demo || !!storage?.files.some((file) => file.uploadedAt && /^rlog(?:\.|$)/.test(file.name))
+  const hasRlogs = !!storage?.files.some((file) => file.uploadedAt && /^rlog(?:\.|$)/.test(file.name))
   useEffect(() => {
     try {
       localStorage.setItem(settingsKey, JSON.stringify({ mainMap, cameraName, bottomLeft, bottomRight, rate, loop, overlayLog }))
@@ -195,7 +193,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
     if (video.current) video.current.playbackRate = value
   }
   const [retry, setRetry] = useState(0)
-  const cameras = useMemo(() => cameraOptions(storage?.files ?? [], demo), [storage?.files, demo])
+  const cameras = useMemo(() => cameraOptions(storage?.files ?? []), [storage?.files])
   const camera = cameras.find((value) => value.name === clockName) ?? cameras[0]
   // With the map as Main, the clock keeps playing (Preview after a load). Without GPS, Main
   // shows the clock camera instead, and the saved choice stays Map.
@@ -224,7 +222,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
   const segment = baseSegment + Math.floor(time / 60)
   // Overlays follow the camera Main shows, per segment.
   const activeCameraName = mainCamera?.files.find((file) => file.segment === segment)?.name ?? mainCamera?.name
-  const activeCamera = demo ? mainCamera?.kind : cameraKind(activeCameraName)
+  const activeCamera = cameraKind(activeCameraName)
   // Full logs can take longer than eight seconds to decode on Android. Keep
   // the next segment warm throughout playback, including pauses at boundaries.
   const nextOverlaySegment = overlays && (segment + 1) * 60 < bounds.end ? segment + 1 : undefined
@@ -268,7 +266,6 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
     restoring.current = position.current > 0.5
     previousBaseSegment.current = baseSegment
     let playback: RoutePlayback | undefined
-    let demoUrl: string | undefined
     // Autoplay only the first load. A camera change keeps the paused or playing state.
     element.autoplay = resume.current
     setError('')
@@ -277,17 +274,6 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
       if (!abort.signal.aborted) setError(error instanceof Error ? error.message : String(error))
     }
     const start = async () => {
-      if (demo) {
-        const path = camera.kind === 'wideRoad' ? '/demo-wide-road.mp4' : camera.kind === 'driver' ? '/demo-driver.mp4' : '/demo-road.mp4'
-        const response = await fetchDemoAsset(path, { signal: abort.signal })
-        const blob = await response.blob()
-        abort.signal.throwIfAborted()
-        // Static hosting can omit range support. A local Blob keeps this short
-        // downloaded sample seekable, including graph and timeline interactions.
-        demoUrl = URL.createObjectURL(blob)
-        element.src = demoUrl
-        return
-      }
       setDecoder(undefined)
       if (storage) playback = new RoutePlayback(element, storageVideoFiles(storage.client, storage.owner, camera.files), fail, { onDecoder: setDecoder })
       if (!playback) return
@@ -305,18 +291,11 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
       }
       element.pause()
       playback?.destroy()
-      if (demo) {
-        element.removeAttribute('src')
-        element.load()
-        if (demoUrl) URL.revokeObjectURL(demoUrl)
-      }
     }
-  }, [camera, baseSegment, storage?.client, storage?.owner, demo, retry, !!exporting])
-  const routeDuration = summary?.durationSeconds ?? (demo && duration > 0 ? duration : undefined)
+  }, [camera, baseSegment, storage?.client, storage?.owner, retry, !!exporting])
+  const routeDuration = summary?.durationSeconds ?? undefined
   const timelineDuration = summary?.durationSeconds != null ? Math.max(0, summary.durationSeconds - baseSegment * 60) : duration
-  const recordedJourney = useMemo(() => summaryJourney(summary, baseSegment * 60), [summary, baseSegment])
-  const demoJourney = useMemo(() => (demo && log ? routeJourney(new Map([[0, log]]), 0, duration) : undefined), [demo, log, duration])
-  const journey = demoJourney ?? recordedJourney
+  const journey = useMemo(() => summaryJourney(summary, baseSegment * 60), [summary, baseSegment])
   const seek = (seconds: number) => {
     if (cabana && (!camera || duration <= 0)) {
       setTime(Math.max(0, seconds))
@@ -439,7 +418,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
   // camera so a view change moves a loaded video instead of reloading it.
   const clockSlot = !showMainMap && mainCamera?.name === camera?.name ? 'main' : bottomLeft === camera?.name ? 'left' : bottomRight === camera?.name ? 'right' : 'hidden'
   // In a bottom corner the clock shows only its own footage, not Preview put in for a missing segment.
-  const clockSubstituted = !demo && !!camera && (camera.files.find((file) => file.segment === segment)?.name ?? camera.name) !== camera.name
+  const clockSubstituted = !!camera && (camera.files.find((file) => file.segment === segment)?.name ?? camera.name) !== camera.name
   const copies: { slot: 'main' | 'left' | 'right'; camera: CameraOption }[] = []
   for (const [slot, value] of [
     ['main', showMainMap ? '' : (mainCamera?.name ?? '')],
@@ -526,17 +505,9 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
                     onLoadedMetadata={(event) => {
                       const element = event.currentTarget
                       setSize({ width: element.videoWidth || 16, height: element.videoHeight || 9 })
-                      if (demo && Number.isFinite(element.duration)) setDuration(element.duration)
                       element.playbackRate = rate
-                      if (demo) {
-                        element.currentTime = Math.min(position.current, element.duration)
-                        if (resume.current) void element.play().catch(() => {})
-                      }
                     }}
                     onResize={(event) => setSize({ width: event.currentTarget.videoWidth || 16, height: event.currentTarget.videoHeight || 9 })}
-                    onDurationChange={(event) => {
-                      if (demo && Number.isFinite(event.currentTarget.duration)) setDuration(event.currentTarget.duration)
-                    }}
                     onTimeUpdate={(event) => {
                       const element = event.currentTarget
                       if (clip.end !== undefined && element.currentTime + baseSegment * 60 >= bounds.end && !element.paused) {
@@ -595,7 +566,6 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
                       video={video}
                       camera={copy.camera}
                       storage={storage}
-                      demo={demo}
                       baseSegment={baseSegment}
                       onSwap={copy.slot === 'main' ? undefined : () => swapWithMain(copy.slot as 'left' | 'right')}
                       onToggle={copy.slot === 'main' ? onMainTap : undefined}
@@ -759,7 +729,6 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, demo, l
                         insets={{ left: exportView(bottomLeft), right: exportView(bottomRight) }}
                         journey={journey}
                         storage={storage}
-                        demo={demo}
                         camera={mainCamera}
                         start={bounds.start}
                         end={bounds.end}

@@ -92,7 +92,7 @@ test('one pass over a real log produces both calibrated overlays and aligned gra
   const source = {
     async *[Symbol.asyncIterator]() {
       passes++
-      yield* routeLogEvents(Bun.file(new URL('../public/demo-route-rlog.zst', import.meta.url)).stream())
+      yield* routeLogEvents(Bun.file(new URL('../public/demo/recordings/00000001--0d3e0d3e0d/files/0/rlog.zst', import.meta.url)).stream())
     },
   }
   const result = await readRouteLogData(source, 0, true)
@@ -106,7 +106,7 @@ test('one pass over a real log produces both calibrated overlays and aligned gra
 }, 30000)
 
 test('playback projection preserves graphs, overlays, GPS and timing from the full reader', async () => {
-  const stream = () => Bun.file(new URL('../public/demo-route-rlog.zst', import.meta.url)).stream()
+  const stream = () => Bun.file(new URL('../public/demo/recordings/00000001--0d3e0d3e0d/files/0/rlog.zst', import.meta.url)).stream()
   for (const full of [true, false]) {
     const reference = await readRouteLogData(referenceEvents(stream()), 0, full)
     const projected = await readRouteLogData(routeLogEvents(stream()), 0, full)
@@ -121,7 +121,6 @@ test('playback projection preserves graphs, overlays, GPS and timing from the fu
 test('graph caches survive loader recreation only within the same authorization and demo mode', () => {
   const read = async () => new Uint8Array()
   expect(getRouteLogCache(read)).toBe(getRouteLogCache(read))
-  expect(getRouteLogCache(read, true)).not.toBe(getRouteLogCache(read))
   expect(getRouteLogCache(async () => new Uint8Array())).not.toBe(getRouteLogCache(read))
 })
 

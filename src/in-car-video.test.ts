@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import type { AppClient } from './app-client.ts'
 import { InCarVideo } from './in-car-video.ts'
-import { createDemoDisplay } from './in-car-demo.ts'
+import { createDemoDisplay } from './demo/display.ts'
 import type { InCarFrame } from './in-car-stream.ts'
 import { VideoPreparationError } from './turn.ts'
 

@@ -2,42 +2,34 @@ import { useCallback, useMemo } from 'react'
 import type { RouteBrowserFile } from './route-files.tsx'
 import { parseRouteLogData } from './route-log-client.ts'
 import { RouteLogCache } from './route-log-cache.ts'
-import { prepareDemoLog } from './demo-log.ts'
 
 type Read = (file: RouteBrowserFile, signal: AbortSignal) => Promise<Uint8Array>
-const caches = new WeakMap<Read, Map<boolean, RouteLogCache>>()
-export function getRouteLogCache(read: Read, demo = false) {
-  let variants = caches.get(read)
-  if (!variants) {
-    variants = new Map()
-    caches.set(read, variants)
-  }
-  let cache = variants.get(demo)
+const caches = new WeakMap<Read, RouteLogCache>()
+export function getRouteLogCache(read: Read) {
+  let cache = caches.get(read)
   if (!cache) {
     cache = new RouteLogCache(async (file, signal) => {
       if (file.size > 128 * 1024 * 1024) throw new Error('This log exceeds the 128 MB download limit.')
       const bytes = await read(file, signal)
       signal.throwIfAborted()
       if (bytes.byteLength > 128 * 1024 * 1024) throw new Error('This log exceeds the 128 MB download limit.')
-      const data = await parseRouteLogData(bytes, signal, file.segment, file.name.startsWith('rlog'))
-      if (demo) prepareDemoLog(data.log)
-      return data
+      return parseRouteLogData(bytes, signal, file.segment, file.name.startsWith('rlog'))
     })
-    variants.set(demo, cache)
+    caches.set(read, cache)
   }
   return cache
 }
 
-export function useRouteLogLoader(files: RouteBrowserFile[], read: Read, demo = false) {
-  const available = useMemo(() => files.filter((file) => /^[qr]log(\.|$)/.test(file.name) && (demo || file.storage?.uploadedAt)), [files, demo])
+export function useRouteLogLoader(files: RouteBrowserFile[], read: Read) {
+  const available = useMemo(() => files.filter((file) => /^[qr]log(\.|$)/.test(file.name) && file.storage?.uploadedAt), [files])
   const segments = useMemo(() => [...new Set(available.map((file) => file.segment))].sort((a, b) => a - b), [available])
-  const cache = getRouteLogCache(read, demo)
+  const cache = getRouteLogCache(read)
   const select = useCallback(
     (segment: number, useRlog: boolean) => {
       const candidates = available.filter((file) => file.segment === segment)
-      return (demo || useRlog ? candidates.find((file) => file.name.startsWith('rlog')) : undefined) ?? candidates.find((file) => file.name.startsWith('qlog'))
+      return (useRlog ? candidates.find((file) => file.name.startsWith('rlog')) : undefined) ?? candidates.find((file) => file.name.startsWith('qlog'))
     },
-    [available, demo],
+    [available],
   )
   const loadLog = useCallback(
     async (segment: number, signal: AbortSignal, useRlog = true) => {

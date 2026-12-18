@@ -15,7 +15,6 @@ import { type DeviceTab } from './device-workspace.tsx'
 import { type AppClient, type TransportState } from './app-client.ts'
 import { bluetoothError } from './bluetooth-errors.ts'
 import { IDENTITY_RESET_STORAGE_KEY, resetClientIdentity, saveClientState } from './client-storage.ts'
-import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 import { type DeviceHomeInfo } from './device-home.tsx'
 import { SCREEN_PAIRING_EVENT } from './screen-pairing.ts'
 import { isSelectedPeer } from './selected-peer.ts'
@@ -167,14 +166,6 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     },
     [navigate, location.pathname],
   )
-
-  useEffect(() => {
-    if (mode !== 'pair') return
-    if (pairPage === 'demo' && client.peers[DEMO_DEVICE_PUBLIC_KEY]) {
-      selectPeer(DEMO_DEVICE_PUBLIC_KEY)
-      navigate(`/${DEMO_DEVICE_PUBLIC_KEY}`, { replace: true })
-    }
-  }, [client, mode, navigate, pairPage, selectPeer])
 
   const selectPeerOnCurrentPage = useCallback(
     (publicKey: string) => {

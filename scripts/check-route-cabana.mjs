@@ -7,7 +7,7 @@ const browser = await chromium.launch({ headless: true })
 const base = (process.env.APP_ORIGIN ?? 'http://localhost:4100').replace(/\/$/, '')
 const screenshots = process.env.CABANA_SCREENSHOTS ?? '/tmp/asius-cabana-ui'
 await mkdir(screenshots, { recursive: true })
-const route = '/EWWJMCUDYtbmAAWV86rpzymokKmcAyQAvdBEgUh6uLSo/demo-drive'
+const route = '/1fYRRC6B9Cy4QvyNqAFbUhKsPXPWZrJEf7w1CeQVTzjC/00000001--0d3e0d3e0d'
 try {
   const page = await browser.newPage({ viewport: { width: 1680, height: 1050 }, colorScheme: 'dark', serviceWorkers: 'block' })
   const errors = []
@@ -20,7 +20,7 @@ try {
   await page.getByRole('button', { name: 'Settings', exact: true }).waitFor()
   let downloads = 0
   page.on('request', (request) => {
-    if (request.method() === 'GET' && new URL(request.url()).pathname === '/demo-route-rlog.zst') downloads++
+    if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/files/0/rlog.zst')) downloads++
   })
   await page.goto(base + route)
   await page.getByRole('region', { name: 'Drive information' }).waitFor()
@@ -101,8 +101,8 @@ try {
     .first()
     .evaluate((el) => getComputedStyle(el).backgroundColor)
   assert.notEqual(swatch, 'rgba(0, 0, 0, 0)')
-  assert.equal(await page.evaluate(() => localStorage.getItem('asius.route.cabana.EWWJMCUDYtbmAAWV86rpzymokKmcAyQAvdBEgUh6uLSo.demo-drive')), 'true')
-  assert.equal(await page.evaluate(() => localStorage.getItem('asius.route.cabana.EWWJMCUDYtbmAAWV86rpzymokKmcAyQAvdBEgUh6uLSo.other-route')), null)
+  assert.equal(await page.evaluate(() => localStorage.getItem('asius.route.cabana.1fYRRC6B9Cy4QvyNqAFbUhKsPXPWZrJEf7w1CeQVTzjC.00000001--0d3e0d3e0d')), 'true')
+  assert.equal(await page.evaluate(() => localStorage.getItem('asius.route.cabana.1fYRRC6B9Cy4QvyNqAFbUhKsPXPWZrJEf7w1CeQVTzjC.other-route')), null)
   await page.screenshot({ path: join(screenshots, 'desktop.png') })
   await page.locator('.device-app').evaluate((el) => {
     el.classList.replace('theme-dark', 'theme-light')

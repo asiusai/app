@@ -112,7 +112,7 @@ test('graph reduction preserves spikes, zeros and explicit gaps', () => {
 })
 
 test('real route log yields graphs without retaining raw CAN or model payloads', async () => {
-  const log = await readRouteInsights(LogReader(Bun.file(new URL('../public/demo-route-rlog.zst', import.meta.url)).stream()), 0)
+  const log = await readRouteInsights(LogReader(Bun.file(new URL('../public/demo/recordings/00000001--0d3e0d3e0d/files/0/rlog.zst', import.meta.url)).stream()), 0)
   expect(log.truncated).toBe(false)
   expect(log.series.speed.length).toBeGreaterThan(20)
   expect(log.series.speed[0][0]).toBeLessThan(1)

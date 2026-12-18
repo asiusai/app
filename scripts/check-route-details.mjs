@@ -19,7 +19,7 @@ try {
   await page.goto(base + '/pair/demo')
   await page.locator('.home-stage').waitFor()
   const owner = new URL(page.url()).pathname.split('/')[1]
-  await page.goto(`${base}/${owner}/demo-drive`)
+  await page.goto(`${base}/${owner}/00000001--0d3e0d3e0d`)
   await page.getByRole('tab', { name: 'Files', exact: true }).waitFor()
   assert.equal(await page.getByRole('tab', { name: 'Files', exact: true }).getAttribute('aria-selected'), 'true')
   const logDownload = page.getByRole('button', { name: 'Download all segments rlog.zst' })
@@ -99,7 +99,9 @@ try {
   assert.equal(await page.locator('.route-graph-frame path[d*="NaN"], .route-graph-frame path[d*="Infinity"]').count(), 0)
   await page.getByRole('tab', { name: 'Info', exact: true }).click()
   await page.getByRole('tabpanel', { name: 'Info', exact: true }).waitFor()
-  assert.equal(await page.getByRole('tabpanel', { name: 'Info', exact: true }).getByRole('img', { name: 'Not recorded' }).count(), 7)
+  // The device's summary records the car and the software.
+  assert.equal(await page.getByRole('tabpanel', { name: 'Info', exact: true }).getByRole('img', { name: 'Not recorded' }).count(), 0)
+  assert.match(await page.getByRole('tabpanel', { name: 'Info', exact: true }).innerText(), /TESLA_MODEL_3[\s\S]*Asius v0/)
   assert.doesNotMatch(await page.getByRole('tabpanel', { name: 'Info', exact: true }).innerText(), /Maximum speed|Recorded measurements|Engaged time|Car and software|Acceleration control/)
 
   await page.getByRole('tab', { name: 'Graphs', exact: true }).click()
@@ -141,7 +143,7 @@ try {
   await page.getByRole('tab', { name: 'Graphs', exact: true }).click()
   assert.equal(await page.getByRole('button', { name: 'Voltage', exact: true }).getAttribute('aria-pressed'), 'true')
   assert.equal(await page.getByRole('button', { name: 'Temperature', exact: true }).getAttribute('aria-pressed'), 'false')
-  await page.goto(`${base}/${owner}/demo-drive/3/9`)
+  await page.goto(`${base}/${owner}/00000001--0d3e0d3e0d/3/9`)
   await page.getByRole('slider', { name: 'Drive graph playhead' }).waitFor()
   await page.waitForFunction(() => document.querySelector('.route-graph-frame svg')?.getAttribute('aria-valuemax') === '9')
   const trimmed = page.getByRole('slider', { name: 'Drive graph playhead' })

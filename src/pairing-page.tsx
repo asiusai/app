@@ -9,7 +9,7 @@ import { parseScreenPairingUrl, type ScreenPairingRequest } from './screen-pairi
 import { type BlePairingState, peerDisplayName } from './app-state.ts'
 import type { PairingStage } from './bluetooth-errors.ts'
 import { DeviceLights, SetupSteps, type StepState, StepError, StepStatus } from './setup-steps.tsx'
-import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
+import { DEMO_DEVICE_PUBLIC_KEY } from './demo/identity.ts'
 
 export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing' | 'connectBluetooth' | 'client' | 'pairPage' | 'location' | 'selectPeer' | 'navigate' | 'to' | 'status' | 'deviceBusy'> }) {
   const { blePairing, connectBluetooth } = session
@@ -84,7 +84,6 @@ export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing
       </section>
     )
   }
-  if (session.pairPage === 'demo') return null
   if (session.pairPage !== 'bluetooth') return <Navigate to="/pair" replace />
   if (!session.client.native) {
     return (

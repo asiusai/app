@@ -31,7 +31,7 @@ try {
       const assertFullscreen = async (selector, expected) => {
         await page.waitForFunction(({ selector, expected }) => document.querySelector(selector)?.dataset.fullscreen === String(expected), { selector, expected }, { timeout: 10_000 })
       }
-      await page.goto(`${base}/EWWJMCUDYtbmAAWV86rpzymokKmcAyQAvdBEgUh6uLSo`)
+      await page.goto(`${base}/1fYRRC6B9Cy4QvyNqAFbUhKsPXPWZrJEf7w1CeQVTzjC`)
       await page.getByRole('button', { name: 'Camera', exact: true }).click()
       const live = page.locator('.device-live-view')
       await live.waitFor()

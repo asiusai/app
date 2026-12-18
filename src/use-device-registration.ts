@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { DEMO_DEVICE_PUBLIC_KEY } from './demo-device.ts'
 import { registrationStatus } from './service-registration.ts'
 import { serverUrls, usesHostedServices } from './server-urls.ts'
 
@@ -11,10 +10,10 @@ export function useDeviceRegistration(device: string, enabled: boolean) {
   const [checking, setChecking] = useState(false)
   const actions = useRef(idle)
   useEffect(() => {
-    setRegistered(device === DEMO_DEVICE_PUBLIC_KEY ? true : undefined)
+    setRegistered(undefined)
     setError('')
     setChecking(false)
-    if (!enabled || device === DEMO_DEVICE_PUBLIC_KEY || !usesHostedServices(serverUrls)) return
+    if (!enabled || !usesHostedServices(serverUrls)) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     let pending: Promise<boolean> | undefined
