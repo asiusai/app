@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { DemoDevice } from './device.ts'
 import { DemoCloud } from './cloud.ts'
+import { demoRecording } from './recording.ts'
 import { DemoCan } from './can.ts'
 import { LiveCanData } from '../live-can-data.ts'
 import { createDemoClient } from './client.ts'
@@ -257,9 +258,10 @@ test('time challenges, invitations, revocation and uploads enforce their lifecyc
   // The app names device files. Progress and storage use storage paths.
   const paths = ['00000001--0d3e0d3e0d--0/fcamera.mp4']
   const stored = 'recordings/00000001--0d3e0d3e0d/files/0/fcamera.mp4'
+  const storedLength = demoRecording.files.find((file) => file.path === stored)!.storedLength
   expect(await call('requestRouteUpload', { paths })).toEqual({ queued: paths, uploaded: [] })
   advance(3000)
-  expect(await call('getRouteUploadProgress', {})).toMatchObject({ path: stored, sent: 16008756, total: 16008756 })
+  expect(await call('getRouteUploadProgress', {})).toMatchObject({ path: stored, sent: storedLength, total: storedLength })
   expect(cloud.uploaded.has(stored)).toBe(true)
   expect(await call('requestRouteUpload', { paths })).toEqual({ queued: [], uploaded: paths })
   await expect(call('requestRouteUpload', { paths: ['recordings/00000001--0d3e0d3e0d/files/0/fcamera.mp4'] })).rejects.toThrow('invalid recording path')

@@ -385,7 +385,6 @@ const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, 
         <div>
           <h2>{summary?.startTime ? formatRouteDateTime(new Date(summary.startTime)) : !summary && (!client || summaryLoading) ? <span className="route-title-skeleton" aria-label="Loading recording date" /> : 'Drive recording'}</h2>
           {routeLocation.cabana ? dbcName ? <p className="route-dbc-name">{dbcName}.dbc</p> : null : <RouteTrip client={appClient} start={summary?.startLocation} end={summary?.endLocation} />}
-          {hostedRoute && isPlain(hostedRoute) ? <p>Unencrypted</p> : null}
         </div>
         {owner ? (
           <RouteActions

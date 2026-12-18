@@ -5,15 +5,16 @@ import kotlin.math.*
 
 /** Virtual device navigation. Search and directions use the public map service. */
 class CarDemo(private val request: suspend (String, Map<String, String>) -> JSONObject) {
-    private var position = NavPoint(59.437, 24.7536)
+    // The app's demo device: the demo drive starts here, in Tartu (app/src/demo/recording.json).
+    private var position = NavPoint(58.364145, 26.740504)
     private var destination: JSONObject? = null
     private var distances = emptyList<Double>()
     private var travelled = 0.0
     private var generation = 0
     private val recent = mutableListOf(
-        NavPoint(59.4512, 24.7384).json().put("name", "Seaplane Harbour").put("address", "Vesilennuki 6, Tallinn"),
-        NavPoint(59.4133, 24.8328).json().put("name", "Tallinn Airport").put("address", "Lennujaama tee 12, Tallinn"),
-        NavPoint(59.4401, 24.7355).json().put("name", "Balti Jaam Market").put("address", "Kopli 1, Tallinn"),
+        NavPoint(58.3804, 26.7224).json().put("name", "Tartu Town Hall Square").put("address", "Raekoja plats, Tartu"),
+        NavPoint(58.3726, 26.7071).json().put("name", "Tartu Railway Station").put("address", "Vaksali 6, Tartu"),
+        NavPoint(58.3957, 26.7491).json().put("name", "Estonian National Museum").put("address", "Muuseumi tee 2, Tartu"),
     )
     var metric = true
     var preview: JSONObject? = null; private set

@@ -22,9 +22,9 @@
     "ios:assets": "bun scripts/native-assets.ts ios",
     "ios": "bun run build --mode native && bun run ios:sync && bunx cap run ios",
     "ios:dev": "([ -d ios ] || bun run build --mode native) && bun run ios:generate && bunx cap run ios --livereload --external",
-    "overlay:studio": "remotion studio tools/openpilot-overlay/index.ts --config tools/openpilot-overlay/remotion.config.ts --public-dir public",
-    "overlay:render": "remotion render tools/openpilot-overlay/index.ts OpenpilotOverlay tools/openpilot-overlay/output/remotion-overlay-road.mp4 --config tools/openpilot-overlay/remotion.config.ts --public-dir public --codec h264",
-    "overlay:render:wide": "remotion render tools/openpilot-overlay/index.ts OpenpilotOverlayWide tools/openpilot-overlay/output/remotion-overlay-wide.mp4 --config tools/openpilot-overlay/remotion.config.ts --public-dir public --codec h264",
+    "overlay:studio": "bun scripts/demo-files.ts tools/openpilot-overlay/output/public && remotion studio tools/openpilot-overlay/index.ts --config tools/openpilot-overlay/remotion.config.ts --public-dir tools/openpilot-overlay/output/public",
+    "overlay:render": "bun scripts/demo-files.ts tools/openpilot-overlay/output/public && remotion render tools/openpilot-overlay/index.ts OpenpilotOverlay tools/openpilot-overlay/output/remotion-overlay-road.mp4 --config tools/openpilot-overlay/remotion.config.ts --public-dir tools/openpilot-overlay/output/public --codec h264",
+    "overlay:render:wide": "bun scripts/demo-files.ts tools/openpilot-overlay/output/public && remotion render tools/openpilot-overlay/index.ts OpenpilotOverlayWide tools/openpilot-overlay/output/remotion-overlay-wide.mp4 --config tools/openpilot-overlay/remotion.config.ts --public-dir tools/openpilot-overlay/output/public --codec h264",
     "check": "tsc --noEmit",
     "lint": "biome lint --config-path=biome.app.jsonc src scripts tools",
     "postinstall": "bun scripts/prepare-capnp.ts"

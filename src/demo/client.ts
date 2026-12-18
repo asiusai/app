@@ -2,6 +2,9 @@ import { DemoDevice } from './device.ts'
 import { createDemoStream } from './stream.ts'
 import { createDemoDisplay } from './display.ts'
 import { DemoCloud, DEMO_STORAGE_ORIGIN } from './cloud.ts'
+import { demoAccess, unwrapDemoKey } from './keys.ts'
+import { createStorageIdentity } from '../storage/key-wrap.ts'
+import type { AccessDocument } from '../storage/schema.ts'
 import type { RouteLogFrame } from '../route-log.ts'
 import type { CameraName } from '../webrtc.ts'
 import type { AppClient, AppClientState } from '../app-client.ts'
@@ -12,7 +15,16 @@ import { DEMO_DEVICE_PUBLIC_KEY, DEMO_INVITATION_PREFIX, demoInvitation } from '
  * The demo device behind the normal client contract. Calls for the demo device go to the local
  * device, and its API and storage requests to the local cloud. Everything else reaches the real client.
  */
-export const createDemoClient = (client: AppClient, cloud = new DemoCloud(globalThis.fetch.bind(globalThis))): AppClient => {
+export const createDemoClient = (client: AppClient): AppClient => {
+  // A device grants the recording keys to the key an app sends when it pairs. The demo device grants them to a
+  // recording key of this demo session, so the app's own recording key never reaches the demo.
+  const appKeys = createStorageIdentity().then((keys) => ({ ...keys, publicKey: client.publicKey }))
+  let access: Promise<AccessDocument> | undefined
+  const grantedAccess = () => {
+    access ??= appKeys.then((keys) => demoAccess([{ publicKey: keys.publicKey, storagePublicKey: keys.storagePublicKey }]))
+    return access
+  }
+  const cloud = new DemoCloud(globalThis.fetch.bind(globalThis), grantedAccess)
   // The app reads the device's registration, storage pointer, and stored files with fetch.
   const realFetch = globalThis.fetch
   globalThis.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) => cloud.fetch(input, init) ?? realFetch(input, init), { preconnect: realFetch.preconnect })
@@ -102,6 +114,8 @@ export const createDemoClient = (client: AppClient, cloud = new DemoCloud(global
       if (property === 'authenticatedRequest')
         return (service: AuthService, path: string, options: AuthRequest = {}) =>
           service === 'storage' && options.storageOrigin === DEMO_STORAGE_ORIGIN ? cloud.storage(options.method ?? 'GET', path, options.body) : target.authenticatedRequest(service, path, options)
+      if (property === 'unwrapRecordingKey')
+        return (document: AccessDocument, keyId: string) => (document.owner === DEMO_DEVICE_PUBLIC_KEY ? appKeys.then((keys) => unwrapDemoKey(document, keyId, keys)) : target.unwrapRecordingKey(document, keyId))
       if (property === 'addPairingToken') return async (token: string) => (token.startsWith(DEMO_INVITATION_PREFIX) ? demoInvitation(token) : target.addPairingToken(token))
       if (property === 'pair')
         return async (token: string, signal?: AbortSignal) => {

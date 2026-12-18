@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Glob } from 'bun'
 import { DEMO_DEVICE_PUBLIC_KEY } from './identity.ts'
+import { demoDeviceIdentity } from './keys.ts'
 import { demoFileUrl, demoPosition, demoRecording } from './recording.ts'
 
 test('the demo device owns the stored demo drive, and every stored object is in public/', async () => {
@@ -10,6 +11,12 @@ test('the demo device owns the stored demo drive, and every stored object is in 
     expect(file.path).toBe(`recordings/${demoRecording.routeId}/files/${file.file}`)
     expect(Bun.file(new URL(`../../public${demoFileUrl(file.file)}`, import.meta.url)).size).toBe(file.storedLength)
   }
+})
+
+test('the demo device identity owns the drive, and its grant is the only one in the stored access document', async () => {
+  expect((await demoDeviceIdentity()).publicKey).toBe(DEMO_DEVICE_PUBLIC_KEY)
+  expect(demoRecording.recording.encryptedSummary).toBeDefined()
+  expect(demoRecording.access.keys.flatMap((key) => key.grants.map((grant) => grant.to))).toEqual([DEMO_DEVICE_PUBLIC_KEY])
 })
 
 test('the device position follows the recorded GPS fixes', () => {

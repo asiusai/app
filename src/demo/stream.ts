@@ -2,11 +2,10 @@ import { loadDemoLog, loadDemoCan } from './log.ts'
 import { DemoCan } from './can.ts'
 import { routeLogFrame, type RouteLogFrame } from '../route-log.ts'
 import { waitForIceGathering, type CameraName } from '../webrtc.ts'
-import { demoAssetUrl } from './asset.ts'
-import { demoFileUrl } from './recording.ts'
+import { demoDeviceFiles } from './files.ts'
 
-// The cameras show the demo drive's stored road, wide, and cabin videos.
-const sources: Record<CameraName, string> = { road: demoFileUrl('0/fcamera.mp4'), wideRoad: demoFileUrl('0/ecamera.mp4'), driver: demoFileUrl('0/dcamera.mp4') }
+// The cameras show the demo drive's road, wide, and cabin videos.
+const sources: Record<CameraName, string> = { road: '0/fcamera.mp4', wideRoad: '0/ecamera.mp4', driver: '0/dcamera.mp4' }
 type Request = { sdp: string; cameras: CameraName[]; bridgeServicesOut: string[] }
 
 /** `driveTime` gives the device's drive time in seconds: the cameras start there. */
@@ -23,6 +22,7 @@ export async function createDemoStream(
   let frame = 0
   let timer: ReturnType<typeof setInterval> | undefined
   let closed = false
+  const urls: string[] = []
   const cleanup = () => {
     if (closed) return
     closed = true
@@ -34,6 +34,7 @@ export async function createDemoStream(
       video.removeAttribute('src')
       video.load()
     }
+    for (const url of urls) URL.revokeObjectURL(url)
     stream?.getTracks().forEach((track) => track.stop())
     pc.close()
     cleanups.delete(cleanup)
@@ -49,13 +50,14 @@ export async function createDemoStream(
     if (request.cameras.length) {
       await Promise.all(
         Object.entries(sources).map(async ([name, source]) => {
+          const clear = await demoDeviceFiles.video(source)
+          abort.signal.throwIfAborted()
           const video = document.createElement('video')
           videos[name as CameraName] = video
           video.muted = true
           video.loop = true
           video.playsInline = true
           video.preload = 'auto'
-          video.crossOrigin = 'anonymous'
           await new Promise<void>((resolve, reject) => {
             const finish = (error?: Error) => {
               clearTimeout(timeout)
@@ -68,7 +70,9 @@ export async function createDemoStream(
             video.onloadeddata = () => finish()
             video.onerror = () => finish(new Error('Could not load the demo camera. Check your internet connection and try again.'))
             abort.signal.addEventListener('abort', cancel, { once: true })
-            video.src = demoAssetUrl(source)
+            const url = URL.createObjectURL(clear)
+            urls.push(url)
+            video.src = url
           })
         }),
       )

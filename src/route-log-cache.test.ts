@@ -5,6 +5,7 @@ import { RouteLogCache } from './route-log-cache.ts'
 import { readRouteLogData, type RouteLogData } from './route-log-data.ts'
 import { routeLogEvents } from './route-log-events.ts'
 import { getRouteLogCache } from './route-log-loader.ts'
+import { demoPublicFiles } from './demo/public-files.ts'
 
 // Full-reader reference keeps all services and converts its base64 CAN payloads.
 async function* referenceEvents(stream: ReadableStream<Uint8Array>) {
@@ -92,7 +93,7 @@ test('one pass over a real log produces both calibrated overlays and aligned gra
   const source = {
     async *[Symbol.asyncIterator]() {
       passes++
-      yield* routeLogEvents(Bun.file(new URL('../public/demo/recordings/00000001--0d3e0d3e0d/files/0/rlog.zst', import.meta.url)).stream())
+      yield* routeLogEvents(new Blob([await demoPublicFiles.bytes('0/rlog.zst')]).stream())
     },
   }
   const result = await readRouteLogData(source, 0, true)
@@ -106,7 +107,8 @@ test('one pass over a real log produces both calibrated overlays and aligned gra
 }, 30000)
 
 test('playback projection preserves graphs, overlays, GPS and timing from the full reader', async () => {
-  const stream = () => Bun.file(new URL('../public/demo/recordings/00000001--0d3e0d3e0d/files/0/rlog.zst', import.meta.url)).stream()
+  const rlog = await demoPublicFiles.bytes('0/rlog.zst')
+  const stream = () => new Blob([rlog]).stream()
   for (const full of [true, false]) {
     const reference = await readRouteLogData(referenceEvents(stream()), 0, full)
     const projected = await readRouteLogData(routeLogEvents(stream()), 0, full)

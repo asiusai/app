@@ -3,6 +3,7 @@ import { Input, BlobSource, MP4, EncodedPacketSink } from 'mediabunny'
 import { unzipSync } from 'fflate'
 import { downloadRouteGroup, joinRouteVideos } from './route-download.ts'
 import { segmentUploadState, type RouteBrowserFile } from './route-files.tsx'
+import { demoPublicFiles } from './demo/public-files.ts'
 
 const file = (segment: number, name: string, uploaded = true) => ({ path: `routes/00000001--test/${segment}/${name}`, segment, name, size: 3, storage: uploaded ? { uploadedAt: 1 } : undefined }) as RouteBrowserFile
 
@@ -20,9 +21,8 @@ test('ALL logs retain original segment contents and filenames', async () => {
 })
 
 test('joined MP4 retains every encoded packet across the segment boundary', async () => {
-  // A stored video without its index box is what downloadStorageVideo returns: the init segment and the fragments.
-  const stored = new Uint8Array(await Bun.file(new URL('../public/demo/recordings/00000001--0d3e0d3e0d/files/0/qcamera.mp4', import.meta.url)).arrayBuffer())
-  const blob = new Blob([stored.subarray(new DataView(stored.buffer).getUint32(0))])
+  // The demo drive's preview video, decrypted as downloadStorageVideo returns it.
+  const blob = await demoPublicFiles.video('0/qcamera.mp4')
   const joined = await joinRouteVideos([async () => blob, async () => blob], new AbortController().signal)
   const source = new Input({ source: new BlobSource(blob), formats: [MP4] })
   const result = new Input({ source: new BlobSource(joined), formats: [MP4] })

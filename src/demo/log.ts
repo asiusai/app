@@ -2,16 +2,12 @@ import { parseRouteLog, parseRouteLogData } from '../route-log-client.ts'
 import type { RouteCanLog } from '../route-can-data.ts'
 import type { RouteLog } from '../route-log.ts'
 import { RouteFileCache } from '../route-file-cache.ts'
-import { fetchDemoAsset } from './asset.ts'
-import { demoFileUrl } from './recording.ts'
+import { demoDeviceFiles } from './files.ts'
 
 // The device's live state replays the demo drive's full log.
-const RLOG = demoFileUrl('0/rlog.zst')
+const RLOG = '0/rlog.zst'
 const rawLogs = new RouteFileCache(
-  async (_file, signal) => {
-    const response = await fetchDemoAsset(RLOG, { signal })
-    return new Uint8Array(await response.arrayBuffer())
-  },
+  (_file, signal) => demoDeviceFiles.bytes(RLOG, signal),
   (bytes) => bytes.byteLength,
   64 * 1024 * 1024,
 )

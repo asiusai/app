@@ -1,4 +1,4 @@
-import { DownloadRequest, PublicationStatus, StorageStatus, summaryPath, type Recording } from '../storage/schema.ts'
+import { DownloadRequest, PublicationStatus, StorageStatus, summaryPath, type AccessDocument, type Recording } from '../storage/schema.ts'
 import type { ErrorCode } from '@asiusai/api/schema'
 import { demoAssetUrl } from './asset.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './identity.ts'
@@ -28,6 +28,8 @@ export class DemoCloud {
   constructor(
     /** Loads the stored objects. It must not be the intercepted fetch. */
     private fetchAsset: (input: string, init?: RequestInit) => Promise<Response>,
+    /** The device's current access document. The stored one grants the recording keys to the device only. */
+    private access: () => Promise<AccessDocument> = async () => demoRecording.access,
     private now = () => Date.now(),
   ) {}
 
@@ -69,7 +71,7 @@ export class DemoCloud {
     const request = `${method} ${route ? `recording${sub ? `/${sub}` : ''}` : rest.join('/')}`
     switch (request) {
       case 'GET recordings': {
-        const { summary: _summary, ...entry } = this.recording
+        const { summary: _summary, encryptedSummary: _encrypted, ...entry } = this.recording
         return json({ recordings: [entry], cursor: null })
       }
       case 'GET recording':
@@ -79,7 +81,7 @@ export class DemoCloud {
       case 'GET storage':
         return json(this.status())
       case 'GET access':
-        return json(demoRecording.access)
+        return json(await this.access())
       case 'PUT recording/preservation':
         if (typeof value?.preserved !== 'boolean') return failure('bad_request', 'Invalid preservation')
         if (value.preserved) this.preserved.add(ROUTE)
@@ -92,8 +94,10 @@ export class DemoCloud {
       case 'DELETE recording': {
         if (this.deleted) return failure('recording_deleted', 'Recording is deleted')
         if (value?.etag !== this.recording.etag) return failure('precondition_failed', 'Summary changed', { etag: this.recording.etag })
+        // The app sends the tombstone summary encrypted with the recording key, as for every encrypted recording.
+        if (typeof value?.encrypted !== 'string') return failure('bad_request', 'The recording is stored encrypted')
         const etag = crypto.randomUUID().replaceAll('-', '')
-        this.recording = { ...this.recording, summary: value.summary, deleted: true, etag, updatedAt: this.now() }
+        this.recording = { ...this.recording, encryptedSummary: value.encrypted, deleted: true, etag, updatedAt: this.now() }
         this.uploaded.clear()
         this.preserved.delete(ROUTE)
         return json({ etag })
@@ -115,7 +119,8 @@ export class DemoCloud {
 
   private async object(path: string, range: string | null, signal?: AbortSignal): Promise<Response> {
     if (!this.stored(path)) return failure('not_found', 'Not found')
-    if (path === SUMMARY) return new Response(JSON.stringify(this.recording.summary), { headers: { 'content-type': 'application/json' } })
+    // A deleted recording's summary object is the tombstone the app sent.
+    if (path === SUMMARY && this.deleted) return new Response(this.recording.encryptedSummary)
     const response = await this.fetchAsset(demoAssetUrl(`/demo/${path}`), { credentials: 'omit', signal, headers: range ? { range } : {} })
     if (!range || response.status === 206 || !response.ok) return response
     // Some static hosts ignore ranges. Keep the object and answer the range from it.

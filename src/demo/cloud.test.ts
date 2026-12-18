@@ -1,10 +1,13 @@
 import { expect, test } from 'bun:test'
 import { StorageClient } from '../storage/client.ts'
+import { createStorageIdentity } from '../storage/key-wrap.ts'
+import type { AccessDocument } from '../storage/schema.ts'
 import { downloadStorageVideo } from '../storage-video.ts'
 import { deviceStorageOrigin } from '../storage/storage-home.ts'
 import { registrationStatus } from '../service-registration.ts'
 import { DemoCloud, DEMO_STORAGE_ORIGIN } from './cloud.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './identity.ts'
+import { demoAccess, unwrapDemoKey } from './keys.ts'
 import { demoRecording } from './recording.ts'
 
 const owner = DEMO_DEVICE_PUBLIC_KEY
@@ -14,12 +17,14 @@ const staticHost = async (input: string) => {
   const file = Bun.file(new URL(`../../public${new URL(input, 'https://app.asius.ai').pathname}`, import.meta.url))
   return (await file.exists()) ? new Response(file) : new Response(null, { status: 404 })
 }
-const setup = () => {
-  const cloud = new DemoCloud(staticHost)
+// An app the demo device authorized: its access document grants the app the recording keys.
+const app = await createStorageIdentity()
+const setup = (access: () => Promise<AccessDocument> = () => demoAccess([app])) => {
+  const cloud = new DemoCloud(staticHost, access)
   const client = new StorageClient({
     baseUrl: DEMO_STORAGE_ORIGIN,
-    publicKey: 'app',
-    security: { request: (method, path, body) => cloud.storage(method, path, body), unwrapKey: async () => new Uint8Array() },
+    publicKey: app.publicKey,
+    security: { request: (method, path, body) => cloud.storage(method, path, body), unwrapKey: (document, keyId) => unwrapDemoKey(document, keyId, app) },
     fetch: (input, init) => cloud.fetch(input, init) ?? Promise.reject(new Error(`Unexpected request ${String(input)}`)),
   })
   return { cloud, client }
@@ -39,19 +44,24 @@ test('the demo device is registered and stores recordings in the demo storage', 
   expect(cloud.fetch('https://api.asius.ai/v1/devices/another/registration')).toBeUndefined()
 })
 
-test('the app reads the stored demo drive through its storage client', async () => {
+test('the app decrypts the stored demo drive with the grant the device gave it', async () => {
   const { client } = setup()
   const { routes } = await client.listRoutes(owner)
-  expect(routes.map((route) => [route.routeId, route.summary?.status])).toEqual([[routeId, 'complete']])
+  expect(routes.map((route) => [route.routeId, route.summary?.status, route.encryption])).toEqual([[routeId, 'complete', undefined]])
   const route = await client.getRoute(owner, routeId)
-  expect(route.encryption).toBe('none')
+  expect(route.summary?.durationSeconds).toBeCloseTo(60.2, 1)
   // The full road video stays on the device until the app asks for it.
   expect(route.files.map((file) => file.name).sort()).toEqual(['dcamera.mp4', 'ecamera.mp4', 'qcamera.mp4', 'qlog.zst', 'rlog.zst'])
-  const qcamera = route.files.find((file) => file.name === 'qcamera.mp4')!
-  // The device-signed index verifies, and every fragment reads.
-  const video = await downloadStorageVideo(client, owner, qcamera, new AbortController().signal)
+  // The device-signed index verifies, and every fragment decrypts.
+  const video = await downloadStorageVideo(client, owner, route.files.find((file) => file.name === 'qcamera.mp4')!, new AbortController().signal)
   expect(new TextDecoder().decode(await video.slice(4, 8).arrayBuffer())).toBe('ftyp')
-  expect(video.size).toBeGreaterThan(0.99 * demoRecording.files.find((file) => file.file === '0/qcamera.mp4')!.plaintextLength)
+  const qlog = route.files.find((file) => file.name === 'qlog.zst')!
+  expect([...(await client.downloadBytes({ owner, path: qlog.path })).subarray(0, 4)]).toEqual([0x28, 0xb5, 0x2f, 0xfd])
+})
+
+test('without a grant from the device, the app cannot read the drive', async () => {
+  const { client } = setup(async () => demoRecording.access)
+  await expect(client.listRoutes(owner)).rejects.toThrow('no access grant')
 })
 
 test('uploads, preservation, publication, and deletion change only the demo storage', async () => {
@@ -71,18 +81,20 @@ test('uploads, preservation, publication, and deletion change only the demo stor
   const route = await client.getRoute(owner, routeId)
   await expect(client.deleteRoute({ ...route, etag: 'stale' })).rejects.toThrow('Summary changed')
   await client.deleteRoute(route)
+  // The app wrote the tombstone with the recording key; the list and the route read it.
   const deleted = await client.getRouteState(owner, routeId)
-  expect(deleted.deleted).toBe(true)
+  expect([deleted.deleted, deleted.summary?.status]).toEqual([true, 'deleted'])
+  expect((await client.listRoutes(owner)).routes[0].summary?.status).toBe('deleted')
   expect(await client.listRouteFiles(owner, routeId)).toEqual([])
   await expect(client.deleteRoute(route)).rejects.toThrow('deleted')
 })
 
 test('stored objects answer byte ranges and refuse other owners', async () => {
   const { cloud } = setup()
-  const path = demoRecording.files.find((file) => file.file === '0/qlog.zst')!.path
-  const response = await cloud.fetch(`${DEMO_STORAGE_ORIGIN}/objects/${encodeURIComponent(path)}`, { headers: { range: 'bytes=0-3' } })!
+  const file = demoRecording.files.find((entry) => entry.file === '0/qlog.zst')!
+  const response = await cloud.fetch(`${DEMO_STORAGE_ORIGIN}/objects/${encodeURIComponent(file.path)}`, { headers: { range: 'bytes=0-3' } })!
   expect(response.status).toBe(206)
-  expect(response.headers.get('content-range')).toBe(`bytes 0-3/${demoRecording.files.find((file) => file.path === path)!.storedLength}`)
-  expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([0x28, 0xb5, 0x2f, 0xfd])
+  expect(response.headers.get('content-range')).toBe(`bytes 0-3/${file.storedLength}`)
+  expect((await response.arrayBuffer()).byteLength).toBe(4)
   expect((await cloud.storage('GET', '/v1/another/recordings')).status).toBe(403)
 })
