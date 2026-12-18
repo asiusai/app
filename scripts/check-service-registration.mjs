@@ -44,7 +44,7 @@ await import('/src/index.css');
 const {useDeviceRegistration} = await import('/src/use-device-registration.ts');
 const {InternetConnection} = await import('/src/internet-connection.tsx');
 const {SetupPages} = await import('/src/onboarding.tsx');
-const {DEMO_DEVICE_PUBLIC_KEY} = await import('/src/demo-client.ts');
+const {DEMO_DEVICE_PUBLIC_KEY} = await import('/src/demo/identity.ts');
 window.demo = DEMO_DEVICE_PUBLIC_KEY;
 window.calls = [];
 const client = {callMethod: async (...args) => { window.calls.push(args); throw new Error('Method not found'); }};

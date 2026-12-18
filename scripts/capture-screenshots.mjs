@@ -167,10 +167,10 @@ async function installRoutes(page) {
   })
 
   // Expose demoClient and report Bluetooth connected so Bluetooth indicators show in the header too.
-  await page.route(/\/src\/demo-client\.ts(?:\?.*)?$/, async (route) => {
+  await page.route(/\/src\/demo\/client\.ts(?:\?.*)?$/, async (route) => {
     const response = await route.fetch()
     const body = await response.text()
-    assert(body.includes('return new Proxy(client,'), 'Expected Proxy in demo-client.ts')
+    assert(body.includes('return new Proxy(client,'), 'Expected Proxy in demo/client.ts')
     const patched = body
       .replace(
         /client\.ontransportchange\?\.\(\{\s*kind:\s*"web",\s*connected:\s*device\.connected,\s*connecting:\s*false\s*\}\)/,
