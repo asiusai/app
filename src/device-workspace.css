@@ -386,9 +386,9 @@
 .workspace-sidebar .app-header-row .text-sm {
   font-size: 12px;
 }
+/* The logo spans the name and status lines, as on phones. */
 .workspace-sidebar .app-header-stats > :first-child {
-  grid-row: 1;
-  height: 32px;
+  height: 36px;
 }
 .device-sidebar {
   position: absolute;
