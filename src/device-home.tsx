@@ -192,9 +192,9 @@ function DeviceInfoCard({ info, live, onOpen }: { info: DeviceHomeInfo; live: bo
           </div>
         ))}
       </dl>
-      {ready || available ? (
-        <Button variant={ready ? 'primary' : 'secondary'} className="w-full" onClick={onOpen}>
-          {ready ? 'Install & restart' : 'Download update'}
+      {available && !ready ? (
+        <Button variant="secondary" className="w-full" onClick={onOpen}>
+          Download update
         </Button>
       ) : null}
     </section>

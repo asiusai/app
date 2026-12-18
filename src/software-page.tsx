@@ -3,7 +3,7 @@ import { softwareUpdateActive, softwareUpdateChecked } from './device-status.ts'
 import { Download, GitBranch, HardDrive, LoaderCircle, Package, RefreshCw, Trash2 } from 'lucide-react'
 import { SoftwareErrorNotice } from './software-error.tsx'
 import { Button, Select } from './ui.tsx'
-import { displayMinute } from './settings-format.tsx'
+import { displayMinute, latestTime } from './settings-format.tsx'
 import { softwareName } from './device-home.tsx'
 import { busyMessage, deviceErrorMessage } from './device-errors.ts'
 import type { AppSession } from './use-app-session.ts'
@@ -24,6 +24,7 @@ function ProgramCard({ session }: { session: Session }) {
   const updatesDisabled = busyRestricted || !features.updates
   const [uninstallState, setUninstallState] = useState('')
   const [uninstallError, setUninstallError] = useState('')
+  const [restarting, setRestarting] = useState(false)
   async function uninstall() {
     if (!window.confirm('Uninstall the software from this device? The device stops the program and deletes its files. Settings, Wi-Fi and paired apps stay.')) return
     setUninstallState('Uninstalling…')
@@ -77,7 +78,7 @@ function ProgramCard({ session }: { session: Session }) {
   const updating = showUpdates && (softwareUpdateActive(softwareUpdate) || softwareUpdate.UpdaterState === 'checking...')
   const title = stack?.name ?? softwareName(stack) ?? 'Software'
   const versionText = showUpdates && softwareVersion ? `${softwareVersion}${softwareCommit ? ` · ${softwareCommit}` : ''}` : stack?.version || ''
-  const subtitle = stack && !running ? (versionText ? `Not running · ${versionText}` : 'Not running') : versionText || (running ? 'Running' : 'Not reported')
+  const subtitle = !deviceHome.connected ? (restarting ? 'Restarting…' : 'Offline') : stack && !running ? (versionText ? `Not running · ${versionText}` : 'Not running') : versionText || (running ? 'Running' : 'Not reported')
   const activeBranch = softwareTargetBranch || softwareCurrentBranch || stack?.branch || ''
   const branchOptions = (availableBranches.length ? availableBranches : activeBranch ? [activeBranch] : []).map((branch) => ({ value: branch, label: branch }))
   const badge = !showUpdates
@@ -169,7 +170,7 @@ function ProgramCard({ session }: { session: Session }) {
             {showUpdates ? (
               <div>
                 <dt>Last checked</dt>
-                <dd>{displayMinute(softwareUpdate.UpdaterLastFetchTime ?? softwareUpdate.LastUpdateTime)}</dd>
+                <dd>{displayMinute(latestTime(softwareUpdate.UpdaterLastFetchTime, softwareUpdate.LastUpdateTime))}</dd>
               </div>
             ) : null}
           </dl>
@@ -210,8 +211,17 @@ function ProgramCard({ session }: { session: Session }) {
               <RefreshCw size={16} className={softwareBusy === 'check' ? 'animate-spin' : ''} /> {softwareBusy === 'check' ? 'Checking…' : 'Check'}
             </Button>
             {softwareUpdateAvailable ? (
-              <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('install', 'installSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
-                <Package size={16} /> Install & restart
+              <Button
+                variant="primary"
+                className="flex-[1.5]"
+                onClick={() => {
+                  setRestarting(true)
+                  void softwareAction('install', 'installSoftwareUpdate')
+                }}
+                disabled={updatesDisabled || !!softwareBusy || updating || restarting}
+              >
+                {softwareBusy === 'install' || restarting ? <LoaderCircle size={16} className="animate-spin" /> : <Package size={16} />}
+                {softwareBusy === 'install' || restarting ? 'Restarting…' : 'Install & restart'}
               </Button>
             ) : softwareDownloadAvailable ? (
               <Button variant="primary" className="flex-[1.5]" onClick={() => void softwareAction('download', 'downloadSoftwareUpdate')} disabled={updatesDisabled || !!softwareBusy || updating}>
@@ -287,7 +297,7 @@ function SystemUpdate({ session }: { session: Session }) {
         {icon(HardDrive)}
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium">VamOS {deviceHome.osVersion || ''}</div>
-          {updateText ? <div className="mt-0.5 truncate text-sm text-[var(--sheet-muted)]">{updateText}</div> : null}
+          <div className="mt-0.5 truncate text-sm text-[var(--sheet-muted)]">{updateText ?? 'Installed operating system'}</div>
         </div>
       </div>
       {progress !== undefined && progress < 100 ? (

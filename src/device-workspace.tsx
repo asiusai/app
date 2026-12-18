@@ -1,3 +1,4 @@
+import { Settings } from 'lucide-react'
 import { ViewSwitch } from './driving-hud.tsx'
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
@@ -59,18 +60,33 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
   // The program reports terms and training in its live state. A reply to a setup action applies until a newer snapshot arrives.
   const [setupReply, setSetupReply] = useState<{ status: OnboardingStatus; at: number }>()
   const reportedSetup = OnboardingStatus.safeParse(home.liveState?.onboarding)
-  const reportedAt = home.liveState?.receivedAt ?? 0
-  const setup = !features?.onboarding ? undefined : setupReply && setupReply.at >= reportedAt ? setupReply.status : reportedSetup.success ? reportedSetup.data : undefined
+  const setupSettled =
+    !!setupReply &&
+    reportedSetup.success &&
+    reportedSetup.data.complete === setupReply.status.complete &&
+    reportedSetup.data.termsAccepted === setupReply.status.termsAccepted
+  const setup = !features?.onboarding
+    ? undefined
+    : setupReply && !setupSettled && Date.now() - setupReply.at < 5000
+      ? setupReply.status
+      : reportedSetup.success
+        ? reportedSetup.data
+        : undefined
   const { registered, error: registrationError } = registration
   const applySetup = (status: OnboardingStatus) => setSetupReply({ status, at: Date.now() })
   const [setupError, setSetupError] = useState('')
   const [resetBusy, setResetBusy] = useState(false)
   const softwareMissing = enabled && home.stack === null
-  const [setupStep, setSetupStep] = useState<'wifi' | 'software'>('wifi')
+  const [setupStep, setSetupStep] = useState<'wifi' | 'software'>(() => (networkConnected ? 'software' : 'wifi'))
+  const previousMissing = useRef(softwareMissing)
   const installing = home.stackInstall?.state === 'installing'
   useEffect(() => {
     if (installing) setSetupStep('software')
   }, [installing])
+  useEffect(() => {
+    if (softwareMissing && !previousMissing.current) setSetupStep(networkConnected ? 'software' : 'wifi')
+    previousMissing.current = softwareMissing
+  }, [softwareMissing, networkConnected])
   const setupRequired = enabled && home.connected && !softwareMissing && setup?.complete === false
   // Service sign-up is device-level: the VamOS agent signs the proof, so it needs no program.
   const registrationRequired = enabled && home.connected && usesHostedServices(serverUrls) && registered === false
@@ -182,6 +198,15 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
   const viewSwitch = showHome && liveVisible && !setupRequired && !registrationRequired ? (
     <ViewSwitch view={view} label="Top view" onMap={() => setView('map')} onCamera={() => (view === 'camera' ? cycleCamera() : setView('camera'))} />
   ) : null
+  const headerRight =
+    softwareMissing && showHome && !registrationRequired ? (
+      <Button variant="secondary" className="min-h-9 px-3 text-sm" onClick={() => onSettings()}>
+        <Settings size={16} aria-hidden="true" />
+        Settings
+      </Button>
+    ) : sidebar ? null : (
+      viewSwitch
+    )
   return (
     <div
       className={`device-workspace ${showHome && landscape && !sidebar ? 'workspace-landscape' : ''} ${sidebar && drivingHome ? 'workspace-sidebar' : ''} workspace-${layout} ${showLive ? 'workspace-playing' : 'workspace-home'}`}
@@ -189,7 +214,7 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
     >
       <div ref={area} className="device-page-area">
         <header ref={headerRef} className="device-original-header px-4 pt-[calc(.75rem+var(--safe-area-inset-top,env(safe-area-inset-top)))] pb-2">
-          {header(sidebar ? null : viewSwitch)}
+          {header(headerRight)}
         </header>
         {registrationRequired && showHome ? (
           <ServiceRegistration key={device} client={client} device={device} connected={home.connected} onRegistered={registration.complete} />

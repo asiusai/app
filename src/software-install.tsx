@@ -30,7 +30,9 @@ export const branchErrorMessage = (error: unknown) => {
   const busy = busyReason(error)
   if (busy) return busyMessage(busy)
   if (methodUnavailable(error)) return 'This device cannot read branches. Update VamOS first.'
-  return message(error)
+  const text = message(error)
+  if (/could not read Username|Authentication failed/i.test(text)) return 'Repository not found or private. Check the name and make sure it is public.'
+  return text
 }
 
 type Lookup = { repository: string } & ({ state: 'loading' } | { state: 'ready'; result: StackBranches } | { state: 'error'; error: string; detail: string })
@@ -66,7 +68,6 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
   const repository = source === 'default' ? DEFAULT_REPOSITORY : url.trim()
   const valid = validRepository(repository)
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Try again restarts a failed branch read.
   useEffect(() => {
     if (!valid || !connected) return
     const cached = cache.current.get(repository)
@@ -75,6 +76,8 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
       return
     }
     let cancelled = false
+    const immediate = source !== 'other' || reload > 0
+    if (immediate) setLookup({ repository, state: 'loading' })
     const timer = setTimeout(
       () => {
         setLookup({ repository, state: 'loading' })
@@ -93,7 +96,7 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
             if (!cancelled) setLookup({ repository, state: 'error', error: branchErrorMessage(failure), detail: message(failure) })
           })
       },
-      source === 'other' ? 600 : 0,
+      immediate ? 0 : 600,
     )
     return () => {
       cancelled = true
@@ -165,6 +168,11 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
               <SourceOption selected={source === 'other'} onSelect={() => setSource('other')} icon={<FolderGit2 size={20} />} title="Other Git repository" detail="owner/repository or an https:// URL">
                 <SettingsField label="Repository" htmlFor="software-url" hint="The repository must have a launch.sh file in its root folder.">
                   <SettingsInput id="software-url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="owner/repository" autoComplete="off" autoCapitalize="off" spellCheck={false} inputMode="url" maxLength={2048} />
+                  {repository && !valid ? (
+                    <p className="app-notice is-error mt-2" role="alert">
+                      Enter owner/repository or an https:// Git URL.
+                    </p>
+                  ) : null}
                 </SettingsField>
               </SourceOption>
             </div>
@@ -174,9 +182,7 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
               ) : !repository ? (
                 <BranchPlaceholder>Enter a repository first</BranchPlaceholder>
               ) : !valid ? (
-                <p className="app-notice is-error" role="alert">
-                  Enter owner/repository or an https:// Git URL.
-                </p>
+                <BranchPlaceholder>Enter a valid repository first</BranchPlaceholder>
               ) : result && branch ? (
                 <Select
                   id="software-branch"
@@ -199,7 +205,7 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
                       <RotateCcw size={16} aria-hidden="true" />
                       Try again
                     </Button>
-                    {onNetwork ? (
+                    {onNetwork && !/not found or private/i.test(current.error) ? (
                       <Button variant="secondary" onClick={onNetwork}>
                         <Wifi size={16} aria-hidden="true" />
                         Wi-Fi
@@ -225,7 +231,7 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
                 ) : null}
                 <Button variant="primary" disabled={!connected || !!busy || !result || !branch} onClick={() => result && branch && void run({ url: result.url, branch })}>
                   <Download size={18} aria-hidden="true" />
-                  {`Install ${source === 'default' ? 'openpilot' : softwareName({ url: repository }) || 'software'}`}
+                  {`Install ${source === 'default' ? 'openpilot' : valid ? softwareName({ url: repository }) || 'software' : 'software'}`}
                 </Button>
               </div>
             </div>

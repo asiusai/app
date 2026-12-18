@@ -154,7 +154,9 @@ export const AuthorizedApps = ({
                       <span className="app-row-description">{isSelf ? `In use now · ${ROLE_DESCRIPTIONS[peer.role]}` : isAsius ? 'Reads your uploaded recordings' : ROLE_DESCRIPTIONS[peer.role]}</span>
                     </span>
                     {/* Asius keeps the storage role. The device refuses a change that leaves no app with full access. */}
-                    {isAsius ? null : (
+                    {isAsius ? (
+                      <span className="app-badge self-start sm:self-center">Recordings only</span>
+                    ) : (
                       <Select<AppRole>
                         ariaLabel={`Access for ${name}`}
                         className="app-select-compact self-start sm:self-center"

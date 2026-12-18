@@ -71,10 +71,10 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
     to,
   } = session
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
-  // Without a program, the device shows only the setup (Wi-Fi, then software) on Home.
+  // Without a program, openpilot-only screens (Drives, Parameters, Cabana) return to Home, while VamOS settings stay reachable.
   const softwareMissing = !!selectedPeer && deviceHome.stack === null
   useEffect(() => {
-    if (softwareMissing && !['overview', 'pair', 'app-settings'].includes(mode)) setMode('overview')
+    if (softwareMissing && ['routes', 'params', 'cabana'].includes(mode)) setMode('overview')
   }, [softwareMissing, mode, setMode])
   const toggleDeviceMenu = () => setDeviceMenuOpen((open) => !open)
   const reportedPersonality = params.LongitudinalPersonality

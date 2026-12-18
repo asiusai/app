@@ -10,9 +10,30 @@ export const display = (value: unknown) => {
   return JSON.stringify(value)
 }
 
+const NAIVE_ISO_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/
+
+const parseDate = (value: unknown) => {
+  const date =
+    typeof value === 'number'
+      ? new Date(value * 1000)
+      : typeof value === 'string'
+        ? new Date(NAIVE_ISO_TIME.test(value.trim()) ? `${value.trim().replace(' ', 'T')}Z` : value)
+        : undefined
+  return date && Number.isFinite(date.getTime()) ? date : undefined
+}
+
 export const displayMinute = (value: unknown) => {
-  const date = typeof value === 'number' ? new Date(value * 1000) : typeof value === 'string' ? new Date(value) : undefined
-  return date && Number.isFinite(date.getTime()) ? formatDateTime(date) : display(value)
+  const date = parseDate(value)
+  return date ? formatDateTime(date) : display(value)
+}
+
+export const latestTime = (...values: unknown[]) => {
+  let latest: { value: unknown; ms: number } | undefined
+  for (const value of values) {
+    const date = parseDate(value)
+    if (date && (!latest || date.getTime() > latest.ms)) latest = { value, ms: date.getTime() }
+  }
+  return latest?.value ?? values.find((value) => value !== undefined && value !== null && value !== '')
 }
 
 export type ReleaseNoteBlock = { kind: 'h1' | 'h2' | 'h3' | 'p' | 'li'; text: string }
