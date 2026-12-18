@@ -248,10 +248,10 @@ try {
   await page.getByRole('button', { name: 'Map', exact: true }).click()
   await page.waitForTimeout(400)
   await page.getByRole('textbox', { name: 'Search destinations' }).click()
-  await page.getByRole('button', { name: /Seaplane Harbour/ }).waitFor()
+  await page.getByRole('button', { name: /Tartu Town Hall Square/ }).waitFor()
   await saveShot(page, 'navigation-search')
 
-  await page.getByRole('button', { name: /Seaplane Harbour/ }).click()
+  await page.getByRole('button', { name: /Tartu Town Hall Square/ }).click()
   await page.getByRole('button', { name: 'Go', exact: true }).click()
   await page.getByLabel('Next turn', { exact: true }).waitFor()
   await page.waitForTimeout(1200)
