@@ -974,3 +974,27 @@
   background: #493023;
   color: #ffcd9f;
 }
+.theme-light .driving-personality .personality-relaxed {
+  color: #0f766e;
+}
+.theme-light .driving-personality .personality-standard {
+  color: #1d4ed8;
+}
+.theme-light .driving-personality .personality-aggressive {
+  color: #c2410c;
+}
+.theme-light .driving-personality .app-segment[aria-pressed="true"]:has(.personality-relaxed) {
+  background: #d1fae5;
+  color: #065f46;
+  box-shadow: inset 0 0 0 1px #6ee7b7;
+}
+.theme-light .driving-personality .app-segment[aria-pressed="true"]:has(.personality-standard) {
+  background: #dbeafe;
+  color: #1e3a8a;
+  box-shadow: inset 0 0 0 1px #93c5fd;
+}
+.theme-light .driving-personality .app-segment[aria-pressed="true"]:has(.personality-aggressive) {
+  background: #ffedd5;
+  color: #9a3412;
+  box-shadow: inset 0 0 0 1px #fdba74;
+}

@@ -24,6 +24,7 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
   const videoStream = useRef<InCarVideo>(undefined)
   const [videoFrame, setVideoFrame] = useState<{ width: number; height: number; camera: CameraName; receivedAt: number }>()
   const lastFrameAt = useRef(0)
+  const lastVideoAtRef = useRef(0)
   const [videoStatus, setVideoStatus] = useState('')
   const [videoError, setVideoError] = useState(false)
   const recovery = useRef({ retries: 0, failed: false })
@@ -36,7 +37,6 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
     let watchdog: ReturnType<typeof setInterval> | undefined
     let reconnect: ReturnType<typeof setTimeout> | undefined
     let stalledRetry = false
-    let lastVideoAt = 0
     const stop = () => {
       generation++
       clearInterval(watchdog)
@@ -73,7 +73,7 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
         }
         lastFrameAt.current = performance.now()
         setVideoFrame((previous) => (previous?.width === width && previous.height === height && previous.camera === camera ? previous : { width, height, camera, receivedAt: lastFrameAt.current }))
-        lastVideoAt = performance.now()
+        lastVideoAtRef.current = performance.now()
         setVideoStatus('')
       }
       void navigator.wakeLock
@@ -87,8 +87,8 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
         setVideoError(false)
         setVideoStatus('Connecting camera')
         const startedAt = performance.now()
-        lastVideoAt = startedAt + 15000 // bound signaling and the wait for the first decoded frame
-        const retry = (stalled = false, message = 'Camera did not send video', retryable = true) => {
+        lastVideoAtRef.current = startedAt + 3000 // bound signaling and the wait for the first decoded frame (8 s with watchdog)
+        const retry = (stalled = false, message = 'Camera unavailable', retryable = true) => {
           if (!current()) return
           if (!retryable || recovery.current.retries > 0) {
             recovery.current.failed = true
@@ -111,7 +111,7 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
                 setAttempt((value) => value + 1)
               }
             },
-            Math.max(2000, 10000 - (performance.now() - startedAt)),
+            Math.max(1500, 3000 - (performance.now() - startedAt)),
           )
         }
         videoStream.current = new InCarVideo(
@@ -131,8 +131,8 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
         void videoStream.current.start()
         watchdog = setInterval(() => {
           // The hotspot join has its own native timeout. The stream gets its full startup window after it.
-          if (videoStream.current?.waitingForLocalWifi) lastVideoAt = performance.now() + 15000
-          else if (videoStream.current?.active && performance.now() - lastVideoAt > 5000) retry(true)
+          if (videoStream.current?.waitingForLocalWifi) lastVideoAtRef.current = performance.now() + 15000
+          else if (videoStream.current?.active && performance.now() - lastVideoAtRef.current > 5000) retry(true)
         }, 1000)
         return
       }
@@ -160,8 +160,17 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
   useEffect(() => {
     if (cameraRef.current === camera) return
     cameraRef.current = camera
-    videoStream.current?.switchCamera(camera)
+    lastVideoAtRef.current = performance.now() + 3000
     setVideoFrame(undefined)
+    setVideoError(false)
+    setVideoStatus('Connecting camera')
+    if (recovery.current.failed) {
+      recovery.current = { retries: 0, failed: false }
+      setAttempt((value) => value + 1)
+    } else {
+      recovery.current.retries = 0
+      videoStream.current?.switchCamera(camera)
+    }
   }, [camera])
   return (
     <div ref={view} data-fullscreen={fullscreen.fullscreen} className={`device-live-view video-fullscreen ${camera === 'driver' ? 'driver-camera' : ''}`} aria-label="Live view">

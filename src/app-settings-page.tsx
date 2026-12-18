@@ -39,7 +39,7 @@ export function AppSettingsPage({
           />
         </SettingsField>
 
-        <SettingsField label="Distance units">
+        <SettingsField label="Distance units" hint="Used in app maps and recorded drives.">
           <SegmentedControl
             value={distanceUnit}
             onChange={setDistanceUnit}

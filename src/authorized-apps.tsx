@@ -1,5 +1,6 @@
 import { Database, MonitorSmartphone, RefreshCw, Smartphone, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ROLE_DESCRIPTIONS, ROLE_OPTIONS } from './access-roles.tsx'
 import { asiusSharingKeys, type AsiusSharingKeys, shareWithAsius } from './asius-sharing.ts'
 import type { AppRole } from './device-methods.ts'
 import { SHARE_DATA_DESCRIPTION } from './settings-format.tsx'
@@ -7,11 +8,6 @@ import { Button, Select } from './ui.tsx'
 
 type AuthorizedPeer = { publicKey: string; label?: string; createdAt?: number; role: AppRole }
 const ROLE_ICONS = { write: Smartphone, read: MonitorSmartphone, storage: Database }
-const COMPACT_ROLES = [
-  { value: 'write' as const, label: 'Write' },
-  { value: 'read' as const, label: 'Read' },
-  { value: 'storage' as const, label: 'Storage' },
-]
 
 /** The Asius mark in the current text color. */
 const AsiusMark = ({ size }: { size: number }) => <span aria-hidden="true" className="asius-mark" style={{ width: size, height: size }} />
@@ -148,30 +144,32 @@ export const AuthorizedApps = ({
             const Icon = ROLE_ICONS[peer.role]
             return (
               <div key={peer.publicKey} className="border-b border-(--sheet-border) last:border-b-0">
-                <div className="flex min-h-15 items-center gap-3 py-2">
-                  <span className="authorized-app-tile" data-kind={isSelf ? 'self' : isAsius ? 'asius' : undefined}>
+                <div className="flex min-h-15 items-center gap-3 py-2.5">
+                  <span className="authorized-app-tile self-start sm:self-center" data-kind={isSelf ? 'self' : isAsius ? 'asius' : undefined}>
                     {isAsius ? <AsiusMark size={17} /> : <Icon size={18} aria-hidden="true" />}
                   </span>
-                  <span className="app-row-text">
-                    <span className="app-row-label truncate">{name}</span>
-                    {isSelf ? <span className="app-row-description">In use now</span> : isAsius ? <span className="app-row-description">Reads your uploaded recordings</span> : null}
-                  </span>
-                  {/* Asius keeps the storage role. The device refuses a change that leaves no app with full access. */}
-                  {isAsius ? null : (
-                    <Select<AppRole>
-                      ariaLabel={`Access for ${name}`}
-                      className="app-select-compact"
-                      value={peer.role}
-                      disabled={busy}
-                      onChange={(role) => void changeRole(peer.publicKey, role)}
-                      options={COMPACT_ROLES}
-                    />
-                  )}
+                  <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                    <span className="app-row-text">
+                      <span className="app-row-label truncate">{name}</span>
+                      <span className="app-row-description">{isSelf ? `In use now · ${ROLE_DESCRIPTIONS[peer.role]}` : isAsius ? 'Reads your uploaded recordings' : ROLE_DESCRIPTIONS[peer.role]}</span>
+                    </span>
+                    {/* Asius keeps the storage role. The device refuses a change that leaves no app with full access. */}
+                    {isAsius ? null : (
+                      <Select<AppRole>
+                        ariaLabel={`Access for ${name}`}
+                        className="app-select-compact self-start sm:self-center"
+                        value={peer.role}
+                        disabled={busy}
+                        onChange={(role) => void changeRole(peer.publicKey, role)}
+                        options={ROLE_OPTIONS}
+                      />
+                    )}
+                  </div>
                   <Button
                     aria-label={isAsius ? 'Stop sharing with Asius' : `Unpair ${name}`}
                     title={isAsius ? 'Stop sharing with Asius' : `Unpair ${name}`}
                     variant="icon"
-                    className="-mr-2 shrink-0 text-(--sheet-muted) hover:text-(--sheet-red)"
+                    className="-mr-2 shrink-0 self-start text-(--sheet-muted) hover:text-(--sheet-red) sm:self-center"
                     onClick={() => setConfirming(peer.publicKey)}
                     disabled={busy || confirming === peer.publicKey}
                   >

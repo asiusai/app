@@ -4,7 +4,7 @@ import type { RouteFile, RouteSummary } from './storage/schema.ts'
 import type { RouteMediaClient } from './storage-video.ts'
 import type { RouteLog } from './route-log.ts'
 import type { Journey } from './route-journey.ts'
-import { IconButton } from './ui.tsx'
+import { Button, IconButton } from './ui.tsx'
 
 export type ExportCamera = { name: string; kind: 'road' | 'wideRoad' | 'driver'; files: (RouteFile | { segment: number })[] }
 /** A bottom view in the export: the route map or a camera. */
@@ -23,6 +23,8 @@ export type RouteExportProps = {
   overlays: boolean
   summary?: RouteSummary
   loadLog?: (segment: number, signal: AbortSignal) => Promise<RouteLog | undefined>
+  /** Shows a labeled Export clip button while trim handles are active. */
+  trimming?: boolean
   /** Called with true when an export starts and false when it ends. */
   onRunning?: (running: boolean) => void
 }
@@ -75,22 +77,29 @@ export function RouteExport(props: RouteExportProps) {
   }
   return (
     <div className="route-export-control">
-      <IconButton
-        label={progress !== undefined ? `Cancel export (${Math.round(progress)}%)` : ready ? 'Download MP4' : 'Export MP4'}
-        disabled={props.end <= props.start}
-        onClick={() => (progress !== undefined ? request.current?.abort() : ready ? download() : void render())}
-      >
-        {progress !== undefined ? (
-          <>
-            <X size={13} />
-            <small role="status">{Math.round(progress)}%</small>
-          </>
-        ) : ready ? (
-          <Video size={19} />
-        ) : (
-          <Download size={19} />
-        )}
-      </IconButton>
+      {props.trimming && progress === undefined ? (
+        <Button className="route-export-pill" disabled={props.end <= props.start} onClick={() => (ready ? download() : void render())}>
+          {ready ? <Video size={15} aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
+          <span>{ready ? 'Download clip' : 'Export clip'}</span>
+        </Button>
+      ) : (
+        <IconButton
+          label={progress !== undefined ? `Cancel export (${Math.round(progress)}%)` : ready ? 'Download MP4' : 'Export MP4'}
+          disabled={props.end <= props.start}
+          onClick={() => (progress !== undefined ? request.current?.abort() : ready ? download() : void render())}
+        >
+          {progress !== undefined ? (
+            <>
+              <X size={13} />
+              <small role="status">{Math.round(progress)}%</small>
+            </>
+          ) : ready ? (
+            <Video size={19} />
+          ) : (
+            <Download size={19} />
+          )}
+        </IconButton>
+      )}
       {error ? (
         <p role="alert" className="route-export-error">
           {error}

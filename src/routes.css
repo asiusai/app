@@ -1278,6 +1278,22 @@
 .route-export-control > button {
   color: inherit;
 }
+.route-export-control > .route-export-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 99px;
+  background: var(--sheet-blue, #55a2ff);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.route-export-control > .route-export-pill:hover:enabled {
+  filter: brightness(1.08);
+}
 .route-settings-menu .route-overlay-toggle {
   display: flex;
   align-items: center;
@@ -1313,6 +1329,17 @@
   margin-right: 8px;
 }
 @container route-player (max-width: 430px) {
+  .route-playback-controls > button,
+  .route-settings > button {
+    width: 32px;
+    height: 34px;
+  }
+  .route-export-control > .route-export-pill {
+    height: 28px;
+    padding: 0 9px;
+    gap: 4px;
+    font-size: 11px;
+  }
   .route-audio {
     position: relative;
   }
@@ -1339,12 +1366,16 @@
   border-radius: 5px;
   background: var(--sheet-border);
 }
-@container route-viewer (max-width: 430px) {
+@container route-viewer (max-width: 480px) {
   .route-viewer-heading {
-    gap: 4px;
+    gap: 6px;
   }
   .route-viewer-heading h2 {
-    font-size: clamp(12px, 4.5cqw, 18px);
+    font-size: clamp(14px, 4.3cqw, 18px);
+    line-height: 1.25;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
   }
   .route-viewer-heading .page-back {
     flex-basis: 32px;

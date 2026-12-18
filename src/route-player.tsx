@@ -736,6 +736,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
                         overlays={overlays}
                         summary={summary}
                         loadLog={selectedLog}
+                        trimming={trimming}
                         onRunning={onExportRunning}
                       />
                     ) : null}

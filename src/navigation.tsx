@@ -1,10 +1,11 @@
-import { ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, CornerUpRight, Flag, History, LoaderCircle, MapPin, RotateCcw, RotateCw, Search, X } from 'lucide-react'
+import { ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, CornerUpRight, Flag, History, LoaderCircle, LocateOff, MapPin, RotateCcw, RotateCw, Search, X } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { AppClient } from './app-client.ts'
 import { drivingNotices, type DeviceHomeInfo } from './device-home.tsx'
 import { CameraPill, DriverToggle, DrivingAlert, SpeedReadout, drivingBorder } from './driving-hud.tsx'
 import { getHomeVehicleStatus } from './device-status.ts'
+import { gpsConnection } from './gps-status.ts'
 import { InCarState } from './in-car-stream.ts'
 import type { CameraName } from './webrtc.ts'
 import { readNavigationPosition, saveNavigationPosition } from './navigation-position.ts'
@@ -431,6 +432,8 @@ export default function NavigationHome({ client, device, home, active, camera, s
   const engaged = started && home.liveState?.services?.selfdriveState?.enabled === true
   const border = drivingBorder(alert && alert.tone !== 'info' ? (alert.tone === 'error' ? 'error' : 'warning') : engaged ? 'engaged' : undefined)
   const places = recent?.device === device ? recent.places : undefined
+  const gps = fresh ? gpsConnection(home.liveState?.services, home.liveState?.sampledAt) : undefined
+  const showNoGps = search && !camera && fresh && !position && (gps === 'no-fix' || gps === 'disconnected')
   const banners = (
     <>
       {instruction ? <NavigationGuidance home={{ ...home, now }} next={routeDirections(preview?.route, instruction)[1]} /> : null}
@@ -532,7 +535,17 @@ export default function NavigationHome({ client, device, home, active, camera, s
             </LiveCameraSwipe.Provider>
           ) : null}
           <div className="home-stage-top">
-            {viewSwitch}
+            {showNoGps || viewSwitch ? (
+              <div className="home-stage-top-row">
+                {showNoGps ? (
+                  <span className="home-gps-status" role="status">
+                    <LocateOff size={14} aria-hidden="true" />
+                    {gps === 'no-fix' ? 'No GPS fix' : 'No GPS'}
+                  </span>
+                ) : null}
+                {viewSwitch}
+              </div>
+            ) : null}
             {banners}
           </div>
           {hud}

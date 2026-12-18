@@ -113,8 +113,19 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
                 </Button>
               )}
             </div>
-            {active && !setup && (
+            {active && (
+              <IconButton label={`Disconnect from ${active.ssid}`} disabled={locked} onClick={() => void networkAction(`disconnect-${active.ssid}`, 'disconnectNetwork', { ssid: active.ssid })}>
+                <Unplug size={17} />
+              </IconButton>
+            )}
+          </div>
+          {active && !setup && (
+            <div className="wifi-usage-row">
+              <label htmlFor="wifi-network-usage" className="wifi-usage-label">
+                Network usage
+              </label>
               <Select
+                id="wifi-network-usage"
                 ariaLabel="Network usage"
                 className="wifi-usage-select"
                 value={meteredChoice ?? metered}
@@ -131,13 +142,8 @@ export function NetworkSettings({ session, setup = false }: { session: Pick<AppS
                   { value: 'unmetered', label: 'Unmetered' },
                 ]}
               />
-            )}
-            {active && (
-              <IconButton label={`Disconnect from ${active.ssid}`} disabled={locked} onClick={() => void networkAction(`disconnect-${active.ssid}`, 'disconnectNetwork', { ssid: active.ssid })}>
-                <Unplug size={17} />
-              </IconButton>
-            )}
-          </div>
+            </div>
+          )}
           <div aria-label="Wi-Fi networks" className="wifi-networks">
             <div className="wifi-list-heading">
               <h3 className="settings-label">Wi-Fi networks</h3>

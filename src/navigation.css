@@ -89,8 +89,35 @@
   gap: 8px;
   pointer-events: none;
 }
-.home-stage-top > .home-view-switch {
-  justify-self: end;
+.home-stage-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.home-stage-top-row > * {
+  pointer-events: auto;
+}
+.home-stage-top-row > .home-view-switch {
+  margin-left: auto;
+}
+.home-gps-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 99px;
+  background: #0c1016c7;
+  backdrop-filter: blur(14px);
+  color: #f4f4f5;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.home-gps-status svg {
+  color: #ffb03a;
+  flex: none;
 }
 .home-stage-top > * {
   pointer-events: auto;
@@ -323,6 +350,9 @@
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
+  padding-right: 20px;
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%);
 }
 .navigation-recent-chips::-webkit-scrollbar {
   display: none;
@@ -334,7 +364,7 @@
   flex: none;
   padding: 6px 10px 6px 8px;
   border-radius: 99px;
-  background: #ffffff0f;
+  background: var(--sheet-raised);
   color: var(--sheet-muted);
   font-size: 12px;
   font-weight: 600;

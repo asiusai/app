@@ -4,7 +4,7 @@ import type { AppClient, AppPeer } from './app-client.ts'
 import { CopyLinkButton, PairingQRCode, QRScanner } from './pairing-qr.tsx'
 import { approveScreenPairing, parseScreenPairingUrl, ScreenPairingSession, type ScreenPairingRequest, type ScreenPairingState, screenPairingUrl } from './screen-pairing.ts'
 import { SetupSteps, StepError, StepStatus } from './setup-steps.tsx'
-import { RolePicker } from './access-roles.tsx'
+import { ROLE_DESCRIPTIONS, RolePicker } from './access-roles.tsx'
 import type { AppRole } from './device-methods.ts'
 import { Button } from './ui.tsx'
 import { SettingsInput } from './settings-fields.tsx'
@@ -178,7 +178,12 @@ export const ApproveScreen = ({
               <StepStatus tone="success">The other app now has access to {deviceName}.</StepStatus>
             ) : (
               <>
-                {scanned ? <RolePicker value={role} onChange={setRole} disabled={busy} /> : null}
+                {scanned ? (
+                  <>
+                    <RolePicker value={role} onChange={setRole} disabled={busy} />
+                    <p className="settings-hint">{ROLE_DESCRIPTIONS[role]}</p>
+                  </>
+                ) : null}
                 {busy ? (
                   <StepStatus busy>Waiting for the other app</StepStatus>
                 ) : !connected ? (

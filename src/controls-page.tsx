@@ -33,7 +33,16 @@ export function ControlsSettings({ session }: { session: Pick<AppSession, 'to' |
         {generalSettings.map(([key, label]) => {
           if ((key === 'VoiceAlertsEnabled' || key === 'AlwaysOnDM') && params[key] === undefined) return null
           const enabled = asBool(params[key])
-          return <ToggleRow key={key} label={label} checked={enabled} disabled={programDisabled} onChange={(checked) => void saveParams({ [key]: checked })} />
+          return (
+            <ToggleRow
+              key={key}
+              label={label}
+              description={key === 'IsMetric' ? 'Used on the device and driving HUD (km/h).' : undefined}
+              checked={enabled}
+              disabled={programDisabled}
+              onChange={(checked) => void saveParams({ [key]: checked })}
+            />
+          )
         })}
       </section>
 
