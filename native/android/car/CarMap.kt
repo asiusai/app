@@ -7,6 +7,7 @@ import ai.asius.app.core.CarModelOverlay
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
+import android.os.Parcel
 import android.os.SystemClock
 import android.view.Surface
 import androidx.car.app.SurfaceCallback
@@ -47,7 +48,6 @@ class CarMap(private val controller: CarController, private val context: Context
     private var cameraInitialized = false
     private var styleUri: String? = null
     private var video: CarLiveVideo? = null
-    private var paused = false
     private var modelState: org.json.JSONObject? = null
     private var modelCamera = -1
     private var zoomOffset = 0.0
@@ -74,10 +74,21 @@ class CarMap(private val controller: CarController, private val context: Context
         val position = controller.state.position ?: lastPosition?.takeIf { lastPeer == controller.peer } ?: controller.state.lastKnownPosition
         val initialCamera = CameraOptions.Builder().zoom(if (position == null) 1.0 else 16.0).pitch(0.0)
             .apply { position?.let { center(Point.fromLngLat(it.longitude, it.latitude)); bearing(it.heading ?: 0.0) } }.build()
-        val mapSurface = MapSurface(context, target, MapInitOptions(context, mapOptions = options, cameraOptions = initialCamera, styleUri = null))
+        val mapSurface = MapSurface(context, cloneSurface(target), MapInitOptions(context, mapOptions = options, cameraOptions = initialCamera, styleUri = null))
         renderer = mapSurface
         mapSurface.surfaceCreated(); mapSurface.surfaceChanged(width, height); mapSurface.onStart()
         loadStyle(mapSurface)
+    }
+    /** Give Mapbox its own Surface handle to the same BufferQueue so destroying MapSurface never releases the host's Surface. */
+    private fun cloneSurface(source: Surface): Surface {
+        val parcel = Parcel.obtain()
+        return try {
+            source.writeToParcel(parcel, 0)
+            parcel.setDataPosition(0)
+            Surface.CREATOR.createFromParcel(parcel)
+        } finally {
+            parcel.recycle()
+        }
     }
     /** The app's Dark map style, by day and by night (product decision 2026-12-18: dark only, no light map for now). */
     private fun loadStyle(mapSurface: MapSurface) {
@@ -110,7 +121,7 @@ class CarMap(private val controller: CarController, private val context: Context
     fun follow() { followTask?.cancel(); following = true; cameraUpdates.reset(); draw() }
     /** The + and - buttons. While following, the map keeps following at the new zoom. */
     fun zoom(step: Int) {
-        if (paused) return
+        if (video != null) return
         val map = renderer?.mapboxMap ?: return
         if (following) { zoomOffset = (zoomOffset + step).coerceIn(-5.0, 3.0); cameraUpdates.invalidate(); draw() }
         else map.easeTo(CameraOptions.Builder().zoom((map.cameraState.zoom + step).coerceIn(3.0, 19.0)).build(), MapAnimationOptions.Builder().duration(300).build())
@@ -121,12 +132,12 @@ class CarMap(private val controller: CarController, private val context: Context
         followTask = controller.scope.launch { delay(5000); follow() }
     }
     override fun onScroll(distanceX: Float, distanceY: Float) {
-        if (cluster || paused) return
+        if (cluster || video != null) return
         pauseFollowing()
         renderer?.mapboxMap?.moveBy(ScreenCoordinate(-distanceX.toDouble(), -distanceY.toDouble()), MapAnimationOptions.Builder().duration(0).build())
     }
     override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
-        if (cluster || paused || !scaleFactor.isFinite() || scaleFactor <= 0) return
+        if (cluster || video != null || !scaleFactor.isFinite() || scaleFactor <= 0) return
         pauseFollowing()
         renderer?.mapboxMap?.scaleBy(scaleFactor.toDouble(), ScreenCoordinate(if (focusX < 0) width / 2.0 else focusX.toDouble(), if (focusY < 0) height / 2.0 else focusY.toDouble()), MapAnimationOptions.Builder().duration(0).build())
     }
@@ -190,7 +201,7 @@ class CarMap(private val controller: CarController, private val context: Context
                 // The whole route in the visible area. The callback waits until the map knows its size.
                 // Mapbox adds the camera padding to the fit padding, so the follow padding must not stay.
                 if (preview) map.cameraForCoordinates(route.map { Point.fromLngLat(it.longitude, it.latitude) }, CameraOptions.Builder().bearing(0.0).pitch(0.0).padding(EdgeInsets(0.0, 0.0, 0.0, 0.0)).build(),
-                    EdgeInsets(area.top + 48.0, left + 48.0, bottom + 48.0, right + 48.0), 16.5, null) { camera -> if (renderer === mapSurface && !paused && following) move(camera) }
+                    EdgeInsets(area.top + 48.0, left + 48.0, bottom + 48.0, right + 48.0), 16.5, null) { camera -> if (renderer === mapSurface && following) move(camera) }
                 // As in Google Maps: the car in the middle of the free map right of the host's cards, and while guiding, low in it to show more road ahead.
                 else move(CameraOptions.Builder().center(Point.fromLngLat(position.longitude, position.latitude)).bearing(position.heading ?: 0.0)
                     .zoom((if (navigating) 16.5 else 16.0) + zoomOffset).pitch(0.0).padding(EdgeInsets(area.top + if (navigating) area.height() * 0.36 else 0.0, left, bottom, right)).build())
@@ -217,7 +228,7 @@ class CarMap(private val controller: CarController, private val context: Context
         }
     }
     private fun updatePosition(position: NavPoint) {
-        if (!ready || paused) return
+        if (!ready || video != null) return
         val map = renderer?.mapboxMap ?: return
         val properties = JSONObject().put("heading", position.heading ?: 0.0).put("directed", position.heading != null).put("stale", controller.state.position == null)
         map.setStyleSourceProperty("asius-position", "data", value(point(position, properties).toString()))
@@ -298,8 +309,8 @@ class CarMap(private val controller: CarController, private val context: Context
     }
     private fun value(json: String) = Value.fromJson(json).value!!
     private fun destroyMap() {
-        ready = false; positionAnimation?.cancel()
-        renderer?.apply { if (!paused) { onStop(); surfaceDestroyed() }; onDestroy() }; renderer = null; paused = false
+        ready = false; positionAnimation?.cancel(); followTask?.cancel()
+        renderer?.apply { camera.cancelAllAnimators(emptyList()); onStop(); surfaceDestroyed(); onDestroy() }; renderer = null
         hud = null; hudKey = ""; routePoints = null; routePreview = null; route = null; routeProgress = -1.0; destinationKey = ""
         cameraUpdates.reset(); cameraInitialized = false; styleUri = null
     }
@@ -315,32 +326,12 @@ class CarMap(private val controller: CarController, private val context: Context
         video = next; modelState = null; modelCamera = -1
         videoRenderer?.release(); videoRenderer = null
         val target = surface?.takeIf { it.isValid } ?: return
-        if (next != null) { pauseMap(); startVideo(target); return }
-        val map = renderer
-        if (map == null) { createMap(target); return }
-        // The paused map keeps its style, route, and camera. It draws on the same surface again.
-        map.surfaceCreated(); map.surfaceChanged(width, height); map.onStart()
-        // The route, destination, and position moved on while the camera showed: draw them again.
-        paused = false; hudKey = ""; routePoints = null; routePreview = null; routeProgress = -1.0; destinationKey = ""; cameraUpdates.invalidate()
-        draw()
-    }
-    /** Free the surface for the video. Destroying the map would make Mapbox release the host's surface. */
-    private fun pauseMap() {
-        if (paused) return
-        positionAnimation?.cancel()
-        followTask?.cancel()
-        paused = renderer != null
-        renderer?.apply {
-            camera.cancelAllAnimators(emptyList())
-            onStop()
-            surfaceDestroyed()
-        }
+        if (next != null) { destroyMap(); startVideo(target); return }
+        createMap(target)
     }
     private fun startVideo(target: Surface) {
         val video = video ?: return
-        videoRenderer = CarVideoRenderer(video.egl.eglBaseContext, target, width, height) {
-            controller.scope.launch { if (paused && video === this@CarMap.video) renderer?.surfaceDestroyed() }
-        }.also { video.sink = it }
+        videoRenderer = CarVideoRenderer(video.egl.eglBaseContext, target, width, height).also { video.sink = it }
         draw()
     }
 
