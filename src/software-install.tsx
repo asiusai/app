@@ -9,6 +9,11 @@ import './onboarding.css'
 
 /** The first choice on the page. The device expands `owner/repository` to a GitHub URL. */
 export const DEFAULT_REPOSITORY = 'asiusai/openpilot'
+/** Default branch offered for the built-in openpilot option. Other repositories use their Git default branch. */
+export const DEFAULT_BRANCH = 'release'
+
+export const defaultBranchFor = (source: 'default' | 'other', result: StackBranches) =>
+  source === 'default' && result.branches.includes(DEFAULT_BRANCH) ? DEFAULT_BRANCH : (result.default ?? result.branches[0])
 
 /** The formats the VamOS agent accepts: GitHub `owner/repository` or an https Git URL. */
 export const validRepository = (value: string) => {
@@ -106,7 +111,9 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
 
   const current = lookup?.repository === repository ? lookup : undefined
   const result = current?.state === 'ready' ? current.result : undefined
-  const branch = result ? (choice?.repository === repository && result.branches.includes(choice.branch) ? choice.branch : (result.default ?? result.branches[0])) : undefined
+  const defaultBranch = result ? defaultBranchFor(source, result) : undefined
+  const branch = result ? (choice?.repository === repository && result.branches.includes(choice.branch) ? choice.branch : defaultBranch) : undefined
+  const orderedBranches = result ? (defaultBranch ? [defaultBranch, ...result.branches.filter((name) => name !== defaultBranch)] : result.branches) : []
 
   const run = async (next: Target) => {
     setTarget(next)
@@ -189,7 +196,7 @@ export function ChooseSoftware({ install, branches, connected, busy, progress, o
                   ariaLabel="Branch"
                   value={branch}
                   onChange={(value) => setChoice({ repository, branch: value })}
-                  options={result.branches.map((name) => ({ value: name, label: name === result.default ? `${name} (default)` : name }))}
+                  options={orderedBranches.map((name) => ({ value: name, label: name === defaultBranch ? `${name} (default)` : name }))}
                 />
               ) : current?.state === 'error' ? (
                 <div className="software-branch-error" role="alert">

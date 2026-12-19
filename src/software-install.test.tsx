@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ChooseSoftware, branchErrorMessage, installErrorMessage, validRepository } from './software-install.tsx'
+import { ChooseSoftware, branchErrorMessage, defaultBranchFor, installErrorMessage, validRepository } from './software-install.tsx'
 import { SetupWifi } from './setup-wifi.tsx'
 import { DEVICE_BUSY, DeviceRpcError, METHOD_NOT_AVAILABLE } from './device-errors.ts'
 import type { NetworkState } from './device-methods.ts'
@@ -46,6 +46,13 @@ test('install and branch errors use error codes and show device messages as they
   expect(installErrorMessage(new DeviceRpcError('Method not available: no program provides it', METHOD_NOT_AVAILABLE))).toContain('Update VamOS')
   expect(branchErrorMessage(new DeviceRpcError('Cannot read the repository: fatal: repository not found', -32000))).toBe('Cannot read the repository: fatal: repository not found')
   expect(branchErrorMessage(new DeviceRpcError('x', METHOD_NOT_AVAILABLE))).toContain('Update VamOS')
+})
+
+test('Choose software prefers release for default openpilot and keeps Git default for other repositories', () => {
+  const sample = { url: 'https://github.com/asiusai/openpilot', default: 'master', branches: ['master', 'release'] }
+  expect(defaultBranchFor('default', sample)).toBe('release')
+  expect(defaultBranchFor('other', sample)).toBe('master')
+  expect(defaultBranchFor('default', { ...sample, branches: ['master', 'dev'] })).toBe('master')
 })
 
 test('Choose software selects asiusai/openpilot first and waits for its branches before Install', () => {
