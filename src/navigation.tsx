@@ -125,7 +125,7 @@ function HomeHud({ home, now, speedLimit, camera, liveCamera, onCycleCamera, onD
   const vision = started && monitoring.success && monitoring.data?.activePolicy === 'vision' ? monitoring.data : undefined
   return (
     <div className="home-hud" aria-label="Driving status">
-      {!started ? <strong className="home-state">{state}</strong> : <SpeedReadout speed={vehicle?.speed} unit={vehicle?.unit ?? ''} limit={speedLimit} />}
+      {!started ? <strong className="home-state">{state}</strong> : vehicle?.speed !== undefined ? <SpeedReadout speed={vehicle.speed} unit={vehicle.unit} limit={speedLimit} /> : null}
       {camera ? <CameraPill cameras={CAMERAS.map((value) => CAMERA_NAMES[value])} current={CAMERAS.indexOf(liveCamera)} onCycle={onCycleCamera} /> : null}
       {vision ? <DriverToggle state={vision} active={camera && driverCamera} label={camera && driverCamera ? 'Show road camera' : 'Show driver camera'} onClick={onDriverCamera} /> : null}
     </div>

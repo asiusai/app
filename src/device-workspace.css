@@ -43,6 +43,19 @@
   --sheet-blue-bg: #2563eb1a;
   --sheet-danger-text: #dc2626;
 }
+/* Keep scrolled content clear of the system navigation bar (3-button or gesture). */
+.device-app::after {
+  content: "";
+  position: fixed;
+  inset: auto 0 0;
+  height: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  background: var(--sheet-bg);
+  z-index: 850;
+  pointer-events: none;
+}
+.device-app:has([data-fullscreen="true"])::after {
+  display: none;
+}
 /* Home uses the Windshield type scale. */
 .device-original-header,
 .navigation-home,

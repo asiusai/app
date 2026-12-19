@@ -142,7 +142,7 @@ export const ApproveScreen = ({
                   <QRScanner caption="Scan a QR code from another app" onUrl={acceptUrl} />
                 </div>
                 <form
-                  className="mt-3 flex gap-2"
+                  className="mt-3 flex flex-col gap-2 sm:flex-row"
                   onSubmit={(event) => {
                     event.preventDefault()
                     if (!acceptUrl(link)) setError('This is not a valid pairing link. Copy the link next to the QR code in the other app.')
@@ -162,7 +162,7 @@ export const ApproveScreen = ({
                       if (next.includes('#screen=')) acceptUrl(next)
                     }}
                   />
-                  <Button type="submit" variant="secondary" className="shrink-0 whitespace-nowrap" disabled={!link.trim()}>
+                  <Button type="submit" variant="secondary" className="w-full shrink-0 whitespace-nowrap sm:w-auto" disabled={!link.trim()}>
                     Use link
                   </Button>
                 </form>

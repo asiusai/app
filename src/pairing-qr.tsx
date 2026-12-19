@@ -82,10 +82,10 @@ export const QRScanner = ({ onUrl, caption = 'Scan the QR code' }: { onUrl: (url
     <div className="grid gap-3">
       <div className="relative aspect-square max-h-[min(48svh,24rem)] overflow-hidden rounded-2xl bg-black">
         <video ref={videoRef} muted playsInline poster={blankPoster} className="h-full w-full object-cover" />
-        <div className="pointer-events-none absolute inset-0 grid place-items-center">
-          <div className="size-[65%] rounded-xl border-2 border-white/80" />
+        <div className="pointer-events-none absolute inset-0 grid place-items-center pb-9">
+          <div className="size-[58%] rounded-xl border-2 border-white/80" />
         </div>
-        <span className="absolute bottom-3 left-1/2 max-w-[90%] -translate-x-1/2 rounded-full bg-black/70 px-4 py-2 text-center text-xs text-white">{caption}</span>
+        <span className="absolute bottom-2.5 left-1/2 max-w-[calc(100%-24px)] -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-center text-xs leading-tight text-white">{caption}</span>
       </div>
       {error ? (
         <div role="alert" className="text-sm text-red-400">

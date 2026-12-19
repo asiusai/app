@@ -7,7 +7,7 @@
   overflow: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
-  padding: var(--page-top) var(--page-gutter) var(--page-bottom);
+  padding: var(--page-top) var(--page-gutter) calc(var(--page-bottom) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
   outline: none;
   color: var(--sheet-text);
   background: var(--sheet-bg);
@@ -33,7 +33,7 @@
   --sheet-blue-bg: #55a2ff1f;
   --sheet-danger-text: #ff7a7a;
   min-height: 100dvh;
-  padding: max(var(--page-top), env(safe-area-inset-top)) max(var(--page-gutter), env(safe-area-inset-right)) max(var(--page-bottom), env(safe-area-inset-bottom)) max(var(--page-gutter), env(safe-area-inset-left));
+  padding: max(var(--page-top), var(--safe-area-inset-top, env(safe-area-inset-top))) max(var(--page-gutter), env(safe-area-inset-right)) calc(var(--page-bottom) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))) max(var(--page-gutter), env(safe-area-inset-left));
   background: var(--sheet-bg);
   color: var(--sheet-text);
 }
