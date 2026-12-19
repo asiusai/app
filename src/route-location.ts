@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 export type RouteClip = { start?: number; end?: number }
-const sections = new Set(['navigate', 'cabana', 'routes', 'network', 'software', 'params', 'controls', 'access', 'access-scan', 'developer', 'terminal', 'settings', 'app-settings', 'video', 'pair'])
+const sections = new Set(['navigate', 'cabana', 'routes', 'network', 'software', 'params', 'controls', 'access', 'access-share', 'developer', 'terminal', 'settings', 'app-settings', 'video', 'pair'])
 const seconds = (value?: string) => (value && /^\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value)) ? Number(value) : undefined)
 export function parseRouteLocation(pathname: string) {
   const [owner, id, startValue, endValue] = pathname.split('/').filter(Boolean)

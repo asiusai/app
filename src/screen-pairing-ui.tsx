@@ -29,7 +29,7 @@ export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPa
       <SetupSteps
         label="QR pairing steps"
         steps={[
-          { title: 'Open Scan QR in the paired app', detail: 'Use a phone that already has access. Open Settings > Access > Scan QR.', state: phase === 'connecting' ? 'done' : phase === 'waiting' ? 'active' : 'todo' },
+          { title: 'Open Share access in the paired app', detail: 'Use a phone that already has access. Open Settings > Access > Share access.', state: phase === 'connecting' ? 'done' : phase === 'waiting' ? 'active' : 'todo' },
           {
             title: 'Scan this code',
             detail: 'Hold the paired phone over the code.',
@@ -162,7 +162,7 @@ export const ApproveScreen = ({
                       if (next.includes('#screen=')) acceptUrl(next)
                     }}
                   />
-                  <Button type="submit" variant="secondary" disabled={!link.trim()}>
+                  <Button type="submit" variant="secondary" className="shrink-0 whitespace-nowrap" disabled={!link.trim()}>
                     Use link
                   </Button>
                 </form>

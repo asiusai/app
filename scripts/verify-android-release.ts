@@ -59,4 +59,5 @@ const dex = await Promise.all(
     }),
 )
 if (!dex.some((code) => code.includes('Lcom/getcapacitor/annotation/CapacitorPlugin;.permissions:()'))) throw new Error('R8 removed Capacitor plugin permission lookups')
-console.log('Verified signed, non-debuggable release APK with connection notification permissions, Capacitor plugin permissions, Android Auto and cluster declarations.')
+if (!dex.some((code) => code.includes('Lorg/jni_zero/JniZero;'))) throw new Error('R8 removed org.jni_zero.JniZero required by WebRTC JNI_OnLoad')
+console.log('Verified signed, non-debuggable release APK with connection notification permissions, Capacitor plugin permissions, WebRTC JNI Zero bridge, Android Auto and cluster declarations.')

@@ -1,36 +1,16 @@
 import { Bluetooth, LoaderCircle } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
 import { Navigate } from 'react-router'
-import { SettingsField } from './settings-fields.tsx'
-import { Button, Select } from './ui.tsx'
+import { Button } from './ui.tsx'
 import type { AppSession } from './use-app-session.ts'
-import { ApproveScreen, ConnectWithPhone } from './screen-pairing-ui.tsx'
-import { parseScreenPairingUrl, type ScreenPairingRequest } from './screen-pairing.ts'
-import { type BlePairingState, peerDisplayName } from './app-state.ts'
+import { ConnectWithPhone } from './screen-pairing-ui.tsx'
+import { parseScreenPairingUrl } from './screen-pairing.ts'
+import type { BlePairingState } from './app-state.ts'
 import type { PairingStage } from './bluetooth-errors.ts'
 import { DeviceLights, SetupSteps, type StepState, StepError, StepStatus } from './setup-steps.tsx'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo/identity.ts'
 
-export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing' | 'connectBluetooth' | 'client' | 'pairPage' | 'location' | 'selectPeer' | 'navigate' | 'to' | 'status' | 'deviceBusy'> }) {
+export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing' | 'connectBluetooth' | 'client' | 'pairPage' | 'location' | 'selectPeer' | 'navigate' | 'to'> }) {
   const { blePairing, connectBluetooth } = session
-  const incomingRequest = useMemo(
-    () => (session.pairPage === 'approve' ? parseScreenPairingUrl(`https://app.asius.ai${session.location.pathname}${session.location.search}${session.location.hash}`) : undefined),
-    [session.pairPage, session.location.pathname, session.location.search, session.location.hash],
-  )
-  const [approvedRequest, setApprovedRequest] = useState<ScreenPairingRequest | undefined>(incomingRequest)
-
-  useEffect(() => {
-    if (session.pairPage !== 'approve') {
-      setApprovedRequest(undefined)
-      return
-    }
-    if (!incomingRequest) return
-    setApprovedRequest(incomingRequest)
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#screen=')) {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
-    }
-  }, [session.pairPage, incomingRequest])
-
   const onPaired = (peer: { publicKey: string }) => {
     session.selectPeer(peer.publicKey)
     session.navigate(`/${peer.publicKey}`, { replace: true })
@@ -43,9 +23,9 @@ export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing
     )
   }
   if (session.pairPage === 'approve') {
-    const request = incomingRequest ?? approvedRequest
+    const incomingRequest = parseScreenPairingUrl(`https://app.asius.ai${session.location.pathname}${session.location.search}${session.location.hash}`)
     const devices = Object.values(session.client.peers).filter((peer) => peer.publicKey !== DEMO_DEVICE_PUBLIC_KEY)
-    if (!request)
+    if (!incomingRequest)
       return (
         <div className="setup-page">
           <p role="alert" className="app-notice is-error">
@@ -59,31 +39,8 @@ export function PairingPage({ session }: { session: Pick<AppSession, 'blePairing
           <p className="app-notice">Open this link in an app that already has device access.</p>
         </div>
       )
-    const selected = devices.find((peer) => peer.publicKey === session.to)
-    return (
-      <section className="setup-page">
-        <SettingsField label="Device to share">
-          <Select
-            ariaLabel="Device to share"
-            value={selected?.publicKey ?? ''}
-            onChange={(value) => session.selectPeer(value)}
-            options={[...(selected ? [] : [{ value: '', label: 'Select a device', disabled: true }]), ...devices.map((peer) => ({ value: peer.publicKey, label: peerDisplayName(peer) }))]}
-          />
-        </SettingsField>
-        {selected ? (
-          <ApproveScreen
-            key={`${selected.publicKey}:${request.requestId}`}
-            client={session.client}
-            device={selected.publicKey}
-            deviceName={peerDisplayName(selected)}
-            initialRequest={request}
-            connected={session.status === 'connected'}
-            deviceBusy={!!session.deviceBusy}
-            onDone={() => session.navigate(`/${selected.publicKey}/access`, { replace: true })}
-          />
-        ) : null}
-      </section>
-    )
+    const target = devices.find((peer) => peer.publicKey === session.to) ?? devices[0]
+    return <Navigate to={`/${target.publicKey}/access-share`} replace state={{ pairingRequest: incomingRequest }} />
   }
   if (session.pairPage !== 'bluetooth') return <Navigate to="/pair" replace />
   if (!session.client.native) {

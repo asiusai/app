@@ -1,10 +1,12 @@
 import { SettingsField } from './settings-fields.tsx'
 import { AuthorizedApps } from './authorized-apps.tsx'
-import { Button } from './ui.tsx'
+import { Button, Select } from './ui.tsx'
 import { peerDisplayName } from './app-state.ts'
+import type { AppPeer } from './app-client.ts'
 import type { AppSession } from './use-app-session.ts'
 import { ScanLine } from 'lucide-react'
 import { ApproveScreen } from './screen-pairing-ui.tsx'
+import type { ScreenPairingRequest } from './screen-pairing.ts'
 
 export function AccessSettings({
   session,
@@ -17,11 +19,9 @@ export function AccessSettings({
   const { accessVersion, callMethod, client, confirmForgetDevice, forgetDevice, forgetDeviceBusy, forgetDeviceConfirming, forgetDeviceError, setForgetDeviceConfirming, status, to } = session
   return (
     <div className="settings-page">
-      <SettingsField label="Share access">
-        <Button variant="secondary" className="w-full" onClick={() => session.setMode('access-scan')}>
-          <ScanLine size={18} /> Scan QR
-        </Button>
-      </SettingsField>
+      <Button variant="secondary" className="w-full" onClick={() => session.setMode('access-share')}>
+        <ScanLine size={18} /> Share access
+      </Button>
 
       {status === 'connected' ? (
         <AuthorizedApps
@@ -67,15 +67,32 @@ export function AccessSettings({
   )
 }
 
-export function AccessSharingPage({ session }: { session: Pick<AppSession, 'setMode' | 'client' | 'to' | 'status' | 'deviceBusy'> }) {
+export function AccessSharingPage({ session, devices }: { session: Pick<AppSession, 'setMode' | 'client' | 'to' | 'status' | 'deviceBusy' | 'location' | 'selectPeer' | 'navigate'>; devices: AppPeer[] }) {
+  const pairingRequest = (session.location.state as { pairingRequest?: ScreenPairingRequest } | null)?.pairingRequest
   return (
-    <ApproveScreen
-      client={session.client}
-      device={session.to}
-      deviceName={peerDisplayName(session.client.peers[session.to])}
-      connected={session.status === 'connected'}
-      deviceBusy={!!session.deviceBusy}
-      onDone={() => session.setMode('access')}
-    />
+    <section className="setup-page">
+      {pairingRequest && devices.length > 1 ? (
+        <SettingsField label="Device to share">
+          <Select
+            ariaLabel="Device to share"
+            value={session.to}
+            onChange={(value) => {
+              session.selectPeer(value)
+              session.navigate(`/${value}/access-share`, { replace: true, state: { pairingRequest } })
+            }}
+            options={devices.map((peer) => ({ value: peer.publicKey, label: peerDisplayName(peer) }))}
+          />
+        </SettingsField>
+      ) : null}
+      <ApproveScreen
+        client={session.client}
+        device={session.to}
+        deviceName={peerDisplayName(session.client.peers[session.to])}
+        initialRequest={pairingRequest}
+        connected={session.status === 'connected'}
+        deviceBusy={!!session.deviceBusy}
+        onDone={() => session.setMode('access')}
+      />
+    </section>
   )
 }

@@ -174,7 +174,12 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
         }
         return Action.Builder().setFlags(Action.FLAG_IS_PERSISTENT).setIcon(icon(resource, CarColor.createCustom(color, color)))
             .setEnabled(!controller.busy && controller.state.fresh)
-            .setOnClickListener { controller.setPersonality((value + 2) % 3) }.build()
+            .setOnClickListener {
+                val next = (value + 2) % 3
+                val label = when (next) { 2 -> "Relaxed"; 1 -> "Standard"; else -> "Aggressive" }
+                CarToast.makeText(carContext, label, CarToast.LENGTH_SHORT).show()
+                controller.setPersonality(next)
+            }.build()
     }
     private fun mapActions() = ActionStrip.Builder()
         // The host hides PAN on touchscreens, but requires it to forward touch gestures.
@@ -302,6 +307,7 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
         private var showMap = false
         private var generation = 0
         private var selecting = false
+        private var seedText: String? = initial.ifBlank { null }
         init {
             if (initial.isNotBlank() || controller.demoMode) search(initial)
             lifecycle.addObserver(object : DefaultLifecycleObserver { override fun onDestroy(owner: LifecycleOwner) { task?.cancel() } })
@@ -309,9 +315,15 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
         private fun search(value: String) {
             if (selecting) return
             val request = ++generation
+            val hadContent = results.isNotEmpty() || failure.isNotEmpty() || loading
             query = value; task?.cancel(); results = emptyList(); failure = ""
-            if (value.trim().length < 3 && !(controller.demoMode && value.isBlank())) { loading = false; invalidate(); return }
-            loading = true; invalidate()
+            if (value.trim().length < 3 && !(controller.demoMode && value.isBlank())) {
+                loading = false
+                if (hadContent || showMap) invalidate()
+                return
+            }
+            loading = true
+            if (showMap) invalidate()
             task = controller.scope.launch {
                 try { delay(350); val found = controller.search(value.trim(), searchSession); if (request == generation) results = found }
                 catch (e: CancellationException) { throw e }
@@ -342,15 +354,20 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
                 }.build())
             if (showMap) {
                 val title = Header.Builder().setTitle(query.take(40)).setStartHeaderAction(Action.BACK)
-                    .addEndHeaderAction(Action.Builder().setIcon(icon(ai.asius.app.R.drawable.ic_car_search)).setOnClickListener { showMap = false; invalidate() }.build()).build()
+                    .addEndHeaderAction(Action.Builder().setIcon(icon(ai.asius.app.R.drawable.ic_car_search)).setOnClickListener { showMap = false; seedText = query.ifBlank { null }; invalidate() }.build()).build()
                 val content = ListTemplate.Builder().setHeader(title).setLoading(loading).apply { if (!loading) setSingleList(rows.build()) }.build()
                 return MapWithContentTemplate.Builder().setContentTemplate(content).setMapController(MapController.Builder().setMapActionStrip(mapActions()).build()).build()
             }
+            val initialText = seedText
+            seedText = null
             return SearchTemplate.Builder(object : SearchTemplate.SearchCallback {
                 override fun onSearchTextChanged(searchText: String) { if (searchText != query) search(searchText) }
                 override fun onSearchSubmitted(searchText: String) { showMap = true; if (searchText != query || results.isEmpty()) search(searchText); invalidate() }
-            }).setHeaderAction(Action.BACK).setSearchHint(if (controller.demoMode) "Demo destinations" else "Where to?").setInitialSearchText(query).setLoading(loading)
-                .apply { if (!loading) setItemList(rows.build()) }.build()
+            }).setHeaderAction(Action.BACK).setSearchHint(if (controller.demoMode) "Demo destinations" else "Where to?")
+                .apply {
+                    if (initialText != null) setInitialSearchText(initialText)
+                    if (selecting) setLoading(true) else setItemList(rows.build())
+                }.build()
         }
     }
 }

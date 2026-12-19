@@ -481,8 +481,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     car: identifiedCar(liveState?.car?.brand, liveState?.car?.fingerprint) ?? savedCar(to),
   }
 
-  const activeTab: DeviceTab =
-    mode === 'routes' ? 'routes' : ['device-settings', 'controls', 'network', 'access', 'access-scan', 'software', 'developer', 'params', 'ssh', 'cabana', 'app-settings'].includes(mode) ? 'settings' : 'home'
+  const activeTab: DeviceTab = mode === 'routes' ? 'routes' : ['device-settings', 'controls', 'network', 'access', 'access-share', 'software', 'developer', 'params', 'ssh', 'cabana', 'app-settings'].includes(mode) ? 'settings' : 'home'
   const pageTitle =
     (
       {
@@ -494,7 +493,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
         params: 'Parameters',
         developer: 'Developer settings',
         access: 'Access',
-        'access-scan': 'Scan QR',
+        'access-share': 'Share access',
         ssh: 'Terminal',
         cabana: 'Cabana',
         pair: pairPage === 'approve' ? 'Share access' : pairPage === 'phone' ? 'With QR code' : '',
