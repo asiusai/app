@@ -20,7 +20,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /** Draws live video on the car surface, cropped to fill it, then openpilot's lane overlay, then the driving display. */
-class CarVideoRenderer(private val shared: EglBase.Context, private val surface: Surface, private val width: Int, private val height: Int) : VideoSink {
+class CarVideoRenderer(
+    private val shared: EglBase.Context,
+    private val surface: Surface,
+    private val width: Int,
+    private val height: Int,
+    private val onSurfaceBusy: (() -> Unit)? = null,
+) : VideoSink {
     private val thread = HandlerThread("car-video").apply { start() }
     private val handler = Handler(thread.looper)
     private var egl: EglBase? = null
@@ -57,7 +63,10 @@ class CarVideoRenderer(private val shared: EglBase.Context, private val surface:
             base.createSurface(surface); base.makeCurrent(); attached = true
             render()
         } catch (e: RuntimeException) {
-            if (++attempts < 40) handler.postDelayed(::attach, 50) else android.util.Log.w("CarVideoRenderer", "Cannot draw on the car surface", e)
+            if (++attempts < 40) {
+                onSurfaceBusy?.invoke()
+                handler.postDelayed(::attach, 50)
+            } else android.util.Log.w("CarVideoRenderer", "Cannot draw on the car surface", e)
         }
     }
 
