@@ -134,7 +134,7 @@ class BleLink(private val context: Context, private val receive: (String) -> Uni
     suspend fun open(deviceAddress: String, pairing: Boolean, known: (String) -> Boolean, expectedPeer: String?) {
         address = deviceAddress
         val manager = context.getSystemService(BluetoothManager::class.java)
-        val adapter = manager.adapter ?: error("Bluetooth is unavailable")
+        val adapter = manager?.adapter ?: error("Bluetooth is unavailable")
         check(adapter.isEnabled) { "Turn on Bluetooth" }
         val device = adapter.getRemoteDevice(address)
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)

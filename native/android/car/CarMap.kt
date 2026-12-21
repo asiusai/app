@@ -63,6 +63,7 @@ class CarMap(private val controller: CarController, private val context: Context
         if (released) return
         destroySurface()
         surface = container.surface; width = container.width; height = container.height
+        if (width <= 0 || height <= 0 || container.dpi <= 0) return
         density = container.dpi / 160f
         val target = surface?.takeIf { it.isValid } ?: return
         if (video != null) startVideo(target) else createMap(target)

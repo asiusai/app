@@ -22,7 +22,7 @@ class NavigationClient(private val session: DeviceSession) {
         while (true) {
             val offset = output.size()
             val reply = session.call(peer, "getNavigationRoute", JSONObject().put("revision", revision).put("offset", offset), 15000) as JSONObject
-            val bytes = java.util.Base64.getDecoder().decode(reply.getString("chunk"))
+            val bytes = org.bouncycastle.util.encoders.Base64.decode(reply.getString("chunk"))
             if (total < 0) total = reply.getInt("total")
             check(total in 1..8388608 && reply.getInt("total") == total && bytes.size in 1..3072 && reply.getString("revision") == revision && reply.getInt("offset") == offset && reply.getInt("nextOffset") == offset + bytes.size && offset + bytes.size <= total) { "Invalid route transfer" }
             output.write(bytes)

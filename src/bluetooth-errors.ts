@@ -38,6 +38,7 @@ export const bluetoothError = (error: unknown, phase?: string, pairingMode?: boo
   }
   if (phase === 'checking device pairing mode' && /characteristic.*(?:not found|no.*matching)|no characteristics/i.test(raw))
     return new BluetoothConnectionError('This device needs a software update before Bluetooth pairing. Update the device, then try again.', detail, 'mode')
+  if (/old bluetooth pairing/i.test(raw)) return new BluetoothConnectionError(raw, detail, 'code')
   if (/pairing did not finish/i.test(raw)) return new BluetoothConnectionError(`System Bluetooth pairing was not completed. ${approvalInstructions} Then try again.`, detail, 'code')
   if (/user cancelled|user canceled|selection cancell?ed|user denied.*permission|no device selected/i.test(raw)) return new BluetoothConnectionError('No Bluetooth device was selected. Tap Select device and choose your device.', detail, 'select')
   if (/not paired|authentication|authorization|not authorized|access denied|pairing.*(?:reject|denied|cancel)|insufficient.*(?:encrypt|security)|confirm value failed/i.test(raw)) {

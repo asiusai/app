@@ -194,8 +194,8 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
 
     private suspend fun createDescription(start: (SdpObserver) -> Unit): SessionDescription = suspendCancellableCoroutine { continuation ->
         start(object : SdpObserver {
-            override fun onCreateSuccess(description: SessionDescription) = continuation.resume(description)
-            override fun onCreateFailure(error: String?) = continuation.resumeWithException(IllegalStateException(error ?: "Could not create the video offer"))
+            override fun onCreateSuccess(description: SessionDescription) { if (continuation.isActive) continuation.resume(description) }
+            override fun onCreateFailure(error: String?) { if (continuation.isActive) continuation.resumeWithException(IllegalStateException(error ?: "Could not create the video offer")) }
             override fun onSetSuccess() {}
             override fun onSetFailure(error: String?) {}
         })
@@ -204,8 +204,8 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
         start(object : SdpObserver {
             override fun onCreateSuccess(description: SessionDescription) {}
             override fun onCreateFailure(error: String?) {}
-            override fun onSetSuccess() = continuation.resume(Unit)
-            override fun onSetFailure(error: String?) = continuation.resumeWithException(IllegalStateException(error ?: "Invalid video description"))
+            override fun onSetSuccess() { if (continuation.isActive) continuation.resume(Unit) }
+            override fun onSetFailure(error: String?) { if (continuation.isActive) continuation.resumeWithException(IllegalStateException(error ?: "Invalid video description")) }
         })
     }
 

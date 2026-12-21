@@ -31,6 +31,7 @@ describe('Bluetooth pairing stages', () => {
     expect(bluetoothError(new DeviceRpcError('x', PAIRING_MODE_OFF)).stage).toBe('mode')
     expect(bluetoothError(new Error('User cancelled the requestDevice() chooser.')).stage).toBe('select')
     expect(bluetoothError(new Error('Bluetooth selection cancelled')).message).toContain('No Bluetooth device was selected')
+    expect(bluetoothError(new Error("This phone already has an old Bluetooth pairing for this device. Forget this device in your phone's Bluetooth settings and try again.")).stage).toBe('code')
     expect(bluetoothError(new Error('Bluetooth pairing did not finish. Tap Pair when the phone shows the code.')).stage).toBe('code')
     expect(bluetoothError(new Error('GATT Error Unknown.')).stage).toBe('confirm')
     expect(bluetoothError(new Error('Something else')).stage).toBeUndefined()

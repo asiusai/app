@@ -17,9 +17,10 @@ public class BackgroundConnectionService extends Service {
         if (intent != null && "stop".equals(intent.getAction())) {
             session.closePhoneSession(); stopSelf(); return START_NOT_STICKY;
         }
-        if (!session.getPhoneSessionOpen()) { stopSelf(); return START_NOT_STICKY; }
         NotificationManager manager = getSystemService(NotificationManager.class);
-        if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Device connection", NotificationManager.IMPORTANCE_LOW));
+        if (Build.VERSION.SDK_INT >= 26 && manager != null) {
+            manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Device connection", NotificationManager.IMPORTANCE_LOW));
+        }
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, BackgroundConnectionService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
@@ -31,8 +32,9 @@ public class BackgroundConnectionService extends Service {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
             else startForeground(ID, notification);
         } catch (RuntimeException error) {
-            session.backgroundServiceStopped(); stopSelf();
+            session.backgroundServiceStopped(); stopSelf(); return START_NOT_STICKY;
         }
+        if (!session.getPhoneSessionOpen()) { stopSelf(); return START_NOT_STICKY; }
         return START_NOT_STICKY;
     }
     @Override public void onTaskRemoved(Intent rootIntent) { DeviceSession.get(this).closePhoneSession(); stopSelf(); }

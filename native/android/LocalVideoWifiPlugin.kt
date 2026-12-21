@@ -43,7 +43,7 @@ class LocalVideoWifiPlugin : Plugin() {
     private var localNetwork: Network? = null
     private val forwards = mutableListOf<VideoDatagrams>()
     private val cancelled = linkedSetOf<String>()
-    private val manager get() = context.getSystemService(ConnectivityManager::class.java)
+    private val manager get() = context.getSystemService(ConnectivityManager::class.java) ?: error("Network service is unavailable")
 
     @PluginMethod fun connect(call: PluginCall) { handler.post {
         if (Build.VERSION.SDK_INT < 29) { call.reject("Local video Wi-Fi requires Android 10 or later."); return@post }
@@ -62,6 +62,11 @@ class LocalVideoWifiPlugin : Plugin() {
         val permission = if (Build.VERSION.SDK_INT >= 33) "nearbyWifi" else "legacyWifi"
         if (getPermissionState(permission) != PermissionState.GRANTED) { handler.post { if (pending === call) release("Allow Nearby Wi-Fi permission to view local video.") }; return }
         handler.post {
+            if (Build.VERSION.SDK_INT < 29) {
+                if (pending === call) release("Local video Wi-Fi requires Android 10 or later.")
+                else { releaseConnection?.invoke(); releaseConnection = null; call.reject("Local video Wi-Fi requires Android 10 or later.") }
+                return@post
+            }
             try {
                 check(call.getString("session") !in cancelled) { "Local video closed" }
                 check(callback == null) { "A local video Wi-Fi connection is already open" }
@@ -76,7 +81,7 @@ class LocalVideoWifiPlugin : Plugin() {
                 pending = call
                 val listener = object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
-                        manager.getLinkProperties(network)?.let { onLinkPropertiesChanged(network, it) }
+                        context.getSystemService(ConnectivityManager::class.java)?.getLinkProperties(network)?.let { onLinkPropertiesChanged(network, it) }
                     }
                     override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
                         handler.post {
@@ -102,6 +107,9 @@ class LocalVideoWifiPlugin : Plugin() {
             } catch (error: Exception) {
                 if (pending === call) release(error.message ?: "Local video Wi-Fi failed")
                 else { releaseConnection?.invoke(); releaseConnection = null; call.reject(error.message ?: "Local video Wi-Fi failed") }
+            } catch (error: LinkageError) {
+                if (pending === call) release(error.message ?: "This Android version does not support local video Wi-Fi")
+                else { releaseConnection?.invoke(); releaseConnection = null; call.reject(error.message ?: "This Android version does not support local video Wi-Fi") }
             }
         }
     }
@@ -149,6 +157,9 @@ class LocalVideoWifiPlugin : Plugin() {
                 "The VPN blocks device Wi-Fi. Allow local network access or pause the VPN, then retry."
                 else error.message ?: "Local video routing failed"
             call.reject(message)
+        } catch (error: LinkageError) {
+            created.forEach { it.close() }
+            call.reject(error.message ?: "This Android version does not support local video routing")
         } finally { routing = false }
     } }
 
@@ -158,7 +169,7 @@ class LocalVideoWifiPlugin : Plugin() {
         localNetwork = null
         deadline?.let { handler.removeCallbacks(it) }; deadline = null
         val old = callback; callback = null
-        if (old != null) try { manager.unregisterNetworkCallback(old) } catch (_: IllegalArgumentException) {}
+        if (old != null) try { context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(old) } catch (_: RuntimeException) {}
         pending?.reject(reason); pending = null
         session?.let { notifyListeners("state", JSObject().put("session", it).put("connected", false).put("error", reason)) }
         session = null

@@ -11,7 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
-import java.util.Base64
+import org.bouncycastle.util.encoders.Base64
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 
@@ -109,7 +109,7 @@ class HttpProxy(
                     headers[key] = headersObj.getString(key)
                 }
             }
-            val body = if (claim.has("body") && !claim.isNull("body")) Base64.getDecoder().decode(claim.getString("body")) else null
+            val body = if (claim.has("body") && !claim.isNull("body")) Base64.decode(claim.getString("body")) else null
             val (status, data) = fetch(method, url, headers, body)
             require(status in 200..599)
             val packed = withContext(Dispatchers.Default) {
@@ -126,7 +126,7 @@ class HttpProxy(
                     "sendHttpResponse",
                     JSONObject().put("requestId", id).put("lease", lease)
                         .put("status", status).put("total", packed.size).put("digest", digest).put("offset", offset)
-                        .put("chunk", Base64.getEncoder().encodeToString(packed.copyOfRange(offset, end))),
+                        .put("chunk", Base64.toBase64String(packed.copyOfRange(offset, end))),
                 )
                 check(reply.getInt("nextOffset") == end && reply.getBoolean("done") == (end == packed.size)) { "Invalid proxy transfer" }
             }

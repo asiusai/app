@@ -7,6 +7,10 @@ android {
             setProguardFiles([getDefaultProguardFile('proguard-android-optimize.txt'), file('proguard-rules.pro'), file('asius-proguard-rules.pro')])
         }
     }
+    lint {
+        disable 'HighAppVersionCode'
+        fatal 'NewApi', 'InlinedApi'
+    }
     splits {
         abi {
             // AGP cannot shrink an AAB and split APKs in the same invocation.
