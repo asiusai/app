@@ -195,8 +195,23 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
     ),
   })
   if (!enabled) return <div className="flex min-h-0 flex-1 flex-col">{content}</div>
+  const scrollHomeTop = () => {
+    area.current?.querySelector('.navigation-home')?.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  }
   const viewSwitch = showHome && liveVisible && !setupRequired && !registrationRequired ? (
-    <ViewSwitch view={view} label="Top view" onMap={() => setView('map')} onCamera={() => (view === 'camera' ? cycleCamera() : setView('camera'))} />
+    <ViewSwitch
+      view={view}
+      label="Top view"
+      onMap={() => {
+        setView('map')
+        scrollHomeTop()
+      }}
+      onCamera={() => {
+        if (view === 'camera') cycleCamera()
+        else setView('camera')
+        scrollHomeTop()
+      }}
+    />
   ) : null
   const headerRight =
     softwareMissing && showHome && !registrationRequired ? (

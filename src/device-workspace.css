@@ -812,6 +812,7 @@
   inset: 0;
   z-index: 900;
   background: #0000008c;
+  touch-action: none;
 }
 .device-app .device-picker-menu {
   position: fixed;
@@ -821,6 +822,7 @@
   width: min(480px, 100%);
   max-height: 80dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   transform: translateX(-50%);
   padding: 10px 14px calc(18px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom)));
   border-radius: 26px 26px 0 0;

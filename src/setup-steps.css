@@ -275,10 +275,15 @@
   line-height: 1.45;
 }
 .setup-page-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--page-bottom, 0px));
+  z-index: 2;
   display: grid;
   gap: 8px;
   margin-top: auto;
-  padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom));
+  padding-top: 12px;
+  padding-bottom: calc(12px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  background: linear-gradient(transparent, var(--sheet-bg, #09090b) 24%);
 }
 /* A step page under a page header fills the rest of the scroll area, so its actions stay in view. */
 .app-content > .setup-page {

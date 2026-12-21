@@ -185,7 +185,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
   }
 
   return (
-    <main className={`device-app theme-${resolvedTheme} h-[100dvh] overflow-hidden bg-[var(--sheet-bg)] font-sans text-[var(--sheet-text)]`}>
+    <main className={`device-app theme-${resolvedTheme} h-[var(--app-height,100dvh)] overflow-hidden bg-[var(--sheet-bg)] font-sans text-[var(--sheet-text)]`}>
       <div className="flex h-full min-h-0 w-full flex-col bg-[#09090b]">
         {standalonePage ? (
           <header className="standalone-page-header">

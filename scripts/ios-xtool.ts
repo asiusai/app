@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { copyFile, cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -16,11 +17,19 @@ const sourcesDir = join(outDir, 'Sources', 'AsiusApp')
 const iosAppDir = join(appRoot, 'ios', 'App', 'App')
 const capSpmDir = join(appRoot, 'ios', 'App', 'CapApp-SPM')
 const nativeIosDir = join(appRoot, 'native', 'ios')
+const signingDir = join(homedir(), '.config', 'asius', 'ios-signing')
+const devProfile = join(signingDir, 'Asius-Dev.mobileprovision')
+const devCert = join(signingDir, 'dev-cert.pem')
+const devKey = join(signingDir, 'dev-key.pem')
 
 const swiftlyBin = join(homedir(), '.local', 'share', 'swiftly', 'bin')
 const localBin = join(homedir(), '.local', 'bin')
+const zsignPath = join(localBin, 'zsign')
+const hasCustomSigning = existsSync(devProfile) && existsSync(devCert) && existsSync(devKey) && existsSync(zsignPath)
+
 const env: NodeJS.ProcessEnv = {
   ...process.env,
+  ...(hasCustomSigning ? { ASIUS_CARPLAY: '1' } : {}),
   PATH: `${swiftlyBin}:${localBin}:${process.env.PATH ?? ''}`,
 }
 
@@ -42,6 +51,8 @@ if (!env.MAPBOX_APP_TOKEN) {
 if (!skipWeb) {
   run('bun', ['run', 'build', '--mode', 'native'])
   run('bun', ['run', 'ios:sync'])
+} else {
+  run('bun', ['run', 'scripts/configure-ios.ts'])
 }
 
 // Keep .build and xtool/.xtool-tmp across runs for fast incremental builds (~5-12 s).
@@ -52,12 +63,16 @@ for (const name of (await readdir(join(nativeIosDir, 'Bridge'))).filter((file) =
   await copyFile(join(nativeIosDir, 'Bridge', name), join(sourcesDir, name))
 }
 
-// Strip storyboard keys so Linux xtool does not invoke ibtool/actool.
+// Strip storyboard keys and bind scene delegates to the SwiftPM AsiusApp module.
 const info = parse(await readFile(join(iosAppDir, 'Info.plist'), 'utf8')) as Record<string, PlistValue>
-const manifest = info.UIApplicationSceneManifest as { UISceneConfigurations?: { UIWindowSceneSessionRoleApplication?: Record<string, PlistValue>[] } } | undefined
-for (const config of manifest?.UISceneConfigurations?.UIWindowSceneSessionRoleApplication ?? []) {
-  delete config.UISceneStoryboardFile
-  config.UISceneDelegateClassName = 'AsiusApp.AsiusSceneDelegate'
+const manifest = info.UIApplicationSceneManifest as { UISceneConfigurations?: Record<string, Record<string, PlistValue>[]> } | undefined
+for (const configs of Object.values(manifest?.UISceneConfigurations ?? {})) {
+  for (const config of configs) {
+    delete config.UISceneStoryboardFile
+    if (typeof config.UISceneDelegateClassName === 'string') {
+      config.UISceneDelegateClassName = config.UISceneDelegateClassName.replace('$(PRODUCT_MODULE_NAME)', 'AsiusApp')
+    }
+  }
 }
 for (const key of ['CFBundleExecutable', 'CFBundleIdentifier', 'CFBundleName', 'CFBundleInfoDictionaryVersion', 'CFBundlePackageType', 'CFBundleDevelopmentRegion']) {
   delete info[key]
@@ -136,18 +151,34 @@ if (!buildOnly && tunnelUp()) {
   spawnSync('uvx', ['--from', 'pymobiledevice3', 'pymobiledevice3', 'developer', 'dvt', 'pkill', 'AsiusApp', '--tunnel', ''], { env, stdio: 'ignore' })
 }
 
-const xtoolArgs = ['dev', buildOnly ? 'build' : 'run', ...(release ? ['-c', 'release'] : [])]
-run('xtool', xtoolArgs, outDir)
-
-if (!buildOnly && !skipLaunch) {
-  if (tunnelUp()) {
-    const ids = readOutput('xtool', ['ds', 'identifiers', 'list'])
-    const match = ids.match(/identifier:\s*(XTL-[A-Z0-9]+\.ai\.asius\.app)/)
-    const bundleId = match?.[1]
-    if (bundleId) {
-      run('uvx', ['--from', 'pymobiledevice3', 'pymobiledevice3', 'developer', 'dvt', 'launch', bundleId, '--tunnel', ''])
+if (hasCustomSigning) {
+  run('xtool', ['dev', 'build', ...(release ? ['-c', 'release'] : [])], outDir)
+  const appBundle = join(outDir, 'xtool', 'AsiusApp.app')
+  run(zsignPath, ['-f', '-k', devKey, '-c', devCert, '-m', devProfile, '-b', 'ai.asius.app', appBundle], outDir)
+  if (!buildOnly) {
+    run('uvx', ['--from', 'pymobiledevice3', 'pymobiledevice3', 'apps', 'install', appBundle], outDir)
+    if (!skipLaunch) {
+      if (tunnelUp()) {
+        run('uvx', ['--from', 'pymobiledevice3', 'pymobiledevice3', 'developer', 'dvt', 'launch', 'ai.asius.app', '--tunnel', ''])
+      } else {
+        console.log('Installed ai.asius.app. Start `sudo uvx --from pymobiledevice3 pymobiledevice3 remote tunneld` to launch and screenshot from Linux.')
+      }
     }
-  } else {
-    console.log('Installed. Start `sudo uvx --from pymobiledevice3 pymobiledevice3 remote tunneld` to launch and screenshot from Linux.')
+  }
+} else {
+  const xtoolArgs = ['dev', buildOnly ? 'build' : 'run', ...(release ? ['-c', 'release'] : [])]
+  run('xtool', xtoolArgs, outDir)
+
+  if (!buildOnly && !skipLaunch) {
+    if (tunnelUp()) {
+      const ids = readOutput('xtool', ['ds', 'identifiers', 'list'])
+      const match = ids.match(/identifier:\s*(XTL-[A-Z0-9]+\.ai\.asius\.app)/)
+      const bundleId = match?.[1]
+      if (bundleId) {
+        run('uvx', ['--from', 'pymobiledevice3', 'pymobiledevice3', 'developer', 'dvt', 'launch', bundleId, '--tunnel', ''])
+      }
+    } else {
+      console.log('Installed. Start `sudo uvx --from pymobiledevice3 pymobiledevice3 remote tunneld` to launch and screenshot from Linux.')
+    }
   }
 }

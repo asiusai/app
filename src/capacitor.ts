@@ -13,6 +13,29 @@ export const initCapacitor = async () => {
   StatusBar.setOverlaysWebView({ overlay: true })
   StatusBar.setBackgroundColor({ color: '#00000000' })
 
+  // On iOS, shrink the app shell to visualViewport when the software keyboard opens
+  // so Terminal and bottom inputs stay visible while the fixed header stays below the status bar.
+  if (Capacitor.getPlatform() === 'ios' && window.visualViewport) {
+    const vv = window.visualViewport
+    const syncViewportHeight = () => {
+      const keyboardOpen = window.innerHeight - vv.height > 80
+      document.documentElement.style.setProperty('--app-height', keyboardOpen ? `${Math.round(vv.height)}px` : '100dvh')
+      if (keyboardOpen) {
+        const active = document.activeElement
+        if (active instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(active.tagName) && !active.closest('.navigation-search')) {
+          requestAnimationFrame(() => active.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+        }
+      }
+    }
+    vv.addEventListener('resize', syncViewportHeight)
+    window.addEventListener('focusin', (event) => {
+      const target = event.target
+      if (target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(target.tagName) && !target.closest('.navigation-search')) {
+        setTimeout(() => target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 260)
+      }
+    })
+  }
+
   // Handle deep link when app is already running
   App.addListener('appUrlOpen', ({ url }) => {
     const path = nativeLinkPath(url)
