@@ -18,15 +18,6 @@ const valueText = (signal: SignalDefinition, value: number | undefined) =>
       ? (signal.states[Math.round(value)] ?? 'Unknown')
       : `${Number(value.toFixed(signal.precision ?? (signal.unit === 'V' || signal.unit === 'm/s²' ? 1 : 0)))}${signal.unit ? ` ${signal.unit}` : ''}`
 const tabs = ['Files', 'Route', 'Graphs', 'Info'] as const
-const tabKey = 'asius.route-details.tab'
-function readSelectedTab(): (typeof tabs)[number] {
-  try {
-    const saved = localStorage.getItem(tabKey)
-    return tabs.find((tab) => tab === saved) ?? 'Files'
-  } catch {
-    return 'Files'
-  }
-}
 const groups = [...new Set(routeSignals.map((signal) => signal.group))]
 const rlogGroups = new Set(routeSignals.filter((signal) => signal.rlogOnly).map((signal) => signal.group))
 const signalsKey = 'asius.route-graphs.signals'
@@ -63,14 +54,7 @@ export function RouteDetails({
   routeMap: ReactNode
   children: ReactNode
 }) {
-  const [tab, setTab] = useState(readSelectedTab)
-  useEffect(() => {
-    try {
-      localStorage.setItem(tabKey, tab)
-    } catch {
-      // Keep tabs usable when browser storage is unavailable.
-    }
-  }, [tab])
+  const [tab, setTab] = useState<(typeof tabs)[number]>('Files')
   const id = useId()
   const insights = useRouteInsights(logs, tab === 'Graphs', useRlog)
   const totalDuration = duration || Math.max(0, ...logs.segments.map((segment) => (segment + 1) * 60))

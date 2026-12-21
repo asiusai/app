@@ -156,7 +156,7 @@ if (hasCustomSigning) {
   const appBundle = join(outDir, 'xtool', 'AsiusApp.app')
   run(zsignPath, ['-f', '-k', devKey, '-c', devCert, '-m', devProfile, '-b', 'ai.asius.app', appBundle], outDir)
   if (!buildOnly) {
-    run('uvx', ['--from', 'pymobiledevice3', 'pymobiledevice3', 'apps', 'install', appBundle], outDir)
+    run('uvx', ['--from', 'pymobiledevice3', 'pymobiledevice3', 'apps', 'install', '--developer', appBundle], outDir)
     if (!skipLaunch) {
       if (tunnelUp()) {
         run('uvx', ['--from', 'pymobiledevice3', 'pymobiledevice3', 'developer', 'dvt', 'launch', 'ai.asius.app', '--tunnel', ''])

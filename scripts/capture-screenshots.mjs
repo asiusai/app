@@ -252,7 +252,6 @@ try {
   await saveShot(page, 'navigation-search')
 
   await page.getByRole('button', { name: /Tartu Town Hall Square/ }).click()
-  await page.getByRole('button', { name: 'Go', exact: true }).click()
   await page.getByLabel('Next turn', { exact: true }).waitFor()
   await page.waitForTimeout(1200)
   await saveShot(page, 'navigation-route')
@@ -394,7 +393,7 @@ try {
   const escapeAlt = (text) => text.replace(/[[\]]/g, '\\$&')
   const lines = [
     '---',
-    'title: Screenshots',
+    'title: Android screenshots',
     'description: Every screen of the Asius app, captured from the demo device.',
     '---',
     '',

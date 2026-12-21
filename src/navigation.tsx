@@ -175,7 +175,7 @@ export default function NavigationHome({ client, device, home, active, camera, s
   const navigation = routeState.success ? routeState.data : undefined
   const [routeAttempt, setRouteAttempt] = useState(0)
   const [previewResult, setPreviewResult] = useState<{ destination: Coordinates; route?: RoutePreview; revision?: string; error?: string; lastKnown: boolean }>()
-  const [draft, setDraft] = useState<{ destination: Destination; routes?: RoutePreview[]; revision?: string; origin?: Coordinates; selected: number }>()
+  const [routeChoices, setRouteChoices] = useState<{ destination: Destination; routes: RoutePreview[]; revision?: string; origin?: Coordinates; selected: number }>()
   const [pending, setPending] = useState<{ destination?: Destination; until: number }>()
   const [searching, setSearching] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -208,7 +208,7 @@ export default function NavigationHome({ client, device, home, active, camera, s
   const retrieval = useRef<AbortController | undefined>(undefined)
   const lastPosition = useRef<{ device: string; position?: Coordinates }>(undefined)
   if (lastPosition.current?.device !== device) lastPosition.current = { device, position: readNavigationPosition(device) }
-  const reportedPosition = position ?? draft?.origin ?? navigation?.origin
+  const reportedPosition = position ?? routeChoices?.origin ?? navigation?.origin
   const previewPosition = reportedPosition ?? (!started ? lastPosition.current.position : undefined)
   const positionRef = useRef(previewPosition)
   positionRef.current = previewPosition
@@ -218,16 +218,19 @@ export default function NavigationHome({ client, device, home, active, camera, s
     lastPosition.current = { device, position: reportedPosition }
     saveNavigationPosition(device, reportedPosition)
   }, [device, reportedPosition?.latitude, reportedPosition?.longitude])
-  // Keep the accepted preview until the device publishes its route. Tie each
+  // Keep the accepted route until the device publishes its route. Tie each
   // geometry to its destination so another app's destination cannot reuse it.
   const activeDestination = fresh ? (pending && now < pending.until ? pending.destination : current) : undefined
-  const mapDestination = draft?.destination ?? activeDestination
+  const activeChoices = routeChoices && sameDestination(routeChoices.destination, activeDestination) ? routeChoices : undefined
+  const mapDestination = activeDestination
   const showDestinations = !mapDestination
-  const instruction = !draft && sameDestination(current, activeDestination) && navigation?.status === 'ready' ? deviceInstruction : undefined
+  const instruction = sameDestination(current, activeDestination) && navigation?.status === 'ready' ? deviceInstruction : undefined
   const preview = sameDestination(previewResult?.destination, activeDestination) && previewResult?.revision === navigation?.revision && navigation?.status === 'ready' ? previewResult : undefined
-  const mapRoute = draft ? draft.routes?.[draft.selected]?.geometry.coordinates : preview?.route?.geometry.coordinates
+  const selectedChoice = activeChoices?.routes[activeChoices.selected]
+  const mapRoute = preview?.route?.geometry.coordinates ?? selectedChoice?.geometry.coordinates
+  const mapAlternatives = activeChoices && activeChoices.routes.length > 1 ? activeChoices.routes : undefined
   const [approximate, setApproximate] = useState<Coordinates>()
-  const lastKnownPosition = draft?.origin ?? navigation?.origin ?? lastPosition.current.position
+  const lastKnownPosition = activeChoices?.origin ?? navigation?.origin ?? lastPosition.current.position
   const needsNetworkLocation = active && !position && !lastKnownPosition && !mapDestination
   useEffect(() => {
     if (!needsNetworkLocation) return
@@ -252,9 +255,9 @@ export default function NavigationHome({ client, device, home, active, camera, s
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [active])
-  // biome-ignore lint/correctness/useExhaustiveDependencies: destination previews belong to the selected device
+  // biome-ignore lint/correctness/useExhaustiveDependencies: destination routes belong to the selected device
   useEffect(() => {
-    setDraft(undefined)
+    setRouteChoices(undefined)
     setBusy(false)
     setError('')
     setPending(undefined)
@@ -268,7 +271,7 @@ export default function NavigationHome({ client, device, home, active, camera, s
     if (!active) setSearchOpen(false)
   }, [active])
   useEffect(() => {
-    if (!searchOpen || busy || draft) return
+    if (!searchOpen || busy) return
     const dismiss = (event: PointerEvent) => {
       if (event.target instanceof Element && (searchArea.current?.contains(event.target) || event.target.closest('.home-top'))) return
       input.current?.blur()
@@ -278,7 +281,7 @@ export default function NavigationHome({ client, device, home, active, camera, s
     }
     document.addEventListener('pointerdown', dismiss, true)
     return () => document.removeEventListener('pointerdown', dismiss, true)
-  }, [searchOpen, busy, draft])
+  }, [searchOpen, busy])
   // biome-ignore lint/correctness/useExhaustiveDependencies: recentAttempt explicitly retries a failed device read
   useEffect(() => {
     if (!active || !searchReady || !showDestinations || !home.connected) return
@@ -385,54 +388,63 @@ export default function NavigationHome({ client, device, home, active, camera, s
       session.current = crypto.randomUUID()
       input.current?.blur()
       setSearchOpen(false)
-      setDraft({ destination: place, selected: 0 })
       setQuery('')
       setResults([])
       setSearched(false)
+      setRouteChoices(undefined)
+      setPreviewResult(undefined)
+      setPending({ destination: place, until: Date.now() + 10_000 })
       root.current?.scrollTo({ top: 0, behavior: 'smooth' })
       onNavigate()
       const options = await readDevicePreview(client, device, place, abort.signal)
-      if (!abort.signal.aborted) setDraft({ destination: place, selected: 0, ...options })
+      if (abort.signal.aborted) return
+      setRouteChoices({ destination: place, routes: options.routes, revision: options.revision, origin: options.origin, selected: 0 })
+      setPreviewResult({ destination: place, route: options.routes[0], revision: options.revision, lastKnown: !position })
+      await sendDestination(client, device, place, options.revision ? { previewRevision: options.revision, routeIndex: 0 } : undefined)
+      if (abort.signal.aborted) return
+      setPending({ destination: place, until: Date.now() + 5000 })
     } catch (cause) {
-      if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : 'Cannot load routes.')
+      if (!abort.signal.aborted) {
+        setPending(undefined)
+        setRouteChoices(undefined)
+        setError(cause instanceof Error ? cause.message : 'Cannot start navigation.')
+      }
     } finally {
       if (!abort.signal.aborted) setBusy(false)
     }
   }
-  const cancelPreview = () => {
-    retrieval.current?.abort()
-    setDraft(undefined)
-    setBusy(false)
-    setError('')
-  }
-  const start = async () => {
-    if (!draft?.routes || busy) return
+  const selectRoute = async (selected: number) => {
+    if (!activeChoices || busy || selected === activeChoices.selected || !activeChoices.routes[selected]) return
     const abort = new AbortController()
     retrieval.current?.abort()
     retrieval.current = abort
+    const previous = activeChoices.selected
     setBusy(true)
     setError('')
+    setRouteChoices((value) => (value ? { ...value, selected } : value))
+    setPreviewResult({ destination: activeChoices.destination, route: activeChoices.routes[selected], revision: activeChoices.revision, lastKnown: !position })
     try {
-      await sendDestination(client, device, draft.destination, draft.revision ? { previewRevision: draft.revision, routeIndex: draft.selected } : undefined)
-      if (abort.signal.aborted) return
-      const route = draft.routes[draft.selected]
-      setPreviewResult({ destination: draft.destination, route, lastKnown: !position })
-      setPending({ destination: draft.destination, until: Date.now() + 5000 })
-      setDraft(undefined)
+      await sendDestination(client, device, activeChoices.destination, activeChoices.revision ? { previewRevision: activeChoices.revision, routeIndex: selected } : undefined)
+      if (!abort.signal.aborted) setPending({ destination: activeChoices.destination, until: Date.now() + 5000 })
     } catch (cause) {
-      if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : 'Cannot start navigation.')
+      if (!abort.signal.aborted) {
+        setRouteChoices((value) => (value ? { ...value, selected: previous } : value))
+        setPreviewResult({ destination: activeChoices.destination, route: activeChoices.routes[previous], revision: activeChoices.revision, lastKnown: !position })
+        setError(cause instanceof Error ? cause.message : 'Cannot switch route.')
+      }
     } finally {
       if (!abort.signal.aborted) setBusy(false)
     }
   }
   const stop = async () => {
+    retrieval.current?.abort()
     setBusy(true)
     setError('')
+    setRouteChoices(undefined)
+    setPreviewResult(undefined)
+    setPending({ until: Date.now() + 5000 })
     try {
       await stopNavigation(client, device)
-      retrieval.current?.abort()
-      setPending({ until: Date.now() + 5000 })
-      setPreviewResult(undefined)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Cannot stop navigation.')
     } finally {
@@ -444,8 +456,7 @@ export default function NavigationHome({ client, device, home, active, camera, s
     if (navigation?.status === 'error' && destination.success) void choose(destination.data)
     else setRouteAttempt((value) => value + 1)
   }
-  const selectedPreview = draft?.routes?.[draft.selected]
-  const trip = instruction ? { duration: instruction.timeRemaining, distance: instruction.distanceRemaining } : preview?.route
+  const trip = instruction ? { duration: instruction.timeRemaining, distance: instruction.distanceRemaining } : preview?.route ?? selectedChoice
   const destinationName = pending && now < pending.until ? pending.destination?.name : Destination.safeParse(home.liveState?.params?.NavDestination).data?.name
   const alert = drivingNotices({ ...home, now })[0]
   const engaged = started && home.liveState?.services?.selfdriveState?.enabled === true
@@ -547,13 +558,11 @@ export default function NavigationHome({ client, device, home, active, camera, s
                 approximateCenter={approximate}
                 destination={mapDestination}
                 route={mapRoute}
-                alternatives={draft?.routes}
-                selectedRoute={draft?.selected}
+                alternatives={mapAlternatives}
+                selectedRoute={activeChoices?.selected}
                 selectionDisabled={busy}
-                onSelectRoute={(selected) => {
-                  if (!busy) setDraft((value) => (value ? { ...value, selected } : value))
-                }}
-                navigating={!draft && !!mapDestination && started}
+                onSelectRoute={(selected) => void selectRoute(selected)}
+                navigating={!!mapDestination && started}
                 insets={{ top: instruction ? 132 : 32, right: 24, bottom: 104, left: 24 }}
               />
             </Suspense>
@@ -581,46 +590,12 @@ export default function NavigationHome({ client, device, home, active, camera, s
         </div>
       </div>
       <HomeSheet sidebar={sidebar}>
-        {/* A route preview without routes shows only Refresh routes, not the error text. */}
-        {error && !searchOpen && !(draft && !draft.routes) ? (
+        {error && !searchOpen ? (
           <p className="navigation-error" role="alert">
             {error}
           </p>
         ) : null}
-        {draft ? (
-          // The size of the route card: the personality row below stays in view.
-          <div className="navigation-route-preview" aria-label="Route preview">
-            <div className="navigation-preview-info">
-              <strong>{draft.destination.name}</strong>
-              {selectedPreview ? (
-                <span aria-live="polite">
-                  <b>{durationLabel(selectedPreview.duration)}</b> · <b>{distanceLabel(selectedPreview.distance, metric)}</b> · <b>{formatTime(new Date(now + selectedPreview.duration * 1000))}</b>
-                </span>
-              ) : !draft.routes && busy ? (
-                <span role="status">
-                  <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> Finding routes...
-                </span>
-              ) : (
-                <span>{draft.destination.address}</span>
-              )}
-            </div>
-            {error ? (
-              <Button variant="secondary" className="navigation-refresh" aria-label="Refresh routes" title="Refresh routes" disabled={busy} onClick={() => void choose(draft.destination)}>
-                <RotateCw size={16} aria-hidden="true" />
-                {draft.routes ? null : 'Refresh'}
-              </Button>
-            ) : null}
-            {draft.routes || !error ? (
-              <Button className="navigation-go" disabled={busy || !draft.routes || !home.connected} onClick={() => void start()}>
-                {busy && draft.routes ? 'Starting...' : started ? 'Go' : 'Send to car'}
-                <ArrowRight size={16} aria-hidden="true" />
-              </Button>
-            ) : null}
-            <Button className="navigation-preview-cancel icon-frame" aria-label="Cancel route preview" disabled={busy && !!draft.routes} onClick={cancelPreview}>
-              <X size={18} />
-            </Button>
-          </div>
-        ) : mapDestination ? (
+        {mapDestination ? (
           <div className="navigation-active">
             <div className="navigation-trip-summary">
               {trip ? (
@@ -652,7 +627,7 @@ export default function NavigationHome({ client, device, home, active, camera, s
                 </span>
               )}
               <div className="navigation-trip-actions">
-                <Button className="navigation-end icon-frame" aria-label="End route" title="End route" disabled={busy || !fresh} onClick={() => void stop()}>
+                <Button className="navigation-end icon-frame" aria-label="End route" title="End route" disabled={!fresh} onClick={() => void stop()}>
                   <X size={20} />
                 </Button>
               </div>

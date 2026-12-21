@@ -2,7 +2,7 @@ const locales = () => (typeof navigator === 'undefined' ? undefined : [...(navig
 export const formatTime = (date: Date, timeZone?: string) => date.toLocaleTimeString(locales(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone })
 export const formatDateTime = (date: Date) => date.toLocaleString(locales(), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 export const formatRouteDateTime = (date: Date) =>
-  `${date.getDate()}. ${date.toLocaleDateString('en-GB', { month: 'long' })} ${date.getFullYear()}, ${date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`
+  `${date.getDate()}. ${date.toLocaleDateString('en-GB', { month: 'long' })}, ${date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`
 
 export function formatRouteDay(date: Date, today = new Date()) {
   const yesterday = new Date(today)

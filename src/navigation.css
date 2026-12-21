@@ -443,80 +443,9 @@
   display: grid;
   gap: 12px;
 }
-/* The route preview and the route card take the height of search with recents, so the personality row never moves. */
-.navigation-home .navigation-route-preview,
+/* The active route card takes the height of search with recents, so the personality row never moves. */
 .navigation-home .navigation-trip-summary {
   min-height: 77px;
-}
-/* One card the size of the route card: name and trip facts, then Refresh or Go, and close. */
-.navigation-home .navigation-route-preview {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 10px 10px 16px;
-  border-radius: 18px;
-  background: var(--sheet-raised);
-}
-.navigation-preview-info {
-  display: grid;
-  flex: 1;
-  gap: 2px;
-  min-width: 0;
-}
-.navigation-preview-info strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-}
-.navigation-preview-info span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--sheet-muted);
-  font-size: 13px;
-}
-.navigation-preview-info span[role="status"] {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.navigation-route-preview .navigation-go {
-  flex: none;
-}
-.navigation-preview-info b {
-  color: var(--sheet-text);
-  font-weight: 650;
-}
-.navigation-preview-cancel {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--sheet-bg);
-}
-@media (max-width: 480px) {
-  .navigation-home .navigation-route-preview {
-    flex-wrap: wrap;
-    padding: 12px 12px 12px 16px;
-  }
-  .navigation-home .navigation-route-preview .navigation-preview-info {
-    flex: 1 1 calc(100% - 48px);
-  }
-  .navigation-home .navigation-route-preview .navigation-preview-cancel {
-    order: 1;
-  }
-  .navigation-home .navigation-route-preview .navigation-refresh {
-    order: 2;
-  }
-  .navigation-home .navigation-route-preview .navigation-go {
-    order: 2;
-    flex: 1;
-  }
 }
 .navigation-trip-facts {
   display: flex;
@@ -544,30 +473,6 @@
 }
 .navigation-trip-facts .navigation-trip-arrival {
   color: #3ee08f;
-}
-.navigation-refresh.app-button {
-  flex: none;
-  gap: 6px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 12px;
-}
-.navigation-go {
-  justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 12px;
-  background: var(--sheet-text);
-  color: var(--sheet-bg);
-  font-size: 14px;
-  font-weight: 650;
-}
-.navigation-go:disabled {
-  opacity: 0.45;
 }
 .navigation-trip-summary {
   display: flex;
