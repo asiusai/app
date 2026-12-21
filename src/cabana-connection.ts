@@ -1,4 +1,5 @@
 import type { AppClient } from './app-client.ts'
+import type { LocalVideoConnection } from './local-video.ts'
 import { getIceServers } from './turn.ts'
 import { stripMdnsCandidates, waitForIceGathering } from './webrtc.ts'
 
@@ -16,11 +17,19 @@ export class CabanaConnection {
     private readonly loadIceServers = () => getIceServers(app, device),
     private readonly onOpen = () => {},
     private readonly onFingerprint?: (fingerprint: string) => void,
+    private readonly local?: LocalVideoConnection,
+    private readonly onStatus?: (message: string) => void,
   ) {}
 
   async start() {
     try {
-      const iceServers = await this.loadIceServers()
+      if (this.local) {
+        this.onStatus?.('Joining device Wi-Fi…')
+        await this.local.connect()
+        if (this.closed) return
+        this.onStatus?.('Connecting to CAN…')
+      }
+      const iceServers = this.local ? [] : await this.loadIceServers()
       if (this.closed) return
       const peer = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' })
       this.peer = peer
@@ -56,8 +65,11 @@ export class CabanaConnection {
       if (this.closed) return
       const sdp = peer.localDescription?.sdp
       if (!sdp) throw new Error('Missing CAN connection offer')
-      const answer = await this.app.callMethod(this.device, 'startStream', { sdp: stripMdnsCandidates(sdp), cameras: [], bridgeServicesOut: this.onFingerprint ? ['can', 'carParams'] : ['can'] }, 40000)
-      if (!this.closed) await peer.setRemoteDescription(answer as RTCSessionDescriptionInit)
+      const request = { sdp: stripMdnsCandidates(sdp), cameras: [], bridgeServicesOut: this.onFingerprint ? ['can', 'carParams'] : ['can'] }
+      const answer = this.local
+        ? await this.local.startStream(request)
+        : ((await this.app.callMethod(this.device, 'startStream', request, 40000)) as RTCSessionDescriptionInit)
+      if (!this.closed) await peer.setRemoteDescription(answer)
     } catch (error) {
       this.fail(error)
     }

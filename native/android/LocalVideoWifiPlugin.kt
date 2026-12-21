@@ -122,7 +122,7 @@ class LocalVideoWifiPlugin : Plugin() {
             check(id == session && session != null) { "Local video closed" }
             val network = localNetwork ?: error("Device Wi-Fi is not connected")
             val sdp = call.getString("sdp") ?: error("Missing video answer")
-            check(sdp.length <= 65536 && forwards.isEmpty()) { "Invalid local video answer" }
+            check(sdp.length <= 65536) { "Invalid local video answer" }
             val result = withContext(Dispatchers.IO) {
                 sdp.split("\r\n").mapNotNull { line ->
                     if (!line.startsWith("a=candidate:")) return@mapNotNull line
@@ -139,6 +139,8 @@ class LocalVideoWifiPlugin : Plugin() {
             }
             check(id == session && network == localNetwork) { "Local video closed" }
             check(created.isNotEmpty()) { "Device did not offer a local video connection" }
+            forwards.forEach { it.close() }
+            forwards.clear()
             forwards.addAll(created)
             call.resolve(JSObject().put("sdp", result))
         } catch (error: Exception) {

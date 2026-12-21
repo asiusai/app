@@ -67,6 +67,7 @@ function ProgramCard({ session }: { session: Session }) {
     softwareCurrentBranch,
     softwareDownloadAvailable,
     softwareFailure,
+    softwareNotice,
     softwareReleaseNotes,
     softwareTargetBranch,
     softwareUpdateAvailable,
@@ -103,7 +104,7 @@ function ProgramCard({ session }: { session: Session }) {
 
   return (
     <>
-      {showUpdates ? <SoftwareErrorNotice error={softwareFailure} /> : null}
+      {showUpdates ? <SoftwareErrorNotice error={softwareNotice} /> : null}
       <section className="app-card" aria-label="Installed software">
         <div className="flex items-center gap-3">
           {icon(Package)}

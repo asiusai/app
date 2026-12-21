@@ -16,6 +16,7 @@ export function CanPanels({
   loading,
   error,
   empty,
+  emptyAction,
   notice,
   onRetry,
 }: {
@@ -27,6 +28,7 @@ export function CanPanels({
   loading?: string
   error?: string
   empty?: ReactNode
+  emptyAction?: ReactNode
   notice?: ReactNode
   onRetry?: () => void
 }) {
@@ -58,6 +60,7 @@ export function CanPanels({
             <div className="route-can-empty">
               <Activity size={26} />
               <p>{empty}</p>
+              {emptyAction}
             </div>
           ) : messages ? (
             <RouteCanTable messages={messages} dbc={dbc} selected={selected} onSelect={setSelected} time={time} ready={ready} />

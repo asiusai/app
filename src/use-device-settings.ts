@@ -237,6 +237,8 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
 
   const softwareFailure = softwareIssue?.kind === 'network' ? undefined : softwareIssue
 
+  const softwareNotice = softwareIssue
+
   const softwareDescription = String(softwareUpdate.UpdaterCurrentDescription ?? '')
 
   const softwareDescriptionParts = softwareDescription.split(' / ').map((part) => part.trim())
@@ -317,6 +319,7 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
     updateProgress,
     softwareWaitingForInternet,
     softwareFailure,
+    softwareNotice,
     softwareVersion,
     softwareCurrentBranch,
     softwareCommit,

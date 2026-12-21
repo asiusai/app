@@ -246,6 +246,7 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
             search={features ? features.show.navigation : true}
             searchReady={!!features?.navigation}
             liveCamera={liveCamera}
+            onSwipeView={liveVisible ? setView : undefined}
             onSwipeCamera={swipeCamera}
             onCycleCamera={cycleCamera}
             onDriverCamera={() => {

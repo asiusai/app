@@ -335,12 +335,13 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                       )
                     ) : mode === 'cabana' ? (
                       features.show.live ? (
-                        <LiveCabana key={to} client={client} device={to} connected={relayDeviceConnected && features.live} />
+                        <LiveCabana key={to} client={client} device={to} connected={relayDeviceConnected && features.live} deviceConnected={deviceHome.connected} localVideo={features.localVideo} />
                       ) : (
                         <UnavailableFeature />
                       )
                     ) : mode === 'ssh' ? (
                       <BrowserSsh
+                        key={to}
                         client={client}
                         busy={deviceBusy}
                         terminalEnabled={deviceDataFresh && asBool(session.settings.shownSettings.AppTerminalEnabled)}

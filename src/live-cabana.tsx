@@ -4,21 +4,30 @@ import type { AppClient } from './app-client.ts'
 import { CabanaConnection } from './cabana-connection.ts'
 import { CanPanels } from './can-panels.tsx'
 import { freezeCanSnapshot, LiveCanData, type LiveCanSnapshot } from './live-can-data.ts'
+import { canUseLocalVideo, LocalVideoConnection } from './local-video.ts'
+import { Button } from './ui.tsx'
 import { useCanDbc } from './use-can-dbc.ts'
 import './live-cabana.css'
 
 const emptySnapshot = (): LiveCanSnapshot => ({ messages: [], time: 0, count: 0 })
 
-export default function LiveCabana({ client, device, connected }: { client: AppClient; device: string; connected: boolean }) {
+export default function LiveCabana({ client, device, connected, deviceConnected = connected, localVideo = false }: { client: AppClient; device: string; connected: boolean; deviceConnected?: boolean; localVideo?: boolean }) {
   const [snapshot, setSnapshot] = useState(emptySnapshot)
   const [paused, setPaused] = useState<LiveCanSnapshot>()
   const [open, setOpen] = useState(false)
   const [receiving, setReceiving] = useState(false)
+  const [connectingStatus, setConnectingStatus] = useState('Connecting to CAN…')
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const [fingerprint, setFingerprint] = useState<string>()
+  const [local, setLocal] = useState<LocalVideoConnection>()
   const latest = useRef(snapshot)
   const dbc = useCanDbc(fingerprint)
+
+  // The device hotspot starts only from the user's tap. Leaving Live Cabana releases it.
+  useEffect(() => () => void local?.release(), [local])
+  const startLocal = () => setLocal(new LocalVideoConnection(client, device))
+  const streamReady = connected || local !== undefined
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Retry starts a fresh stream with a new sequence and history.
   useEffect(() => {
@@ -29,8 +38,9 @@ export default function LiveCabana({ client, device, connected }: { client: AppC
     setError('')
     setOpen(false)
     setReceiving(false)
+    setConnectingStatus(local ? 'Joining device Wi-Fi…' : 'Connecting to CAN…')
     setFingerprint(undefined)
-    if (!connected) return
+    if (!streamReady) return
     let active = true
     let failed = false
     let receivedAt: number | undefined
@@ -55,6 +65,10 @@ export default function LiveCabana({ client, device, connected }: { client: AppC
       (fingerprint) => {
         if (active) setFingerprint(fingerprint)
       },
+      local,
+      (message) => {
+        if (active) setConnectingStatus(message)
+      },
     )
     void connection.start()
     const timer = window.setInterval(() => {
@@ -77,12 +91,17 @@ export default function LiveCabana({ client, device, connected }: { client: AppC
       window.removeEventListener('pageshow', restore)
       connection.stop()
     }
-  }, [client, device, connected, retry])
+  }, [client, device, streamReady, local, retry])
 
   const view = paused ?? snapshot
   const seek = (time: number) => setPaused((current) => ({ ...(current ?? freezeCanSnapshot(latest.current)), time }))
-  const available = connected && !error
-  const status = error ? 'Disconnected' : !connected ? 'Offline' : paused ? 'Paused' : !open ? 'Connecting…' : receiving ? 'Live' : 'Waiting for CAN messages…'
+  const available = streamReady && !error
+  const status = error ? 'Disconnected' : !streamReady ? 'Offline' : paused ? 'Paused' : !open ? 'Connecting…' : receiving ? 'Live' : 'Waiting for CAN messages…'
+  const showLocalAction = !streamReady && deviceConnected && localVideo && canUseLocalVideo(client, device)
+  const retryStream = () => {
+    if (local?.released) startLocal()
+    else setRetry((value) => value + 1)
+  }
   return (
     <div className="live-cabana">
       <div className="live-can-toolbar">
@@ -108,11 +127,18 @@ export default function LiveCabana({ client, device, connected }: { client: AppC
           time={view.time}
           ready={!!paused || (available && receiving)}
           onSeek={seek}
-          loading={available && !open ? 'Connecting to CAN…' : undefined}
+          loading={available && !open ? connectingStatus : undefined}
           error={error}
-          onRetry={connected ? () => setRetry((value) => value + 1) : undefined}
+          onRetry={streamReady ? retryStream : undefined}
           notice={dbc?.error}
-          empty={!connected ? 'Connect the device over the internet to view live CAN.' : open && !view.count ? 'Waiting for CAN messages…' : undefined}
+          empty={!streamReady ? 'Connect the device to the internet or use device Wi-Fi to view live CAN.' : open && !view.count ? 'Waiting for CAN messages…' : undefined}
+          emptyAction={
+            showLocalAction ? (
+              <Button variant="primary" onClick={startLocal}>
+                Use device Wi-Fi
+              </Button>
+            ) : undefined
+          }
         />
       </div>
     </div>

@@ -144,6 +144,7 @@ type Props = {
   /** The running program provides the navigation RPC methods right now. */
   searchReady?: boolean
   liveCamera: CameraName
+  onSwipeView?: (view: 'map' | 'camera') => void
   onSwipeCamera: (step: 1 | -1) => void
   onCycleCamera: () => void
   onDriverCamera: () => void
@@ -159,7 +160,7 @@ function HomeSheet({ sidebar, children }: { sidebar?: HTMLElement | null; childr
   return sidebar ? createPortal(sheet, sidebar) : sheet
 }
 
-export default function NavigationHome({ client, device, home, active, camera, search, searchReady = search, liveCamera, onSwipeCamera, onCycleCamera, onDriverCamera, onNavigate, sidebar, viewSwitch, liveView, children }: Props) {
+export default function NavigationHome({ client, device, home, active, camera, search, searchReady = search, liveCamera, onSwipeView, onSwipeCamera, onCycleCamera, onDriverCamera, onNavigate, sidebar, viewSwitch, liveView, children }: Props) {
   const [now, setNow] = useState(Date.now)
   const swipeTarget = useRef(onSwipeCamera)
   swipeTarget.current = onSwipeCamera
@@ -183,8 +184,26 @@ export default function NavigationHome({ client, device, home, active, camera, s
   const session = useRef(crypto.randomUUID())
   const input = useRef<HTMLInputElement>(null)
   const root = useRef<HTMLElement>(null)
-  const gesture = useRef<{ id: number; x: number; y: number; moved: boolean }>(undefined)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const mapPaneRef = useRef<HTMLDivElement>(null)
+  const previousView = useRef(camera)
+  const gesture = useRef<{ id: number; x: number; y: number; time: number; onMap: boolean; moved: boolean }>(undefined)
   const swallowClick = useRef(false)
+  useEffect(() => {
+    const previous = previousView.current
+    previousView.current = camera
+    if (previous === camera || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const target = camera ? stageRef.current?.querySelector<HTMLElement>('.device-camera-pane') : mapPaneRef.current
+    const offset = camera ? 28 : -28
+    const motion = target?.animate(
+      [
+        { transform: `translateX(${offset}px)`, opacity: 0.6 },
+        { transform: 'translateX(0)', opacity: 1 },
+      ],
+      { duration: 220, easing: 'ease-out' },
+    )
+    return () => motion?.cancel()
+  }, [camera])
   const searchArea = useRef<HTMLDivElement>(null)
   const retrieval = useRef<AbortController | undefined>(undefined)
   const lastPosition = useRef<{ device: string; position?: Coordinates }>(undefined)
@@ -465,9 +484,13 @@ export default function NavigationHome({ client, device, home, active, camera, s
         className="home-top"
         onPointerDownCapture={(event) => {
           swallowClick.current = false
+          if (!event.isPrimary) {
+            gesture.current = undefined
+            return
+          }
           const target = event.target as Element
-          if (!event.isPrimary || event.button !== 0 || target.closest('[data-fullscreen="true"]') || (target.closest('button, a, input') && !target.closest('.home-camera-pill'))) return
-          gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
+          if (event.button !== 0 || target.closest('[data-fullscreen="true"]') || (target.closest('button, a, input') && !target.closest('.home-camera-pill'))) return
+          gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, time: performance.now(), onMap: !!target.closest('.navigation-map-canvas'), moved: false }
         }}
         onPointerMoveCapture={(event) => {
           const start = gesture.current
@@ -475,7 +498,7 @@ export default function NavigationHome({ client, device, home, active, camera, s
           const dx = event.clientX - start.x
           const dy = event.clientY - start.y
           if (Math.hypot(dx, dy) > 8) start.moved = true
-          if (camera && Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.5) event.currentTarget.setPointerCapture(event.pointerId)
+          if (camera && ((Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.5) || (onSwipeView && dx > 12 && dx > Math.abs(dy) * 1.5))) event.currentTarget.setPointerCapture(event.pointerId)
         }}
         onPointerCancelCapture={() => {
           gesture.current = undefined
@@ -486,9 +509,15 @@ export default function NavigationHome({ client, device, home, active, camera, s
           gesture.current = undefined
           const dx = event.clientX - start.x
           const dy = event.clientY - start.y
+          const dt = Math.max(1, performance.now() - start.time)
           if (start.moved || Math.hypot(dx, dy) > 8) {
             swallowClick.current = true
-            if (camera && Math.abs(dy) >= 48 && Math.abs(dy) > Math.abs(dx) * 1.5) onSwipeCamera(dy < 0 ? 1 : -1)
+            if (camera) {
+              if (Math.abs(dy) >= 48 && Math.abs(dy) > Math.abs(dx) * 1.5) onSwipeCamera(dy < 0 ? 1 : -1)
+              else if (onSwipeView && dx >= 48 && dx > Math.abs(dy) * 1.5) onSwipeView('map')
+            } else if (onSwipeView && -dx >= 56 && -dx > Math.abs(dy) * 1.75 && (!start.onMap || (dt <= 320 && -dx / dt >= 0.45))) {
+              onSwipeView('camera')
+            }
           }
         }}
         onClickCapture={(event) => {
@@ -502,8 +531,8 @@ export default function NavigationHome({ client, device, home, active, camera, s
           root.current?.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
         }}
       >
-        <div className={`home-stage ${border}`}>
-          <div className="navigation-map-pane" aria-hidden={camera}>
+        <div ref={stageRef} className={`home-stage ${border}`}>
+          <div ref={mapPaneRef} className="navigation-map-pane" aria-hidden={camera}>
             <Suspense
               fallback={
                 <div className="navigation-map-loading">

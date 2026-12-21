@@ -5,6 +5,12 @@ final class AsiusSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        if window == nil, let windowScene = scene as? UIWindowScene {
+            let win = UIWindow(windowScene: windowScene)
+            win.rootViewController = AsiusBridgeViewController()
+            win.makeKeyAndVisible()
+            window = win
+        }
         self.scene(scene, openURLContexts: connectionOptions.urlContexts)
         for activity in connectionOptions.userActivities {
             self.scene(scene, continue: activity)

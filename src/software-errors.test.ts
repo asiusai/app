@@ -26,12 +26,25 @@ test('does not invent a cause from the checkout command alone', () => {
 })
 
 test('distinguishes update connectivity failures from software faults', () => {
-  for (const details of ['fatal: Could not resolve host: github.com', 'Network is unreachable', 'Failed to connect to github.com', 'Connection timed out', 'ReadTimeout: update server']) {
+  for (const details of [
+    'No internet connection. Connect the device to the internet and retry.',
+    'fatal: Could not resolve host: github.com',
+    'Network is unreachable',
+    'Failed to connect to github.com',
+    'Connection timed out',
+    'ReadTimeout: update server',
+  ]) {
     const error = describeSoftwareError(details)!
     expect(error.kind).toBe('network')
+    expect(error.title).toBe('No internet connection')
     expect(error.details).toBe(details)
+    const html = renderToStaticMarkup(createElement(SoftwareErrorNotice, { error }))
+    expect(html).not.toContain('Technical details')
   }
   for (const details of ['No space left on device', 'Signature verification failed', 'Build timeout', checkout]) {
     expect(describeSoftwareError(details)?.kind).toBe('software')
   }
+  const simple = describeSoftwareError('Updater is not running yet. Wait a moment and try again.')!
+  expect(simple.title).toBe('Updater unavailable')
+  expect(simple.message).not.toContain('Open technical details')
 })

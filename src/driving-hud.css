@@ -64,10 +64,6 @@
   height: 62px;
   box-shadow: 0 6px 18px #0008;
 }
-.home-driver-toggle.is-active .driver-monitoring-icon {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-}
 
 /* Camera name on the left edge of the video, with one dot per camera. */
 .home-camera-pill {
@@ -125,6 +121,7 @@
   padding: 3px;
   border-radius: 13px;
   background: var(--sheet-raised);
+  touch-action: pan-y;
 }
 .home-view-switch > button {
   display: grid;

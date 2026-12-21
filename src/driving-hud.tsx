@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { ArrowLeft, ArrowLeftRight, ArrowRight, Camera, Info, Map as MapIcon, OctagonAlert, TriangleAlert } from 'lucide-react'
 import type { DeviceNotice } from './device-status.ts'
 import { DriverMonitoringIcon } from './driver-monitoring.tsx'
@@ -54,8 +55,40 @@ export function DriverToggle({ state, active, label, className, onClick }: { sta
 }
 
 export function ViewSwitch({ view, label, onMap, onCamera }: { view: 'map' | 'camera'; label: string; onMap: () => void; onCamera: () => void }) {
+  const drag = useRef<{ id: number; x: number; y: number } | undefined>(undefined)
+  const swallowClick = useRef(false)
   return (
-    <div className="home-view-switch" role="group" aria-label={label}>
+    <div
+      className="home-view-switch"
+      role="group"
+      aria-label={label}
+      onPointerDownCapture={(event) => {
+        swallowClick.current = false
+        if (!event.isPrimary || event.button !== 0) return
+        drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
+      }}
+      onPointerCancelCapture={() => {
+        drag.current = undefined
+      }}
+      onPointerUpCapture={(event) => {
+        const start = drag.current
+        if (start?.id !== event.pointerId) return
+        drag.current = undefined
+        const dx = event.clientX - start.x
+        const dy = event.clientY - start.y
+        if (Math.abs(dx) >= 16 && Math.abs(dx) > Math.abs(dy)) {
+          swallowClick.current = true
+          if (dx > 0 && view === 'map') onCamera()
+          else if (dx < 0 && view === 'camera') onMap()
+        }
+      }}
+      onClickCapture={(event) => {
+        if (!swallowClick.current) return
+        swallowClick.current = false
+        event.preventDefault()
+        event.stopPropagation()
+      }}
+    >
       <Button className="icon-frame" aria-label="Map" aria-pressed={view === 'map'} title="Map" onClick={onMap}>
         <MapIcon size={18} />
       </Button>

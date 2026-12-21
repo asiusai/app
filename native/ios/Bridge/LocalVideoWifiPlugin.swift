@@ -82,7 +82,7 @@ public final class LocalVideoWifiPlugin: CAPPlugin, CAPBridgedPlugin {
         defer { routing = false }
         do {
             guard let id = call.getString("session"), session?.session == id, pending == nil else { throw SessionError("Local video closed") }
-            guard forwards.isEmpty else { throw SessionError("Local video routing is already open") }
+            forwards.forEach { $0.close() }; forwards.removeAll()
             let answer = try LocalVideoAnswer(sdp: call.getString("sdp") ?? "")
             var ports: [UInt16: UInt16] = [:]
             for port in answer.ports {

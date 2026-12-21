@@ -1,6 +1,7 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
+import { LoaderCircle, RotateCw } from 'lucide-react'
 import { fromBase64 } from './base64'
 import { ByteStream, TERMINAL_STREAM } from './device/byte-stream.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -27,6 +28,11 @@ type TerminalEvent = {
   error?: string
 }
 
+type TerminalState = 'opening' | 'connected' | 'closed' | 'error'
+
+const terminalTheme = (colorScheme: 'light' | 'dark') =>
+  colorScheme === 'light' ? { background: '#f4f4f5', foreground: '#18181b', cursor: '#2563eb', selectionBackground: '#93c5fd66' } : { background: '#09090b', foreground: '#f4f4f5', cursor: '#22c55e' }
+
 export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEnabled, colorScheme = 'dark' }: BrowserSshProps) => {
   const blocked = !!busy && !terminalEnabled
   const terminalRef = useRef<HTMLDivElement>(null)
@@ -34,61 +40,75 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
   const termRef = useRef<Terminal | undefined>(undefined)
   const cleanupRef = useRef<(() => void) | undefined>(undefined)
   const autoConnectedRef = useRef<string | undefined>(undefined)
-  const [status, setStatus] = useState('disconnected')
-  const [connected, setConnected] = useState(false)
+  const [state, setState] = useState<TerminalState>('opening')
+  const [errorMessage, setErrorMessage] = useState('')
+  const [hasOutput, setHasOutput] = useState(false)
 
+  // Mount xterm once; theme updates apply in place without tearing down the session.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: theme is synced in the effect below
   useEffect(() => {
     const terminal = new Terminal({
       convertEol: true,
       cursorBlink: true,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
       fontSize: 13,
-      theme: colorScheme === 'light' ? { background: '#f4f4f5', foreground: '#18181b', cursor: '#2563eb', selectionBackground: '#93c5fd66' } : { background: '#09090b', foreground: '#f4f4f5', cursor: '#22c55e' },
+      theme: terminalTheme(colorScheme),
     })
     const fit = new FitAddon()
     terminal.loadAddon(fit)
     termRef.current = terminal
     fitRef.current = fit
-    if (terminalRef.current) {
-      terminal.open(terminalRef.current)
+    const host = terminalRef.current
+    if (host) {
+      terminal.open(host)
       fit.fit()
     }
 
-    const resize = () => fit.fit()
+    const resize = () => {
+      try {
+        fit.fit()
+      } catch {
+        // Ignore fit while hidden or zero-sized.
+      }
+    }
+    const observer = host ? new ResizeObserver(resize) : undefined
+    if (host) observer?.observe(host)
     window.addEventListener('resize', resize)
     return () => {
+      observer?.disconnect()
       window.removeEventListener('resize', resize)
       cleanupRef.current?.()
+      cleanupRef.current = undefined
       terminal.dispose()
+      termRef.current = undefined
+      fitRef.current = undefined
     }
-  }, [colorScheme])
-
-  const disconnect = useCallback(() => {
-    cleanupRef.current?.()
-    cleanupRef.current = undefined
-    setConnected(false)
-    setStatus('disconnected')
   }, [])
 
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.theme = terminalTheme(colorScheme)
+  }, [colorScheme])
+
   const connect = useCallback(async () => {
-    const term = termRef.current
-    if (!term) return
-    if (disabled || blocked) {
-      setStatus(disabled ? 'select an online device first' : busyMessage(busy!))
-      return
-    }
-    const terminal = term
-    disconnect()
+    const terminal = termRef.current
+    if (!terminal) return
+    if (disabled || blocked || !devicePublicKey) return
+
+    cleanupRef.current?.()
+    cleanupRef.current = undefined
     terminal.reset()
-    terminal.writeln('Opening encrypted device terminal...')
-    setStatus('opening')
+    try {
+      fitRef.current?.fit()
+    } catch {}
+    setState('opening')
+    setErrorMessage('')
+    setHasOutput(false)
 
     try {
-      if (!devicePublicKey) throw new Error('select a device first')
       const sessionId = crypto.randomUUID().replaceAll('-', '')
       const deviceKey = devicePublicKey
       const stream = new ByteStream(sessionId, TERMINAL_STREAM, async (payload) => {
-        if (!(await client.sendEvent(deviceKey, 'terminal', payload))) throw new Error('terminal transport disconnected')
+        if (!(await client.sendEvent(deviceKey, 'terminal', payload))) throw new Error('Terminal transport disconnected')
       })
       let inputDispose: { dispose: () => void } | undefined
       let resizeDispose: { dispose: () => void } | undefined
@@ -108,19 +128,18 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
         if (message.action === 'opened') resolveOpened?.()
         else if (message.action === 'data' && message.data) {
           const data = fromBase64(message.data)
+          setHasOutput(true)
           terminal.write(data, () => stream.consumed(data.length))
         } else if (message.action === 'ack') stream.acknowledged(message.bytes)
         else if (message.action === 'error') {
-          const error = new Error(message.error || 'terminal error')
+          const error = new Error(message.error || 'Terminal error')
           rejectOpened?.(error)
-          terminal.writeln(`\r\n${error.message}`)
-          setStatus(error.message)
-          setConnected(false)
+          setErrorMessage(error.message)
+          setState('error')
           cleanupSession?.(false)
         } else if (message.action === 'close') {
-          terminal.writeln('\r\nTerminal closed.')
-          setStatus('closed')
-          setConnected(false)
+          setErrorMessage('')
+          setState('closed')
           cleanupSession?.(false)
         }
       })
@@ -137,42 +156,37 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
       cleanupRef.current = cleanup
 
       const sent = await client.sendEvent(devicePublicKey, 'terminal', { action: 'open', sessionId, cols: terminal.cols || 80, rows: terminal.rows || 24 })
-      if (!sent) throw new Error('Device transport is not connected')
-      const timer = setTimeout(() => rejectOpened?.(new Error('terminal open timed out')), 10000)
+      if (!sent) throw new Error('Device is not connected')
+      const timer = setTimeout(() => rejectOpened?.(new Error('Terminal timed out')), 10000)
       await opened.finally(() => clearTimeout(timer))
 
       inputDispose = terminal.onData((data) => {
         writeChain = writeChain.then(() => stream.write(new TextEncoder().encode(data)))
         writeChain.catch((error) => {
-          terminal.writeln(`\r\n${error instanceof Error ? error.message : String(error)}`)
           cleanup(false)
-          setConnected(false)
-          setStatus('disconnected')
+          setErrorMessage(error instanceof Error ? error.message : String(error))
+          setState('error')
         })
       })
       resizeDispose = terminal.onResize(({ cols, rows }) => {
         void client.sendEvent(devicePublicKey, 'terminal', { action: 'resize', sessionId, cols, rows })
       })
-      setConnected(true)
-      setStatus('connected')
+      setState('connected')
+      terminal.focus()
     } catch (error) {
       cleanupRef.current?.()
       cleanupRef.current = undefined
-      setConnected(false)
-      const message = error instanceof Error ? error.message : String(error)
-      setStatus(message)
-      term.writeln(`\r\n${message}`)
+      setErrorMessage(error instanceof Error ? error.message : String(error))
+      setState('error')
     }
-  }, [client, devicePublicKey, disabled, disconnect, blocked, busy])
+  }, [client, devicePublicKey, disabled, blocked])
 
   useEffect(() => {
-    if (blocked && connected) {
-      cleanupRef.current?.()
-      cleanupRef.current = undefined
-      setConnected(false)
-      setStatus(busyMessage(busy!))
-    }
-  }, [blocked, connected, busy])
+    if (!blocked || state !== 'connected') return
+    cleanupRef.current?.()
+    cleanupRef.current = undefined
+    setState('closed')
+  }, [blocked, state])
 
   useEffect(() => {
     if (!devicePublicKey || disabled || blocked) return
@@ -181,15 +195,31 @@ export const BrowserSsh = ({ client, disabled, devicePublicKey, busy, terminalEn
     void connect()
   }, [devicePublicKey, disabled, blocked, connect])
 
+  const unavailableMessage = blocked ? busyMessage(busy!) : disabled ? 'Connect to the device to open a terminal.' : ''
+  const showBanner = !unavailableMessage && (state === 'closed' || state === 'error')
+
   return (
-    <section className={`relative -mx-4 -my-4 overflow-hidden bg-[var(--sheet-bg)]`}>
-      <div ref={terminalRef} className="h-[calc(100svh-8rem)] min-h-[28rem] p-3" />
-      {!connected ? (
-        <div className={`absolute inset-0 grid place-items-center bg-[var(--sheet-bg)]`}>
-          <Button variant="primary" className="min-w-40 px-8" onClick={() => void connect()} disabled={disabled || blocked || status === 'opening'}>
-            {status === 'opening' ? 'Connecting…' : 'Connect'}
+    <section className="relative -mx-4 -my-4 flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--sheet-bg)]">
+      <div ref={terminalRef} className={`min-h-[24rem] flex-1 p-3 transition-opacity duration-150 ${unavailableMessage || (state === 'opening' && !hasOutput) ? 'opacity-0' : 'opacity-100'}`} />
+      {unavailableMessage ? (
+        <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-[var(--sheet-muted)]" role="status">
+          {unavailableMessage}
+        </div>
+      ) : state === 'opening' && !hasOutput ? (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-[var(--sheet-muted)]" role="status">
+          <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+          Opening terminal…
+        </div>
+      ) : null}
+      {showBanner ? (
+        <div className="flex items-center justify-between gap-3 border-t border-[var(--sheet-border)] bg-[var(--sheet-panel)] px-4 py-2.5 text-sm">
+          <span className={state === 'error' ? 'text-[var(--sheet-danger-text)]' : 'text-[var(--sheet-muted)]'} role={state === 'error' ? 'alert' : 'status'}>
+            {state === 'error' ? errorMessage || 'Terminal disconnected.' : 'Terminal session ended.'}
+          </span>
+          <Button variant="secondary" className="min-h-9 shrink-0 px-3 text-sm" onClick={() => void connect()}>
+            <RotateCw size={14} aria-hidden="true" />
+            Reconnect
           </Button>
-          {status !== 'disconnected' || blocked ? <p className="max-w-sm px-4 text-center text-sm text-[var(--sheet-muted)]">{blocked ? busyMessage(busy!) : status}</p> : null}
         </div>
       ) : null}
     </section>

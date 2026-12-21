@@ -16,5 +16,6 @@ dist/
 .DS_Store
 /android/
 /ios/
+/ios-xtool/
 /store/google-play/Pasted image*.png
 __pycache__/
