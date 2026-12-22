@@ -1,4 +1,11 @@
 android {
+    buildFeatures {
+        buildConfig true
+    }
+    defaultConfig {
+        def carCamera = providers.gradleProperty('asiusCarCamera').map { it.toBoolean() }.getOrElse(true)
+        buildConfigField 'boolean', 'CAR_CAMERA', carCamera.toString()
+    }
     buildTypes {
         release {
             minifyEnabled true

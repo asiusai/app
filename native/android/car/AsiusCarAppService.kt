@@ -196,13 +196,13 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
         }
     }.build()
     /** Camera shows the device's live video in place of the map; Map returns. A round icon button, like Google Maps' buttons. */
-    private fun cameraAction() = if (!controller.initialized || controller.demoMode) null else Action.Builder()
+    private fun cameraAction() = if (!ai.asius.app.BuildConfig.CAR_CAMERA || !controller.initialized || controller.demoMode) null else Action.Builder()
         .setFlags(Action.FLAG_IS_PERSISTENT)
         .setIcon(icon(if (live == null) ai.asius.app.R.drawable.ic_car_camera else ai.asius.app.R.drawable.ic_car_map))
         .setOnClickListener { if (live == null) startVideo() else stopVideo() }.build()
     private var live: CarLiveVideo? = null
     private fun startVideo() {
-        if (live != null) return
+        if (!ai.asius.app.BuildConfig.CAR_CAMERA || live != null) return
         val video = CarLiveVideo(carContext, controller.core, controller.peer) { map.draw() }
         live = video
         map.showVideo(video)

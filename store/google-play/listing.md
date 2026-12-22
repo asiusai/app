@@ -44,15 +44,13 @@ Use these instructions in Play Console's Sign in details after uploading the upd
 
 1. No username, password, account, QR code, or Asius hardware is required for either demo.
 2. On the phone welcome screen, select **Try a demo** for status, camera footage, recordings, and simulated controls.
-3. Open Asius in Android Auto. On a new installation, select **Try a demo** directly on the car screen.
-4. With a saved device, open Android Auto **Settings > Try a demo** while parked.
-5. Select Search. Choose a recent destination, such as **Seaplane Harbour**, or search for another destination.
-6. Navigation starts immediately, with a moving position, turn instructions, arrival estimates, and simulated speed.
-7. Use **Settings > Use km/h** to change units. Use **End route** to stop navigation.
-8. If notifications are disabled, select **Settings > Enable navigation notifications** while safely parked and grant permission on the phone.
-9. Select **Settings > Exit demo** while parked to return to the selected device.
+3. Open Asius in Android Auto. On a new installation, select **Try a demo** directly on the car screen (or use Android Auto's `AUTO_DRIVE` command).
+4. Select the search icon. Choose a recent destination, such as **Tartu Town Hall Square**, or search for another destination.
+5. Navigation starts immediately, with a moving position, turn instructions, arrival estimates, and simulated speed.
+6. Use the driving personality icon button to cycle between Relaxed, Standard, and Aggressive. Use the trip card close (`X`) button to stop navigation.
+7. Select **Exit demo** on the Home action strip to return to the unpaired screen.
 
-Both demos use normal destination search and driving routes. Their simulated position starts in Tallinn and follows the selected route.
+Both demos use normal destination search and driving routes. Their simulated position starts in Tartu and follows the selected route.
 Internet is required for search, routes, demo videos and logs, and uncached map tiles.
 On the phone, open **Settings > Developer > Parameters**, search **DemoDriving**, switch it off, and save.
 This enables parked operations: software updates, SSH settings, terminal initialization, lighting, and resetting terms and training.

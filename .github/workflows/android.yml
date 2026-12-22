@@ -207,8 +207,8 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          ./gradlew bundleRelease -PasiusSplitApks=false
-          ./gradlew assembleRelease
+          ./gradlew bundleRelease -PasiusSplitApks=false -PasiusCarCamera=false
+          ./gradlew assembleRelease -PasiusCarCamera=true
 
       - name: Verify and collect release files
         env:
@@ -218,6 +218,11 @@ jobs:
           bundle=android/app/build/outputs/bundle/release/app-release.aab
           jarsigner -verify "$bundle" | tee /tmp/asius-jarsigner-output
           grep -q "jar verified" /tmp/asius-jarsigner-output
+          ! unzip -l "$bundle" | grep -q "ic_car_camera"
+          aab_dex=$(mktemp -d)
+          unzip -q -o "$bundle" 'base/dex/*.dex' -d "$aab_dex"
+          ! grep -aq "Connecting camera" "$aab_dex"/base/dex/*.dex
+          rm -rf "$aab_dex"
           mkdir -p dist/android
           cp "$bundle" "dist/android/asius-${VERSION_NAME}-${VERSION_CODE}.aab"
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do
