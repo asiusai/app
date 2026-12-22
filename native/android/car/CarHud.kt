@@ -2,6 +2,7 @@ package ai.asius.app.car
 
 import ai.asius.app.core.CarDriverState
 import ai.asius.app.core.CarDrivingTone
+import ai.asius.app.core.CarHudLayout
 import android.content.Context
 import android.graphics.*
 import android.os.Build
@@ -19,19 +20,19 @@ class CarHud(context: Context) {
     private val bold = weight(800)
     private val semibold = weight(650)
 
-    /** [area] is the host's visible map area in surface pixels; the border follows the whole surface. */
+    /** [area] is the host's stable map area in surface pixels; the border follows the whole surface. */
     fun draw(canvas: Canvas, state: CarHudState, width: Int, height: Int, area: Rect, density: Float) {
         canvas.save(); canvas.scale(density, density)
         val w = width / density; val h = height / density
         val left = area.left / density; val top = area.top / density; val right = area.right / density; val bottom = area.bottom / density
-        // Android Auto's own buttons and cards keep a 16 dp gutter to the screen edge; the right side uses the same edge,
-        // so nothing moves when the host's reported free area changes. Top right, stacked 12 dp apart: driver monitoring,
-        // the speed pill under it, then a status.
-        val edge = 16f
-        var y = edge
-        state.driver?.let { drawDriver(canvas, it, w - edge - 34f, y + 34f); y += 68f + 12f }
-        if (state.speed != null) { drawSpeed(canvas, state, w - edge, y + 56f); y += 56f + 12f }
-        state.status?.let { if (y > edge) drawStatus(canvas, it, null, w - edge, y) else drawStatus(canvas, it, (left + w - edge) / 2, w - edge, edge) }
+        val layout = CarHudLayout.compute(w, h, left, top, right, bottom)
+        var y = layout.safeTop
+        state.driver?.let { drawDriver(canvas, it, layout.safeRight - layout.driverRadius, y + layout.driverRadius, layout.driverRadius); y += layout.driverRadius * 2 + layout.gap }
+        if (state.speed != null) { drawSpeed(canvas, state, layout.safeRight, y + layout.pillHeight, layout.pillHeight, layout.scale); y += layout.pillHeight + layout.gap }
+        state.status?.let {
+            val center = if (y > layout.safeTop) null else (layout.safeLeft + layout.safeRight) / 2
+            drawStatus(canvas, it, center, layout.safeLeft, layout.safeRight, y, layout.pillHeight, layout.scale, layout.maxStatusWidth)
+        }
         drawBorder(canvas, state.tone, w, h)
         canvas.restore()
     }
@@ -40,27 +41,26 @@ class CarHud(context: Context) {
      * Speed as Google Maps shows it on Android Auto (Car App templates have no speed component): a pill on the host's button surface
      * with the speed and its unit, and the road speed limit sign over the pill's left end. The pill ends at [right] and [bottom].
      */
-    private fun drawSpeed(canvas: Canvas, state: CarHudState, right: Float, bottom: Float) {
+    private fun drawSpeed(canvas: Canvas, state: CarHudState, right: Float, bottom: Float, height: Float, scale: Float) {
         val speed = state.speed ?: return
         val unit = if (state.metric) "km/h" else "mph"
         paint.reset(); paint.isAntiAlias = true
         // Paint.reset() keeps the text alignment, so set it every time.
         paint.textAlign = Paint.Align.CENTER
-        paint.typeface = bold; paint.textSize = 26f
+        paint.typeface = bold; paint.textSize = 26f * scale
         val speedWidth = paint.measureText(speed.toString())
-        paint.typeface = semibold; paint.textSize = 12f
+        paint.typeface = semibold; paint.textSize = 12f * scale
         val textWidth = maxOf(speedWidth, paint.measureText(unit))
-        val height = 56f
         val sign = if (state.limit != null) height else 0f
-        val left = right - maxOf(height, sign + textWidth + 32f)
+        val left = right - maxOf(height, sign + textWidth + 32f * scale)
         val top = bottom - height
         button(canvas, RectF(if (state.limit != null) left + height / 2 else left, top, right, bottom), height / 2)
         val cx = (left + sign + right) / 2
         paint.reset(); paint.isAntiAlias = true; paint.textAlign = Paint.Align.CENTER
-        paint.typeface = bold; paint.textSize = 26f; paint.color = Color.WHITE
-        canvas.drawText(speed.toString(), cx, top + 30f, paint)
-        paint.typeface = semibold; paint.textSize = 12f; paint.color = Color.rgb(0xbd, 0xc1, 0xc6)
-        canvas.drawText(unit, cx, top + 46f, paint)
+        paint.typeface = bold; paint.textSize = 26f * scale; paint.color = Color.WHITE
+        canvas.drawText(speed.toString(), cx, top + 30f * scale, paint)
+        paint.typeface = semibold; paint.textSize = 12f * scale; paint.color = Color.rgb(0xbd, 0xc1, 0xc6)
+        canvas.drawText(unit, cx, top + 46f * scale, paint)
         paint.textAlign = Paint.Align.LEFT
         state.limit?.let { drawSign(canvas, it, left, bottom, height / 2) }
     }
@@ -81,10 +81,11 @@ class CarHud(context: Context) {
     }
 
     /** openpilot's driver icon in an Android Auto round button: the cone follows the head and turns orange, then red, as attention drops. */
-    private fun drawDriver(canvas: Canvas, driver: CarDriverState, cx: Float, cy: Float) {
-        button(canvas, RectF(cx - 34f, cy - 34f, cx + 34f, cy + 34f), 34f)
+    private fun drawDriver(canvas: Canvas, driver: CarDriverState, cx: Float, cy: Float, radius: Float) {
+        button(canvas, RectF(cx - radius, cy - radius, cx + radius, cy + radius), radius)
         paint.reset(); paint.isAntiAlias = true; paint.isFilterBitmap = true
-        val inner = RectF(cx - 25f, cy - 25f, cx + 25f, cy + 25f)
+        val inset = radius * (25f / 34f)
+        val inner = RectF(cx - inset, cy - inset, cx + inset, cy + inset)
         // Without a face, a dimmed driver, as the app shows no cone.
         if (!driver.face) { paint.alpha = 0x66; canvas.drawBitmap(person, null, inner, paint); return }
         canvas.drawBitmap(person, null, inner, paint)
@@ -105,22 +106,32 @@ class CarHud(context: Context) {
         paint.style = Paint.Style.FILL
     }
 
-    /** A label on Android Auto's button surface, 56 dp tall and fully rounded. */
-    private fun pill(canvas: Canvas, left: Float, top: Float, width: Float) {
+    /** A label on Android Auto's button surface, fully rounded. */
+    private fun pill(canvas: Canvas, left: Float, top: Float, width: Float, height: Float) {
         val typeface = paint.typeface; val size = paint.textSize; val align = paint.textAlign
-        button(canvas, RectF(left, top, left + width, top + 56f), 28f)
+        button(canvas, RectF(left, top, left + width, top + height), height / 2)
         paint.typeface = typeface; paint.textSize = size; paint.textAlign = align
     }
 
+    private fun fitLabel(label: String, maxTextWidth: Float): String {
+        if (paint.measureText(label) <= maxTextWidth) return label
+        val ellipsis = "…"
+        val budget = (maxTextWidth - paint.measureText(ellipsis)).coerceAtLeast(0f)
+        val count = paint.breakText(label, true, budget, null)
+        return if (count <= 0) ellipsis else label.substring(0, count).trimEnd() + ellipsis
+    }
+
     /** A status label, centered at [centerX], or right-aligned at [right] when [centerX] is null. */
-    private fun drawStatus(canvas: Canvas, label: String, centerX: Float?, right: Float, top: Float) {
+    private fun drawStatus(canvas: Canvas, label: String, centerX: Float?, leftBound: Float, right: Float, top: Float, height: Float, scale: Float, maxWidth: Float) {
         paint.reset(); paint.isAntiAlias = true
-        paint.typeface = semibold; paint.textSize = 22f; paint.textAlign = Paint.Align.CENTER
-        val width = paint.measureText(label) + 48f
-        val cx = centerX ?: (right - width / 2)
-        pill(canvas, cx - width / 2, top, width)
+        paint.typeface = semibold; paint.textSize = 22f * scale; paint.textAlign = Paint.Align.CENTER
+        val horizontalPadding = 48f * scale
+        val shown = fitLabel(label, (maxWidth - horizontalPadding).coerceAtLeast(24f))
+        val width = minOf(maxWidth, paint.measureText(shown) + horizontalPadding)
+        val pillLeft = ((centerX ?: (right - width / 2)) - width / 2).coerceIn(leftBound, maxOf(leftBound, right - width))
+        pill(canvas, pillLeft, top, width, height)
         paint.color = Color.WHITE
-        canvas.drawText(label, cx, top + 28f - (paint.ascent() + paint.descent()) / 2, paint)
+        canvas.drawText(shown, pillLeft + width / 2, top + height / 2 - (paint.ascent() + paint.descent()) / 2, paint)
         paint.textAlign = Paint.Align.LEFT
     }
 

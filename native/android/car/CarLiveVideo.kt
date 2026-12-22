@@ -1,5 +1,6 @@
 package ai.asius.app.car
 
+import ai.asius.app.core.CarLiveVideoPolicy
 import ai.asius.app.core.DeviceSession
 import ai.asius.app.core.LiveVideoSignal
 import android.content.Context
@@ -54,21 +55,30 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
     @Volatile private var lastFrameAt = 0L
     private var answeredAt = 0L
     private var switchedAt = 0L
+    private var retryAttempts = 0
+    private val retry = Runnable { if (!closed) restart() }
     private val forward = VideoSink { frame ->
         lastFrameAt = SystemClock.elapsedRealtime()
-        if (!receiving) { receiving = true; report(null) }
+        if (!receiving) { receiving = true; retryAttempts = 0; report(null) }
         sink?.onFrame(frame)
     }
 
     private fun report(message: String?) = main.post { if (!closed) { status = message; onChange() } }
 
+    private fun scheduleRetry() {
+        if (closed) return
+        main.removeCallbacks(retry)
+        main.postDelayed(retry, CarLiveVideoPolicy.retryDelayMs(retryAttempts++))
+    }
+
     fun start() {
         testSource?.let { it(this); return }
+        main.removeCallbacks(retry)
         scope.launch {
             try {
                 val network = context.getSystemService(ConnectivityManager::class.java)
                 val online = network.getNetworkCapabilities(network.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-                val servers = LiveVideoSignal.iceServers(session.call(peer, "prepareLive", JSONObject().put("phoneOnline", online), 12000))
+                val servers = LiveVideoSignal.iceServers(session.call(peer, "prepareLive", JSONObject().put("phoneOnline", online), CarLiveVideoPolicy.PREPARE_LIVE_TIMEOUT_MS))
                 if (closed) return@launch
                 initialize(context)
                 val factory = PeerConnectionFactory.builder().setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
@@ -102,8 +112,10 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                report(e.message ?: "Camera unavailable")
-                disconnect()
+                val message = e.message ?: "Camera unavailable"
+                report(message)
+                disconnect(clearFrame = true)
+                if (CarLiveVideoPolicy.isRetryableError(message)) scheduleRetry()
             }
         }
     }
@@ -116,15 +128,20 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
     }
 
     /**
-     * As in the app's live view: a stream without frames for 5 s starts again. A parked device encodes only the camera it started
-     * with, so a camera switch freezes the video; then the stream starts again after 2.5 s and asks for the new camera directly.
+     * As in the app's live view: a stream without frames for 5 s starts again (12 s for the initial cellular handshake).
+     * A parked device encodes only the camera it started with, so a camera switch freezes the video; then the stream starts
+     * again after 2.5 s and asks for the new camera directly.
      */
     private val watchdog: Runnable = Runnable {
         if (closed || connection == null || answeredAt == 0L) return@Runnable
         val now = SystemClock.elapsedRealtime()
         val switching = switchedAt > answeredAt && lastFrameAt < switchedAt + 500
         val since = maxOf(lastFrameAt, answeredAt, switchedAt)
-        if (now - since > if (switching) 2500 else 5000) restart() else main.postDelayed(watchdog, 1000)
+        val timeout = CarLiveVideoPolicy.watchdogTimeoutMs(receiving, switching)
+        if (now - since > timeout) {
+            if (!switching) (sink as? CarVideoRenderer)?.clearFrame()
+            restart()
+        } else main.postDelayed(watchdog, 1000)
     }
 
     private fun restart() {
@@ -165,7 +182,10 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
             when (state) {
                 PeerConnection.PeerConnectionState.DISCONNECTED -> report("Reconnecting camera")
-                PeerConnection.PeerConnectionState.FAILED -> { report("Camera connection failed"); main.post { disconnect() } }
+                PeerConnection.PeerConnectionState.FAILED -> {
+                    report("Camera connection failed")
+                    main.post { disconnect(clearFrame = true); scheduleRetry() }
+                }
                 PeerConnection.PeerConnectionState.CONNECTED -> if (receiving) report(null)
                 else -> {}
             }
@@ -210,10 +230,11 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
     }
 
     /** Stop the stream. The status stays for the driving display. */
-    private fun disconnect(releaseEgl: Boolean = false) {
+    private fun disconnect(releaseEgl: Boolean = false, clearFrame: Boolean = false) {
         val pc = connection; val channel = channel; val factory = factory
         connection = null; this.channel = null; this.factory = null; receiving = false; state = null; answeredAt = 0L
         main.removeCallbacks(requestState); main.removeCallbacks(stateTimeout); main.removeCallbacks(watchdog)
+        if (clearFrame) (sink as? CarVideoRenderer)?.clearFrame()
         // Closing waits for WebRTC threads. Keep it off the main thread.
         Thread {
             channel?.unregisterObserver(); channel?.dispose()
@@ -227,6 +248,7 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
     fun close() {
         if (closed) return
         closed = true; sink = null
+        main.removeCallbacks(retry)
         scope.cancel()
         disconnect(releaseEgl = true)
     }

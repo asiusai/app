@@ -9,7 +9,7 @@ export class VideoPreparationError extends Error {}
 export async function getIceServers(client: AppClient, device: string): Promise<RTCIceServer[]> {
   let raw: unknown
   try {
-    raw = await client.callMethod(device, 'prepareLive', { phoneOnline: globalThis.navigator?.onLine !== false }, 12000)
+    raw = await client.callMethod(device, 'prepareLive', { phoneOnline: globalThis.navigator?.onLine !== false }, 20000)
   } catch (error) {
     if (error instanceof ZodError) throw new VideoPreparationError('Invalid video setup response. Update the device and retry.')
     throw error

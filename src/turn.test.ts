@@ -21,9 +21,9 @@ test('asks each device to prepare every new stream without direct API access or 
   await getIceServers(client, 'second')
   await getIceServers(client, 'first')
   expect(calls).toEqual([
-    ['first', 'prepareLive', { phoneOnline: true }, 12000],
-    ['second', 'prepareLive', { phoneOnline: true }, 12000],
-    ['first', 'prepareLive', { phoneOnline: true }, 12000],
+    ['first', 'prepareLive', { phoneOnline: true }, 20000],
+    ['second', 'prepareLive', { phoneOnline: true }, 20000],
+    ['first', 'prepareLive', { phoneOnline: true }, 20000],
   ])
 })
 

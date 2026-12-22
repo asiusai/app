@@ -75,6 +75,18 @@ class CarVideoRenderer(private val shared: EglBase.Context, private val surface:
 
     fun setOverlay(bitmap: Bitmap) = handler.post { hud.bitmap = bitmap; hud.changed = true; render() }
 
+    /** Clear a stale frozen video frame and its lane overlay when the stream fails or stalls. */
+    fun clearFrame() {
+        if (released.get()) return
+        handler.post {
+            shown?.release(); shown = null
+            latest.getAndSet(null)?.release()
+            model.bitmap = null
+            frameWidth = 0; frameHeight = 0
+            render()
+        }
+    }
+
     /** Draw the lane overlay into a free buffer, or clear it with null. Skips while the previous one is not uploaded yet. */
     fun drawModel(draw: ((Canvas) -> Unit)?) {
         if (released.get()) return
