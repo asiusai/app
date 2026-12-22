@@ -38,6 +38,12 @@ if (versionCodeSource !== undefined && versionName !== undefined) {
   await writeFile(buildGradlePath, buildGradle)
 }
 
+const variablesPath = new URL('../android/variables.gradle', import.meta.url)
+let variables = await readFile(variablesPath, 'utf8')
+if (!/^\s*minSdkVersion\s*=\s*\d+\s*$/m.test(variables)) throw new Error('Android minSdkVersion setting is missing')
+variables = variables.replace(/^(\s*minSdkVersion\s*=\s*)\d+(\s*)$/m, '$133$2')
+await writeFile(variablesPath, variables)
+
 const stringsPath = new URL('../android/app/src/main/res/values/strings.xml', import.meta.url)
 const stringsSource = await readFile(stringsPath, 'utf8')
 const labels = ['app_name', 'title_activity_main']
@@ -183,13 +189,10 @@ const permissions = `${permissionMarker}
     <!-- Pairing uses the companion device picker, which can reset a stale bond. -->
     <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
 
-    <!-- BLE scans are used only to discover Asius devices, never to derive location. -->
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
+    <!-- BLE scans discover Asius devices only, never location (Android 13+, API 33+). -->
     <uses-permission
         android:name="android.permission.BLUETOOTH_SCAN"
-        android:usesPermissionFlags="neverForLocation"
-        tools:targetApi="s" />`
+        android:usesPermissionFlags="neverForLocation" />`
 
 const permissionsSection = / {4}<!-- Permissions -->[\s\S]*\n<\/manifest>\s*$/
 if (!permissionsSection.test(manifest)) throw new Error('Android permissions section is malformed')

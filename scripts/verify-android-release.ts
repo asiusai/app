@@ -24,6 +24,10 @@ if (/^assets\/public\/demo-.*\.(mp4|zst)$/m.test(entries)) throw new Error('Nati
 for (const permission of ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_CONNECTED_DEVICE', 'POST_NOTIFICATIONS']) {
   if (!badging.includes(`uses-permission: name='android.permission.${permission}'`)) throw new Error(`Connection notification permission missing: ${permission}`)
 }
+if (!badging.includes("sdkVersion:'33'")) throw new Error('Expected Android minSdkVersion 33 (Android 13+)')
+for (const forbidden of ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_BACKGROUND_LOCATION']) {
+  if (badging.includes(`android.permission.${forbidden}`)) throw new Error(`Unexpected location permission in release APK: ${forbidden}`)
+}
 for (const [variable, attribute] of [
   ['VERSION_CODE', 'versionCode'],
   ['VERSION_NAME', 'versionName'],

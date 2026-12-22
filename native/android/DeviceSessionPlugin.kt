@@ -31,7 +31,6 @@ import org.json.JSONObject
 
 @CapacitorPlugin(name = "DeviceSession", permissions = [
     Permission(alias = "bluetooth", strings = [Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT]),
-    Permission(alias = "legacyBluetooth", strings = [Manifest.permission.ACCESS_FINE_LOCATION])
 ])
 class DeviceSessionPlugin : Plugin() {
     private lateinit var session: DeviceSession
@@ -93,13 +92,11 @@ class DeviceSessionPlugin : Plugin() {
     @PluginMethod fun forget(call: PluginCall) = run(call) { checkIdentity(call); session.forget(call.getString("peer") ?: ""); null }
     @PluginMethod fun close(call: PluginCall) = run(call) { checkIdentity(call); session.close(call.getString("kind")); null }
     @PluginMethod fun connectBluetooth(call: PluginCall) {
-        val permission = if (Build.VERSION.SDK_INT >= 31) "bluetooth" else "legacyBluetooth"
-        if (getPermissionState(permission) != PermissionState.GRANTED) requestPermissionForAlias(permission, call, "bluetoothPermission")
+        if (getPermissionState("bluetooth") != PermissionState.GRANTED) requestPermissionForAlias("bluetooth", call, "bluetoothPermission")
         else bluetoothPermission(call)
     }
     @PermissionCallback private fun bluetoothPermission(call: PluginCall) {
-        val permission = if (Build.VERSION.SDK_INT >= 31) "bluetooth" else "legacyBluetooth"
-        if (getPermissionState(permission) != PermissionState.GRANTED) { call.reject("Allow Nearby devices permission to connect Bluetooth."); return }
+        if (getPermissionState("bluetooth") != PermissionState.GRANTED) { call.reject("Allow Nearby devices permission to connect Bluetooth."); return }
         activity.runOnUiThread {
             try {
                 checkIdentity(call)

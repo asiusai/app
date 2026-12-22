@@ -29,7 +29,6 @@ import kotlinx.coroutines.*
 /** Request a device-local network without routing the app's internet traffic through it. */
 @CapacitorPlugin(name = "LocalVideoWifi", permissions = [
     Permission(alias = "nearbyWifi", strings = [Manifest.permission.NEARBY_WIFI_DEVICES]),
-    Permission(alias = "legacyWifi", strings = [Manifest.permission.ACCESS_FINE_LOCATION])
 ])
 class LocalVideoWifiPlugin : Plugin() {
     private val handler = Handler(Looper.getMainLooper())
@@ -46,27 +45,19 @@ class LocalVideoWifiPlugin : Plugin() {
     private val manager get() = context.getSystemService(ConnectivityManager::class.java) ?: error("Network service is unavailable")
 
     @PluginMethod fun connect(call: PluginCall) { handler.post {
-        if (Build.VERSION.SDK_INT < 29) { call.reject("Local video Wi-Fi requires Android 10 or later."); return@post }
         if (releaseConnection != null || callback != null) { call.reject("Local video Wi-Fi is already starting"); return@post }
         session = call.getString("session")
         pending = call
         releaseConnection = ai.asius.app.core.DeviceSession.get(context).holdConnection()
         deadline = Runnable { release("Local video Wi-Fi approval timed out") }
         handler.postDelayed(deadline!!, 60000)
-        val permission = if (Build.VERSION.SDK_INT >= 33) "nearbyWifi" else "legacyWifi"
-        if (getPermissionState(permission) != PermissionState.GRANTED) requestPermissionForAlias(permission, call, "wifiPermission")
+        if (getPermissionState("nearbyWifi") != PermissionState.GRANTED) requestPermissionForAlias("nearbyWifi", call, "wifiPermission")
         else wifiPermission(call)
     } }
 
     @PermissionCallback private fun wifiPermission(call: PluginCall) {
-        val permission = if (Build.VERSION.SDK_INT >= 33) "nearbyWifi" else "legacyWifi"
-        if (getPermissionState(permission) != PermissionState.GRANTED) { handler.post { if (pending === call) release("Allow Nearby Wi-Fi permission to view local video.") }; return }
+        if (getPermissionState("nearbyWifi") != PermissionState.GRANTED) { handler.post { if (pending === call) release("Allow Nearby Wi-Fi permission to view local video.") }; return }
         handler.post {
-            if (Build.VERSION.SDK_INT < 29) {
-                if (pending === call) release("Local video Wi-Fi requires Android 10 or later.")
-                else { releaseConnection?.invoke(); releaseConnection = null; call.reject("Local video Wi-Fi requires Android 10 or later.") }
-                return@post
-            }
             try {
                 check(call.getString("session") !in cancelled) { "Local video closed" }
                 check(callback == null) { "A local video Wi-Fi connection is already open" }
