@@ -27,6 +27,7 @@ type LiveState = {
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
 const bool = (value: unknown) => value === true || value === 1 || value === '1'
 const percent = (value: unknown) => {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return undefined
   const number = Number(value)
   return Number.isFinite(number) ? Math.max(0, Math.min(100, Math.round(number))) : undefined
 }
@@ -46,7 +47,11 @@ export const softwareUpdateActive = (softwareUpdate: Record<string, unknown>) =>
 export const softwareUpdateChecked = (softwareUpdate: Record<string, unknown>) =>
   [softwareUpdate.UpdaterLastFetchTime, softwareUpdate.LastUpdateTime].some((value) => value !== undefined && value !== null && value !== '')
 
-export const softwareUpdateProgress = (softwareUpdate: Record<string, unknown>) => (softwareUpdateActive(softwareUpdate) ? percent(softwareUpdate.UpdaterProgress) : undefined)
+export const softwareUpdateProgress = (softwareUpdate: Record<string, unknown>) => {
+  if (!softwareUpdateActive(softwareUpdate)) return undefined
+  const value = percent(softwareUpdate.UpdaterProgress)
+  return value !== undefined && value > 0 ? value : undefined
+}
 
 type StatusInput = {
   connected: boolean

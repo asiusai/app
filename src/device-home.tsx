@@ -1,6 +1,6 @@
 import { DrivingPersonality } from './driving-personality.tsx'
 import { Bluetooth, BluetoothOff, CircleAlert, Mic, OctagonAlert, Route, Settings, Share2, TriangleAlert, Wifi } from 'lucide-react'
-import { getDeviceNotices, softwareUpdateChecked, softwareUpdateProgress, type getDeviceStatus } from './device-status.ts'
+import { getDeviceNotices, softwareUpdateActive, softwareUpdateChecked, softwareUpdateProgress, type getDeviceStatus } from './device-status.ts'
 import { brandLogo, carBrand, carDisplayName, savedCar, type DeviceCar } from './car-brands.ts'
 import { describeSoftwareError } from './software-errors.ts'
 import type { DeviceFeatures } from './device-capabilities.ts'
@@ -137,6 +137,7 @@ function DeviceInfoCard({ info, live, onOpen }: { info: DeviceHomeInfo; live: bo
   const softwareUpdate = info.softwareUpdate ?? {}
   const updates = !!info.features?.updates
   const showUpdates = info.features ? info.features.show.updates : true
+  const updating = live && updates && softwareUpdateActive(softwareUpdate)
   const progress = live && updates ? softwareUpdateProgress(softwareUpdate) : undefined
   const issue = live && updates ? describeSoftwareError(softwareUpdate.LastUpdateException) : undefined
   const ready = live && updates && enabled(softwareUpdate.UpdateAvailable)
@@ -149,6 +150,8 @@ function DeviceInfoCard({ info, live, onOpen }: { info: DeviceHomeInfo; live: bo
         ? undefined
         : progress !== undefined
           ? { label: `Updating ${progress}%`, tone: 'is-info' }
+          : updating
+            ? { label: 'Updating', tone: 'is-info' }
           : issue && issue.kind !== 'network'
             ? { label: 'Update failed', tone: 'is-error' }
             : ready

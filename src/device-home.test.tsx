@@ -172,8 +172,12 @@ test('Home shows the identified car, installed versions and branch', () => {
   expect(html).not.toContain('<dt>Last check</dt>')
   expect(html).toContain('<dt>Car</dt><dd>Tesla Model 3</dd>')
   expect(render({ ...info, osVersion: undefined })).toContain('<dt>VamOS</dt><dd>Not reported</dd>')
-  info.softwareUpdate.UpdaterProgress = 42
+  info.softwareUpdate.UpdaterProgress = null
   info.softwareUpdate.UpdaterState = 'downloading...'
+  const indeterminateHtml = render(info)
+  expect(indeterminateHtml).toContain('<span class="app-badge is-info">Updating</span>')
+  expect(indeterminateHtml).not.toContain('0%')
+  info.softwareUpdate.UpdaterProgress = 42
   expect(render(info)).toContain('Updating 42%')
 })
 

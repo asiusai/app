@@ -76,7 +76,8 @@ function ProgramCard({ session }: { session: Session }) {
     updateProgress,
   } = settings
   const running = !!stack?.name
-  const updating = showUpdates && (softwareUpdateActive(softwareUpdate) || softwareUpdate.UpdaterState === 'checking...')
+  const checking = showUpdates && String(softwareUpdate.UpdaterState ?? '').toLowerCase().includes('checking')
+  const updating = showUpdates && (softwareUpdateActive(softwareUpdate) || checking)
   const title = stack?.name ?? softwareName(stack) ?? 'Software'
   const versionText = showUpdates && softwareVersion ? `${softwareVersion}${softwareCommit ? ` · ${softwareCommit}` : ''}` : stack?.version || ''
   const subtitle = !deviceHome.connected ? (restarting ? 'Restarting…' : 'Offline') : stack && !running ? (versionText ? `Not running · ${versionText}` : 'Not running') : versionText || (running ? 'Running' : 'Not reported')
@@ -115,14 +116,23 @@ function ProgramCard({ session }: { session: Session }) {
           {badge ? <span className={`app-badge ${badge.tone}`}>{badge.label}</span> : null}
         </div>
 
-        {showUpdates && updateProgress !== undefined ? (
+        {showUpdates && (updating || updateProgress !== undefined) ? (
           <div>
             <div className="mb-2 flex justify-between text-xs text-[var(--sheet-muted)]">
-              <span>Updating software</span>
-              <span>{updateProgress}%</span>
+              <span>{checking ? 'Checking for updates' : 'Updating software'}</span>
+              {updateProgress !== undefined ? <span>{updateProgress}%</span> : null}
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--sheet-raised)]">
-              <div className="h-full rounded-full bg-[var(--sheet-green)] transition-[width]" style={{ width: `${updateProgress}%` }} />
+            <div
+              className="h-1.5 overflow-hidden rounded-full bg-[var(--sheet-raised)]"
+              role="progressbar"
+              aria-label="Software update progress"
+              {...(updateProgress !== undefined ? { 'aria-valuenow': updateProgress, 'aria-valuemin': 0, 'aria-valuemax': 100 } : {})}
+            >
+              {updateProgress !== undefined ? (
+                <div className="h-full rounded-full bg-[var(--sheet-green)] transition-[width]" style={{ width: `${updateProgress}%` }} />
+              ) : (
+                <div className="app-progress-indeterminate h-full rounded-full bg-[var(--sheet-green)]" />
+              )}
             </div>
           </div>
         ) : null}
@@ -272,7 +282,9 @@ function SystemUpdate({ session }: { session: Session }) {
   const updateText = osUpdate ? osUpdateText(osUpdate) : undefined
   const [resetState, setResetState] = useState('')
   const [resetError, setResetError] = useState('')
-  const progress = typeof osUpdate?.progress === 'number' && ['writing', 'verified', 'ready'].includes(osUpdate.state ?? '') ? Math.round(osUpdate.progress) : undefined
+  const rawProgress = typeof osUpdate?.progress === 'number' && ['writing', 'verified', 'ready'].includes(osUpdate.state ?? '') ? Math.round(osUpdate.progress) : undefined
+  const progress = rawProgress !== undefined && rawProgress > 0 ? rawProgress : undefined
+  const writing = osUpdate?.state === 'writing'
   async function factoryReset() {
     const device = session.to
     if (!window.confirm('Factory reset this device? This erases installed software, local recordings, settings, saved networks and SSH keys. All apps lose device access. Pair again after it restarts.')) return
@@ -301,9 +313,18 @@ function SystemUpdate({ session }: { session: Session }) {
           <div className="mt-0.5 truncate text-sm text-[var(--sheet-muted)]">{updateText ?? 'Installed operating system'}</div>
         </div>
       </div>
-      {progress !== undefined && progress < 100 ? (
-        <div className="h-1.5 overflow-hidden rounded-full bg-[var(--sheet-raised)]" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="VamOS update progress">
-          <div className="h-full rounded-full bg-[var(--sheet-green)] transition-[width]" style={{ width: `${progress}%` }} />
+      {(progress !== undefined && progress < 100) || writing ? (
+        <div
+          className="h-1.5 overflow-hidden rounded-full bg-[var(--sheet-raised)]"
+          role="progressbar"
+          aria-label="VamOS update progress"
+          {...(progress !== undefined ? { 'aria-valuenow': progress, 'aria-valuemin': 0, 'aria-valuemax': 100 } : {})}
+        >
+          {progress !== undefined ? (
+            <div className="h-full rounded-full bg-[var(--sheet-green)] transition-[width]" style={{ width: `${progress}%` }} />
+          ) : (
+            <div className="app-progress-indeterminate h-full rounded-full bg-[var(--sheet-green)]" />
+          )}
         </div>
       ) : null}
       {osUpdate?.state === 'failed' && osUpdate.error ? (

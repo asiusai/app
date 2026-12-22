@@ -187,6 +187,10 @@ describe('device status', () => {
   test('reports program update progress without replacing device status', () => {
     const softwareUpdate = { UpdaterState: 'downloading...', UpdaterProgress: 73 }
     expect(softwareUpdateProgress(softwareUpdate)).toBe(73)
+    expect(softwareUpdateProgress({ UpdaterState: 'downloading...', UpdaterProgress: null })).toBeUndefined()
+    expect(softwareUpdateProgress({ UpdaterState: 'downloading...', UpdaterProgress: '' })).toBeUndefined()
+    expect(softwareUpdateProgress({ UpdaterState: 'downloading...', UpdaterProgress: 0 })).toBeUndefined()
+    expect(softwareUpdateProgress({ UpdaterState: 'finalizing update...', UpdaterProgress: null })).toBeUndefined()
     expect(softwareUpdateProgress({ UpdaterState: 'idle', UpdaterProgress: 73 })).toBeUndefined()
     expect(getDeviceStatus({ connected: true, liveState: liveState({ managerState: { processes: [] } }), softwareUpdate, now: 100_000 })).toEqual({ label: 'Offroad', detail: 'Device is ready', tone: 'neutral' })
   })

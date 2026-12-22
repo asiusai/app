@@ -583,6 +583,30 @@ select.settings-input {
       0 0 0 1px var(--sheet-border, #25292a),
       0 16px 40px #0009;
   }
+
+  /* Indeterminate progress line: glides back and forth when no percentage is reported. */
+  .app-progress-indeterminate {
+    width: 33.3333%;
+    animation: app-progress-bounce 1.2s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+}
+
+@keyframes app-progress-bounce {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-progress-indeterminate {
+    width: 100%;
+    animation: none;
+    opacity: 0.6;
+  }
 }
 
 .landing {
