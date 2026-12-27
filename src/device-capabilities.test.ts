@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { deviceFeatures, hasDeviceMethod } from './device-capabilities.ts'
-import { AGENT_METHOD_SCHEMAS, DEVICE_METHODS } from './device-methods.ts'
+import { AGENT_METHOD_SCHEMAS, DEVICE_METHODS, FULL_PERMISSIONS, READ_PERMISSIONS } from './device-methods.ts'
 
 const os = { version: '18.17', methods: Object.keys(AGENT_METHOD_SCHEMAS) }
 
@@ -15,7 +15,7 @@ test('device features stay off until stack registers their methods, while UI vis
     programSettings: false,
     show: { live: true, navigation: true, programSettings: true, parameters: true, telemetry: true, updates: true, drivingHome: true },
   })
-  const empty = deviceFeatures({ role: 'write', os, stack: null })
+  const empty = deviceFeatures({ permissions: FULL_PERMISSIONS, os, stack: null })
   expect(empty).toMatchObject({
     known: true,
     stackInstalled: false,
@@ -25,14 +25,14 @@ test('device features stay off until stack registers their methods, while UI vis
     onboarding: false,
     show: { live: false, navigation: false, programSettings: false, parameters: false, telemetry: false, updates: false, drivingHome: false },
   })
-  const stopped = deviceFeatures({ role: 'write', os, stack: { ...stack, name: null, methods: [] } })
+  const stopped = deviceFeatures({ permissions: FULL_PERMISSIONS, os, stack: { ...stack, name: null, methods: [] } })
   expect(stopped).toMatchObject({
     stackInstalled: true,
     stackRunning: false,
     live: false,
     show: { live: true, navigation: true, programSettings: true, parameters: true, telemetry: true, updates: true, drivingHome: true },
   })
-  const partial = deviceFeatures({ role: 'write', os, stack: { ...stack, name: 'tool', methods: ['getParams', 'setParams'] } })
+  const partial = deviceFeatures({ permissions: FULL_PERMISSIONS, os, stack: { ...stack, name: 'tool', methods: ['getParams', 'setParams'] } })
   expect(partial).toMatchObject({
     stackRunning: true,
     programSettings: true,
@@ -42,16 +42,16 @@ test('device features stay off until stack registers their methods, while UI vis
     drivingHome: false,
     show: { live: false, navigation: false, programSettings: true, parameters: true, telemetry: false, updates: false, drivingHome: false },
   })
-  const noPages = deviceFeatures({ role: 'write', os, stack: { ...stack, name: 'tool', methods: ['setOnboarding'] } })
+  const noPages = deviceFeatures({ permissions: FULL_PERMISSIONS, os, stack: { ...stack, name: 'tool', methods: ['setOnboarding'] } })
   expect(noPages.onboarding).toBe(false)
-  const full = deviceFeatures({ role: 'write', os, stack: { ...stack, name: 'openpilot', methods: Object.keys(DEVICE_METHODS) } })
+  const full = deviceFeatures({ permissions: FULL_PERMISSIONS, os, stack: { ...stack, name: 'openpilot', methods: Object.keys(DEVICE_METHODS) } })
   expect(Object.entries(full).filter(([key]) => key !== 'show').every(([, value]) => value === true)).toBe(true)
   expect(Object.values(full.show).every((value) => value === true)).toBe(true)
 })
 
 test('getCapabilities lists the agent and stack methods', () => {
-  const capabilities = { role: 'write' as const, os, stack: { ...stack, name: 'tool', methods: ['getMessage'] } }
-  const bare = { role: 'write' as const, os, stack: null }
+  const capabilities = { permissions: FULL_PERMISSIONS, os, stack: { ...stack, name: 'tool', methods: ['getMessage'] } }
+  const bare = { permissions: FULL_PERMISSIONS, os, stack: null }
   expect(hasDeviceMethod(bare, 'getNetworkState')).toBe(true)
   expect(hasDeviceMethod(bare, 'installStack')).toBe(true)
   // VamOS settings are device-level: vamosd owns them without an installed stack.
@@ -64,14 +64,14 @@ test('getCapabilities lists the agent and stack methods', () => {
   expect(hasDeviceMethod(undefined, 'getNetworkState')).toBe(false)
 })
 
-test('a read app has no write features', () => {
-  const read = deviceFeatures({ role: 'read', os, stack: { ...stack, name: 'openpilot', methods: ['setNavigationDestination', 'getNavigationRoute'] } })
+test('a read peer has no write features', () => {
+  const read = deviceFeatures({ permissions: READ_PERMISSIONS, os, stack: { ...stack, name: 'openpilot', methods: ['setNavigationDestination', 'getNavigationRoute'] } })
   expect(read.write).toBe(false)
   expect(read.navigation).toBe(true)
-  expect(deviceFeatures({ role: 'write', os, stack }).write).toBe(true)
+  expect(deviceFeatures({ permissions: FULL_PERMISSIONS, os, stack }).write).toBe(true)
 })
 
-test('an agent without roles counts as write, like the device does', () => {
-  expect(AGENT_METHOD_SCHEMAS.getAuthorizedPeers.result.parse({ peers: [{ publicKey: 'a' }] }).peers[0].role).toBe('write')
-  expect(AGENT_METHOD_SCHEMAS.getCapabilities.result.parse({ os, stack: null }).role).toBe('write')
+test('missing permissions default to full permissions', () => {
+  expect(AGENT_METHOD_SCHEMAS.getAuthorizedPeers.result.parse({ peers: [{ publicKey: 'a' }] }).peers[0].permissions).toEqual(FULL_PERMISSIONS)
+  expect(AGENT_METHOD_SCHEMAS.getCapabilities.result.parse({ os, stack: null }).permissions).toEqual(FULL_PERMISSIONS)
 })

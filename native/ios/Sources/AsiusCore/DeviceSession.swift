@@ -60,9 +60,19 @@ import Foundation
     public var savedDevices: [String: String] { devices }
     public var selectedPeer: String { selected }
     public var isActive: Bool { active }
-    private func isStoragePeer(_ peer: String) -> Bool { peers[peer]?["role"] as? String == "storage" }
-    // Only write apps sync the device clock and serve device HTTP requests (VamOS docs/vamosd.md, "Roles").
-    private func hasWriteRole(_ peer: String) -> Bool { peers[peer] != nil && (peers[peer]?["role"] as? String ?? "write") == "write" }
+    private func peerPermissions(_ peer: String) -> SessionObject? { peers[peer]?["permissions"] as? SessionObject }
+    private func isStoragePeer(_ peer: String) -> Bool {
+        if let perms = peerPermissions(peer) {
+            return (perms["read"] as? Bool ?? false) == false && (perms["write"] as? Bool ?? false) == false
+        }
+        return peers[peer]?["role"] as? String == "storage"
+    }
+    // Only write peers sync the device clock and serve device HTTP requests (VamOS docs/vamosd.md, "Permissions").
+    private func hasWriteRole(_ peer: String) -> Bool {
+        guard peers[peer] != nil else { return false }
+        if let perms = peerPermissions(peer) { return perms["write"] as? Bool ?? false }
+        return (peers[peer]?["role"] as? String ?? "write") == "write"
+    }
     private static var uptime: Double { ProcessInfo.processInfo.systemUptime }
     private static var milliseconds: Double { Date().timeIntervalSince1970 * 1000 }
 
@@ -335,10 +345,13 @@ import Foundation
         case "pair-response":
             guard let confirmation = pairings[from], confirmation.kind == kind else { return }
             try require(message["publicKey"] as? String == from, "Pairing identity mismatch")
-            let rawRole = message["role"] as? String
-            let role = (rawRole == "write" || rawRole == "read" || rawRole == "storage") ? rawRole! : "write"
+            let rawPerms = message["permissions"] as? SessionObject
+            let write = rawPerms?["write"] as? Bool ?? true
+            let read = (rawPerms?["read"] as? Bool ?? true) || write
+            let storage = rawPerms?["storage"] as? Bool ?? true
+            let permissions: SessionObject = ["storage": storage, "read": read, "write": write]
             let name = (message["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Device"
-            let peer: SessionObject = ["publicKey": from, "label": name, "deviceType": message["deviceType"] as? String ?? "", "role": role]
+            let peer: SessionObject = ["publicKey": from, "label": name, "deviceType": message["deviceType"] as? String ?? "", "permissions": permissions]
             let old = peers[from]; peers[from] = peer
             do { try persist() } catch { peers[from] = old; confirmation.result.fail(error); throw error }
             confirmation.result.succeed(peer); emit("paired", ["peer": peer])

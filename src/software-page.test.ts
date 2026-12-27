@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { deviceFeatures } from './device-capabilities.ts'
+import { FULL_PERMISSIONS } from './device-methods.ts'
 import { osUpdateText, SoftwareSettings } from './software-page.tsx'
 
 const makeSession = (overrides: { softwareUpdate?: Record<string, unknown>; updateProgress?: number; osUpdate?: { state?: string | null; version?: string | null; progress?: number | null } | null } = {}) =>
@@ -15,7 +16,7 @@ const makeSession = (overrides: { softwareUpdate?: Record<string, unknown>; upda
       osUpdate: overrides.osUpdate ?? null,
       stack: { url: 'https://github.com/asiusai/openpilot', branch: 'master', name: 'openpilot', version: '1.0.1' },
     },
-    features: deviceFeatures({ role: 'write', os: { version: '18.21', methods: [] }, stack: { name: 'openpilot', methods: ['checkSoftwareUpdate', 'downloadSoftwareUpdate', 'installSoftwareUpdate', 'setUpdateBranch'] } }),
+    features: deviceFeatures({ permissions: FULL_PERMISSIONS, os: { version: '18.21', methods: [] }, stack: { name: 'openpilot', methods: ['checkSoftwareUpdate', 'downloadSoftwareUpdate', 'installSoftwareUpdate', 'setUpdateBranch'] } }),
     settings: {
       availableBranches: ['master'],
       softwareUpdate: overrides.softwareUpdate ?? { UpdaterState: 'idle' },

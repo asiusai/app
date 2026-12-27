@@ -12,7 +12,8 @@ import type { AuthService, AuthRequest, AppPeer, AppClientState, TransportKind, 
 import { unwrapAccessKey } from '../storage/crypto.ts'
 import type { AccessDocument } from '../storage/schema.ts'
 import { deviceRpc } from '../device/rpc.ts'
-import { DEVICE_METHODS, type DeviceMethod } from '../device-methods.ts'
+import { DEVICE_METHODS, PeerPermissions, type DeviceMethod } from '../device-methods.ts'
+import { hasWritePermission, isStorageOnlyPeer } from '../access-roles.tsx'
 import { z } from 'zod'
 import { appLabel } from '../app-label.ts'
 import type { DeviceRpcError } from '../device-errors.ts'
@@ -24,7 +25,7 @@ const PairResponse = z.object({
   publicKey: z.string(),
   deviceType: z.string().optional(),
   name: z.string().optional(),
-  role: z.enum(['write', 'read', 'storage']).optional(),
+  permissions: PeerPermissions.optional(),
 })
 const Event = z.object({ type: z.literal('event'), name: z.string(), payload: z.unknown().optional() })
 const WEB_DEVICE_IDLE_MS = 5000
@@ -47,7 +48,7 @@ export class WebAppClient implements AppClient {
     if (!options.relay || (this.options && this.options.relay !== options.relay)) this.close('web')
     this.options = options
     // QR pairing can open the device room before the UI selects that device.
-    if (options.peer && this.peers[options.peer] && this.peers[options.peer].role !== 'storage' && this.relay.connectedTo(options.peer)) {
+    if (options.peer && this.peers[options.peer] && !isStorageOnlyPeer(this.peers[options.peer]) && this.relay.connectedTo(options.peer)) {
       this.webConnectedAt = performance.now()
       this.ontransportchange?.({ kind: 'web', peer: options.peer, connected: true, connecting: false })
     }
@@ -65,7 +66,7 @@ export class WebAppClient implements AppClient {
     const options = this.options
     if (!options) return
     this.checkWebHealth()
-    const storageOnly = !!options.peer && this.peers[options.peer]?.role === 'storage'
+    const storageOnly = !!options.peer && isStorageOnlyPeer(this.peers[options.peer])
     if (options.active && !storageOnly && options.relay && options.peer && !this.transportConnected('web', options.peer) && !this.webConnecting && (typeof navigator === 'undefined' || navigator.onLine)) {
       this.webConnecting = true
       this.ontransportchange?.({ kind: 'web', connected: false, connecting: true })
@@ -84,7 +85,7 @@ export class WebAppClient implements AppClient {
 
   private checkWebHealth = () => {
     const options = this.options
-    if (!options?.active || options.pairing || this.pairing.size || !this.peers[options.peer] || this.peers[options.peer].role === 'storage' || !this.transportConnected('web', options.peer)) {
+    if (!options?.active || options.pairing || this.pairing.size || !this.peers[options.peer] || isStorageOnlyPeer(this.peers[options.peer]) || !this.transportConnected('web', options.peer)) {
       this.webProbe = undefined
       return
     }
@@ -135,7 +136,7 @@ export class WebAppClient implements AppClient {
     readonly identity: WebIdentity,
     peers: Record<string, AppPeer> = {},
   ) {
-    this.peers = Object.fromEntries(Object.entries(peers).map(([publicKey, peer]) => [publicKey, { publicKey, label: peer.label, createdAt: peer.createdAt, deviceType: peer.deviceType, role: peer.role }]))
+    this.peers = Object.fromEntries(Object.entries(peers).map(([publicKey, peer]) => [publicKey, { publicKey, label: peer.label, createdAt: peer.createdAt, deviceType: peer.deviceType, permissions: peer.permissions }]))
     this.listen(relay)
     relay.onclose = (peer) => {
       if (this.webProbe?.peer === peer) this.webProbe = undefined
@@ -165,7 +166,7 @@ export class WebAppClient implements AppClient {
   connect = async (url: string) => {
     if (!url) throw new Error('Relay is disabled. Use the iOS or Android app for Bluetooth.')
     this.relayUrl = url
-    const peer = this.options?.peer && this.peers[this.options.peer]?.role !== 'storage' ? this.options.peer : undefined
+    const peer = this.options?.peer && !isStorageOnlyPeer(this.peers[this.options.peer]) ? this.options.peer : undefined
     await this.relay.connect(url, peer)
     this.webConnectedAt = performance.now()
     this.webActivity.clear()
@@ -284,8 +285,8 @@ export class WebAppClient implements AppClient {
     return api
   }
 
-  /** Only write apps sync the device clock and serve device HTTP requests (VamOS docs/vamosd.md, "Roles"). */
-  private hasWriteRole = (peer: string) => !!this.peers[peer] && (this.peers[peer].role ?? 'write') === 'write'
+  /** Only write peers sync the device clock and serve device HTTP requests (VamOS docs/vamosd.md, "Permissions"). */
+  private hasWriteRole = (peer: string) => hasWritePermission(this.peers[peer])
 
   private syncClock = async (peer: string) => {
     if (!this.hasWriteRole(peer)) return
@@ -343,9 +344,9 @@ export class WebAppClient implements AppClient {
     if (pairResponse.success && pairResponse.data.publicKey === from) {
       // Never accept an unsolicited, cancelled, or expired pairing response.
       if (!this.pairing.has(from)) return
-      const peer = { publicKey: from, deviceType: pairResponse.data.deviceType, label: pairResponse.data.name?.trim() || deviceModelName(pairResponse.data.deviceType), role: pairResponse.data.role }
+      const peer = { publicKey: from, deviceType: pairResponse.data.deviceType, label: pairResponse.data.name?.trim() || deviceModelName(pairResponse.data.deviceType), permissions: pairResponse.data.permissions }
       this.peers[from] = { ...this.peers[from], ...peer }
-      if (peer.role !== 'storage') void this.syncClock(from)
+      if (!isStorageOnlyPeer(peer)) void this.syncClock(from)
       this.pairing.get(from)?.resolve(this.peers[from])
       return this.onpair?.(this.peers[from])
     }

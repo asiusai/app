@@ -4,8 +4,8 @@ import type { AppClient, AppPeer } from './app-client.ts'
 import { CopyLinkButton, PairingQRCode, QRScanner } from './pairing-qr.tsx'
 import { approveScreenPairing, parseScreenPairingUrl, ScreenPairingSession, type ScreenPairingRequest, type ScreenPairingState, screenPairingUrl } from './screen-pairing.ts'
 import { SetupSteps, StepError, StepStatus } from './setup-steps.tsx'
-import { ROLE_DESCRIPTIONS, RolePicker } from './access-roles.tsx'
-import type { AppRole } from './device-methods.ts'
+import { PermissionsPicker, permissionsDescription } from './access-roles.tsx'
+import { READ_PERMISSIONS, type PeerPermissions } from './device-methods.ts'
 import { Button } from './ui.tsx'
 import { SettingsInput } from './settings-fields.tsx'
 
@@ -87,7 +87,7 @@ export const ApproveScreen = ({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
-  const [role, setRole] = useState<AppRole>('read')
+  const [permissions, setPermissions] = useState<PeerPermissions>(READ_PERMISSIONS)
   const operation = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => operation.current?.abort(), [])
   useEffect(() => {
@@ -117,7 +117,7 @@ export const ApproveScreen = ({
     setBusy(true)
     setError('')
     try {
-      await approveScreenPairing(client, device, request, role, controller.signal)
+      await approveScreenPairing(client, device, request, permissions, controller.signal)
       if (!controller.signal.aborted) setDone(true)
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure))
@@ -180,8 +180,8 @@ export const ApproveScreen = ({
               <>
                 {scanned ? (
                   <>
-                    <RolePicker value={role} onChange={setRole} disabled={busy} />
-                    <p className="settings-hint">{ROLE_DESCRIPTIONS[role]}</p>
+                    <PermissionsPicker value={permissions} onChange={setPermissions} disabled={busy} />
+                    <p className="settings-hint">{permissionsDescription(permissions)}</p>
                   </>
                 ) : null}
                 {busy ? (

@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, test } from 'bun:test'
 import { ASIUS_SHARING_LABEL, asiusSharingKeys, shareWithAsius } from './asius-sharing.ts'
+import { STORAGE_PERMISSIONS } from './device-methods.ts'
 
 const realFetch = globalThis.fetch
 afterEach(() => {
@@ -14,7 +15,7 @@ test('Share with Asius adds the Asius key as a storage peer', async () => {
   serve({ sharingPublicKey: 'asius-key', sharingStoragePublicKey: 'asius-storage' })
   const callMethod = mock(async () => null)
   await shareWithAsius(callMethod)
-  expect(callMethod).toHaveBeenCalledWith('setAuthorizedPeer', { publicKey: 'asius-key', role: 'storage', storagePublicKey: 'asius-storage', label: ASIUS_SHARING_LABEL })
+  expect(callMethod).toHaveBeenCalledWith('setAuthorizedPeer', { publicKey: 'asius-key', permissions: STORAGE_PERMISSIONS, storagePublicKey: 'asius-storage', label: ASIUS_SHARING_LABEL })
 })
 
 test('Share with Asius reuses keys that the caller already loaded', async () => {

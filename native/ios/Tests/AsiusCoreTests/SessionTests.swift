@@ -154,7 +154,7 @@ final class SessionTests: XCTestCase {
         let peers = session.snapshot()["peers"] as! [String: SessionObject]
         XCTAssertEqual(session.snapshot()["selected"] as? String, device.peer)
         XCTAssertEqual(peers[device.peer]?["label"] as? String, "Renamed")
-        XCTAssertEqual(peers[device.peer]?["role"] as? String, "write")
+        XCTAssertEqual((peers[device.peer]?["permissions"] as? SessionObject)?["write"] as? Bool, true)
         XCTAssertNil(peers["unpaired"])
         try session.forget(peer: device.peer)
         XCTAssertFalse(device.connected)
@@ -165,7 +165,7 @@ final class SessionTests: XCTestCase {
         let store = MemoryStore(); let device = DeviceLink(); let relay = TestRelay(identity: device.identity)
         let session = DeviceSession(store: store, bluetooth: device, automatic: false, relayFactory: { relay })
         defer { session.close() }
-        store.state = ["privateKey": try SessionCrypto().privateKey, "peers": [device.peer: ["publicKey": device.peer, "role": "storage"]], "selected": device.peer, "bluetoothDevices": [device.peer: "test-peripheral"]]
+        store.state = ["privateKey": try SessionCrypto().privateKey, "peers": [device.peer: ["publicKey": device.peer, "permissions": ["storage": true, "read": false, "write": false]]], "selected": device.peer, "bluetoothDevices": [device.peer: "test-peripheral"]]
         let snap = try session.initialize()
         XCTAssertEqual(snap["selected"] as? String, device.peer)
         try await session.connect(url: "wss://api.asius.ai")

@@ -1,6 +1,7 @@
 import { signIdentityToken } from './device/session.ts'
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { WebAppClient as AppClient } from './core/web-client.ts'
+import { READ_PERMISSIONS } from './device-methods.ts'
 import { approveScreenPairing, createScreenPairingRequest, pairingTokenFromUrl, parseScreenPairingUrl, SCREEN_PAIRING_EVENT, SCREEN_PAIRING_SECONDS, ScreenPairingSession, screenPairingUrl } from './screen-pairing.ts'
 
 const eventually = async (assertion: () => void) => {
@@ -63,9 +64,9 @@ describe('screen pairing with the existing device invitation', () => {
     const { phone, screen, device, session, onPaired } = await setup()
     const identity = screen.publicKey
     const phonePeers = Object.keys(phone.peers)
-    await approveScreenPairing(phone, device.publicKey, session.request, 'read', new AbortController().signal)
+    await approveScreenPairing(phone, device.publicKey, session.request, READ_PERMISSIONS, new AbortController().signal)
     expect(phone.callMethod).toHaveBeenCalledTimes(1)
-    expect(phone.callMethod).toHaveBeenCalledWith(device.publicKey, 'getPairingUrl', { role: 'read' }, 30_000)
+    expect(phone.callMethod).toHaveBeenCalledWith(device.publicKey, 'getPairingUrl', { permissions: READ_PERMISSIONS }, 30_000)
     expect(onPaired).toHaveBeenCalledTimes(1)
     expect(Object.keys(screen.peers)).toEqual([device.publicKey])
     expect(device.peers[screen.publicKey]).toBeDefined()
@@ -136,7 +137,7 @@ describe('screen pairing with the existing device invitation', () => {
     )
     phone.sendEvent = mock(async () => true)
     const controller = new AbortController()
-    const result = approveScreenPairing(phone, device.publicKey, session.request, 'read', controller.signal)
+    const result = approveScreenPairing(phone, device.publicKey, session.request, READ_PERMISSIONS, controller.signal)
     controller.abort()
     finish(url)
     await expect(result).rejects.toThrow('cancelled')
@@ -149,7 +150,7 @@ describe('screen pairing with the existing device invitation', () => {
     spyOn(globalThis, 'setTimeout').mockImplementation(((callback: () => void, ms: number) => originalTimer(callback, ms === 30_000 ? 20 : ms)) as typeof setTimeout)
     const { phone, device, session } = await setup()
     phone.sendEvent = mock(async () => false)
-    const result = approveScreenPairing(phone, device.publicKey, session.request, 'read', new AbortController().signal)
+    const result = approveScreenPairing(phone, device.publicKey, session.request, READ_PERMISSIONS, new AbortController().signal)
     const rejected = expect(result).rejects.toThrow('No confirmation')
     await rejected
     expect(phone.callMethod).toHaveBeenCalledTimes(1)
@@ -157,13 +158,13 @@ describe('screen pairing with the existing device invitation', () => {
 
   it('requires a paired app, refuses its own QR, and supports device access over Bluetooth', async () => {
     const { phone, device, session } = await setup()
-    await expect(approveScreenPairing(phone, device.publicKey, createScreenPairingRequest(phone.publicKey), 'read', new AbortController().signal)).rejects.toThrow('own QR')
+    await expect(approveScreenPairing(phone, device.publicKey, createScreenPairingRequest(phone.publicKey), READ_PERMISSIONS, new AbortController().signal)).rejects.toThrow('own QR')
     expect(phone.callMethod).not.toHaveBeenCalled()
     phone.transportConnected = () => false
-    await approveScreenPairing(phone, device.publicKey, session.request, 'read', new AbortController().signal)
+    await approveScreenPairing(phone, device.publicKey, session.request, READ_PERMISSIONS, new AbortController().signal)
     expect(phone.openRelayRoom).toHaveBeenCalledWith(session.request.publicKey, session.request.requestId, true)
     delete phone.peers[device.publicKey]
-    await expect(approveScreenPairing(phone, device.publicKey, session.request, 'read', new AbortController().signal)).rejects.toThrow('paired')
+    await expect(approveScreenPairing(phone, device.publicKey, session.request, READ_PERMISSIONS, new AbortController().signal)).rejects.toThrow('paired')
   })
 
   it('encodes only the receiving public key and random session secret in a URL fragment', async () => {

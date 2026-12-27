@@ -28,6 +28,7 @@ const ControlsSettings = lazy(() => import('./controls-page.tsx').then((module) 
 const SettingsMenu = lazy(() => import('./device-settings-page.tsx').then((module) => ({ default: module.SettingsMenu })))
 const AppSettingsPage = lazy(() => import('./app-settings-page.tsx').then((module) => ({ default: module.AppSettingsPage })))
 const PairingPage = lazy(() => import('./pairing-page.tsx').then((module) => ({ default: module.PairingPage })))
+const AuthorizePage = lazy(() => import('./authorize-page.tsx').then((module) => ({ default: module.AuthorizePage })))
 const LiveCabana = lazy(() => import('./live-cabana.tsx'))
 function UnavailableFeature() {
   return <p className="app-notice">The installed software does not provide this page.</p>
@@ -307,6 +308,8 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                   <Suspense fallback={<LoaderCircle size={20} className="animate-spin" aria-label="Loading page" />}>
                     {mode === 'pair' ? (
                       <PairingPage session={session} />
+                    ) : mode === 'authorize' ? (
+                      <AuthorizePage session={session} devices={Object.values(client.peers).filter((peer) => peer.publicKey !== DEMO_DEVICE_PUBLIC_KEY)} />
                     ) : mode === 'app-settings' ? (
                       <AppSettingsPage session={session} />
                     ) : !selectedPeer || mode === 'overview' ? null : !features.write && WRITE_MODES.has(mode) ? (

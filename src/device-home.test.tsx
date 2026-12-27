@@ -3,9 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { DeviceHome, DeviceIndicators, IssueBadge, deviceIssues, drivingNotices, lastConnected, type DeviceHomeInfo } from './device-home.tsx'
 import { DrivingAlert } from './driving-hud.tsx'
 import { deviceFeatures } from './device-capabilities.ts'
-import { DEVICE_METHODS } from './device-methods.ts'
+import { DEVICE_METHODS, FULL_PERMISSIONS } from './device-methods.ts'
 
-const softwareFeatures = deviceFeatures({ role: 'write', os: { version: '18.17', methods: [] }, stack: { url: 'https://example.com/owner/program.git', branch: 'master', name: 'openpilot', version: '0.11.2', methods: Object.keys(DEVICE_METHODS) } })
+const softwareFeatures = deviceFeatures({ permissions: FULL_PERMISSIONS, os: { version: '18.17', methods: [] }, stack: { url: 'https://example.com/owner/program.git', branch: 'master', name: 'openpilot', version: '0.11.2', methods: Object.keys(DEVICE_METHODS) } })
 
 const personality = { value: 1, disabled: false, onChange: () => {} }
 const render = (info: DeviceHomeInfo, selected: number | null = 1) =>
@@ -197,7 +197,7 @@ test('Home shows the connected network name and fresh device readings', () => {
 })
 
 test('Home without software shows no program rows, personality or update status', () => {
-  const info: DeviceHomeInfo = { connected: true, softwareUpdate: {}, stack: null, features: deviceFeatures({ role: 'write', os: { version: '18.17', methods: [] }, stack: null }), osVersion: '18.17', liveState: { receivedAt: Date.now() } }
+  const info: DeviceHomeInfo = { connected: true, softwareUpdate: {}, stack: null, features: deviceFeatures({ permissions: FULL_PERMISSIONS, os: { version: '18.17', methods: [] }, stack: null }), osVersion: '18.17', liveState: { receivedAt: Date.now() } }
   const html = render(info)
   expect(html).toContain('<dt>Software</dt><dd>None</dd>')
   expect(html).toContain('<dt>VamOS</dt><dd>18.17</dd>')
@@ -222,7 +222,7 @@ test('Home while offline or starting installed software keeps personality, car, 
     connected: true,
     softwareUpdate: {},
     stack: { url: 'https://github.com/asiusai/openpilot', branch: 'master', name: null },
-    features: deviceFeatures({ role: 'write', os: { version: '18.18', methods: [] }, stack: { url: 'https://github.com/asiusai/openpilot', branch: 'master', name: null, methods: [] } }),
+    features: deviceFeatures({ permissions: FULL_PERMISSIONS, os: { version: '18.18', methods: [] }, stack: { url: 'https://github.com/asiusai/openpilot', branch: 'master', name: null, methods: [] } }),
     osVersion: '18.18',
     liveState: { receivedAt: Date.now() },
   }

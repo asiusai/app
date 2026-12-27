@@ -84,9 +84,19 @@ class DeviceSession private constructor(private val context: Context) {
     var connectionChanged: ((String) -> Unit)? = null
     private data class Pending(val peer: String, val kind: String, val result: CompletableDeferred<Any?>)
     private data class Pairing(val kind: String, val result: CompletableDeferred<JSONObject>)
-    private fun isStoragePeer(peer: String) = peers.optJSONObject(peer)?.optString("role") == "storage"
-    // Only write apps sync the device clock and serve device HTTP requests (VamOS docs/vamosd.md, "Roles").
-    private fun hasWriteRole(peer: String) = peers.optJSONObject(peer)?.optString("role")?.ifEmpty { "write" } == "write"
+    private fun peerPermissions(peer: String): JSONObject? = peers.optJSONObject(peer)?.optJSONObject("permissions")
+    private fun isStoragePeer(peer: String): Boolean {
+        val perms = peerPermissions(peer)
+        if (perms != null) return !perms.optBoolean("read", false) && !perms.optBoolean("write", false)
+        return peers.optJSONObject(peer)?.optString("role") == "storage"
+    }
+    // Only write peers sync the device clock and serve device HTTP requests (VamOS docs/vamosd.md, "Permissions").
+    private fun hasWriteRole(peer: String): Boolean {
+        if (!peers.has(peer)) return false
+        val perms = peerPermissions(peer)
+        if (perms != null) return perms.optBoolean("write", false)
+        return peers.optJSONObject(peer)?.optString("role")?.ifEmpty { "write" } == "write"
+    }
     fun hasIdentity() = identity != null || store.exists()
     val publicKey get() = identity?.publicKey ?: ""
     val connectionDescription get(): String {
@@ -433,8 +443,12 @@ class DeviceSession private constructor(private val context: Context) {
                 val confirmation = pairings[from] ?: return
                 if (confirmation.kind != kind) return
                 check(message.getString("publicKey") == from)
-                val role = message.optString("role").takeIf { it in setOf("write", "read", "storage") } ?: "write"
-                val peer = JSONObject().put("publicKey", from).put("label", message.optString("name").ifEmpty { "Device" }).put("deviceType", message.optString("deviceType")).put("role", role)
+                val rawPerms = message.optJSONObject("permissions")
+                val write = rawPerms?.optBoolean("write", false) ?: true
+                val read = (rawPerms?.optBoolean("read", false) ?: true) || write
+                val storage = rawPerms?.optBoolean("storage", true) ?: true
+                val permissions = JSONObject().put("storage", storage).put("read", read).put("write", write)
+                val peer = JSONObject().put("publicKey", from).put("label", message.optString("name").ifEmpty { "Device" }).put("deviceType", message.optString("deviceType")).put("permissions", permissions)
                 peers.put(from, peer); persist(); confirmation.result.complete(peer); emit("paired", JSONObject().put("peer", peer))
             }
             "ble-error" -> {

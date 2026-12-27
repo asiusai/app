@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { Address } from './device/helpers.ts'
 import type { AppClient, AppPeer } from './app-client.ts'
-import type { AppRole } from './device-methods.ts'
+import type { PeerPermissions } from './device-methods.ts'
 
 export const SCREEN_PAIRING_EVENT = 'screen-pairing'
 export const SCREEN_PAIRING_SECONDS = 300
@@ -116,13 +116,13 @@ export class ScreenPairingSession {
   }
 }
 
-/** The device signs the role into the invitation. A car screen gets the read role. */
-export const approveScreenPairing = async (client: AppClient, device: string, request: ScreenPairingRequest, role: AppRole, signal: AbortSignal) => {
+/** The device signs the permissions into the invitation. */
+export const approveScreenPairing = async (client: AppClient, device: string, request: ScreenPairingRequest, permissions: PeerPermissions, signal: AbortSignal) => {
   Request.parse(request)
   if (request.publicKey === client.publicKey) throw new Error('This is this app’s own QR code. Choose Show QR in the other app.')
   if (!client.peers[device]) throw new Error('Select a device paired with this phone')
   if (signal.aborted) throw new Error('Pairing cancelled')
-  const pairingUrl = await client.callMethod(device, 'getPairingUrl', { role }, 30_000)
+  const pairingUrl = await client.callMethod(device, 'getPairingUrl', { permissions }, 30_000)
   if (typeof pairingUrl !== 'string' || !pairingTokenFromUrl(pairingUrl)) throw new Error('The device did not return a pairing link. Try again.')
   if (signal.aborted) throw new Error('Pairing cancelled')
   await client.openRelayRoom(request.publicKey, request.requestId, true)

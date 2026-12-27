@@ -1,5 +1,7 @@
-/** role: this app's role on the device. A storage app reads recordings only and never connects. */
-export type AppPeer = { publicKey: string; label?: string; createdAt?: number; deviceType?: string; role?: 'write' | 'read' | 'storage' }
+import type { PeerPermissions } from '../device-methods.ts'
+
+/** permissions: this app's permissions on the device. A storage-only peer (read=false) reads recordings only and never connects. */
+export type AppPeer = { publicKey: string; label?: string; createdAt?: number; deviceType?: string; permissions?: PeerPermissions }
 export type AppClientState = { publicKey: string; peers?: Record<string, AppPeer> }
 export type TransportKind = 'web' | 'bluetooth'
 export type TransportState = { kind: TransportKind; connected: boolean; connecting: boolean; peer?: string; error?: string; errorDetail?: string }

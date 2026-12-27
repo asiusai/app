@@ -2,7 +2,7 @@ import { DemoNavigation, type DemoMapRequest } from './navigation.ts'
 import { DEMO_DEVICE_PUBLIC_KEY, createDemoInvitation } from './identity.ts'
 import type { DemoCloud } from './cloud.ts'
 import { demoPosition, demoRecording } from './recording.ts'
-import { AGENT_METHOD_SCHEMAS, DEVICE_METHODS, STACK_METHOD_SCHEMAS, type DeviceMethod, type DeviceSettings, type StackInfo } from '../device-methods.ts'
+import { AGENT_METHOD_SCHEMAS, DEVICE_METHODS, FULL_PERMISSIONS, READ_PERMISSIONS, STACK_METHOD_SCHEMAS, type DeviceMethod, type DeviceSettings, type PeerPermissions, type StackInfo } from '../device-methods.ts'
 import { DEVICE_BUSY, DeviceRpcError, INVALID_PARAMS, METHOD_NOT_AVAILABLE } from '../device-errors.ts'
 
 const toBase64 = (bytes: Uint8Array) => {
@@ -160,7 +160,7 @@ const defaults = () => ({
   OnroadCycleRequested: false,
 })
 const defaultUpdater = () => ({ UpdaterState: 'idle', UpdaterProgress: 0, UpdateAvailable: false, UpdaterFetchAvailable: false, UpdateFailedCount: 0, UpdaterAvailableBranches: ['master', 'staging'], LastUpdateException: '' })
-type Peer = { publicKey: string; label: string; createdAt: number; role: 'write' | 'read' | 'storage' }
+type Peer = { publicKey: string; label: string; createdAt: number; permissions: PeerPermissions }
 type StreamParams = { sdp: string; cameras: ('road' | 'wideRoad' | 'driver')[]; bridgeServicesOut: string[]; enabled?: boolean; inCar?: boolean }
 type Options = {
   publicKey: string
@@ -218,8 +218,8 @@ export class DemoDevice {
     this.startedAt = this.bootAt = this.calibrationTick = this.driveTick = this.clock()
     this.navigation = new DemoNavigation(options.fetchMap, this.clock, demoPosition(0))
     this.addPeer(options.publicKey, options.label)
-    // A car screen with the read role shows the roles in Access.
-    this.peers.set(DEMO_SCREEN_PUBLIC_KEY, { publicKey: DEMO_SCREEN_PUBLIC_KEY, label: 'Car screen', createdAt: Date.now() / 1000, role: 'read' })
+    // A car screen with read + storage permissions shows permissions in Access.
+    this.peers.set(DEMO_SCREEN_PUBLIC_KEY, { publicKey: DEMO_SCREEN_PUBLIC_KEY, label: 'Car screen', createdAt: Date.now() / 1000, permissions: READ_PERMISSIONS })
   }
   get connected() {
     return !this.poweredOff && this.clock() >= this.offlineUntil && this.peers.has(this.options.publicKey)
@@ -240,7 +240,7 @@ export class DemoDevice {
     if (busy) throw new DeviceRpcError(`Device is busy: ${busy}`, DEVICE_BUSY, { reason: busy })
   }
   addPeer(publicKey: string, label = 'Demo app') {
-    this.peers.set(publicKey, { publicKey, label, createdAt: Date.now() / 1000, role: 'write' })
+    this.peers.set(publicKey, { publicKey, label, createdAt: Date.now() / 1000, permissions: FULL_PERMISSIONS })
   }
   private parked() {
     if (this.driving) throw new Error('Turn DemoDriving off in Settings > Developer > Parameters first.')
@@ -495,7 +495,7 @@ export class DemoDevice {
       case 'echo':
         return p.message
       case 'getCapabilities':
-        return { role: 'write', os: { version: OS_VERSION, methods: AGENT_METHODS }, stack: this.installed ? { ...this.installed, name: DEMO_PROGRAM, version: this.build.version, methods: STACK_METHODS } : null }
+        return { permissions: FULL_PERMISSIONS, os: { version: OS_VERSION, methods: AGENT_METHODS }, stack: this.installed ? { ...this.installed, name: DEMO_PROGRAM, version: this.build.version, methods: STACK_METHODS } : null }
       case 'installStack': {
         if (this.installed) throw new Error('A stack is already installed. Uninstall it first.')
         if (this.installing) throw new Error('An installation is already running')
@@ -618,17 +618,18 @@ export class DemoDevice {
         return { peers: [...this.peers.values()] }
       case 'setAuthorizedPeer': {
         if (p.storagePublicKey !== undefined || p.label !== undefined) {
-          if (p.role !== 'storage' || !p.storagePublicKey || !p.label) throw new Error("Adding a peer requires role='storage', storagePublicKey, and label")
+          if (!p.storagePublicKey || !p.label) throw new Error('Adding a peer requires storagePublicKey and label')
+          if (p.permissions.read) this.notBusy()
           const existing = this.peers.get(p.publicKey)
-          if (existing && existing.role !== 'storage') throw new Error('This key already has device access. Change its role instead.')
-          const peer: Peer = { publicKey: p.publicKey, label: p.label, createdAt: existing?.createdAt ?? Date.now() / 1000, role: 'storage' }
+          const peer: Peer = { publicKey: p.publicKey, label: p.label, createdAt: existing?.createdAt ?? Date.now() / 1000, permissions: p.permissions }
           this.peers.set(p.publicKey, peer)
           this.options.changed()
           return peer
         }
+        this.notBusy()
         const peer = this.peers.get(p.publicKey)
         if (!peer) throw new Error('This app is not authorized')
-        peer.role = p.role
+        peer.permissions = p.permissions
         this.options.changed()
         return peer
       }

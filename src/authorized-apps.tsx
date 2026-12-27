@@ -1,19 +1,26 @@
 import { Database, MonitorSmartphone, RefreshCw, Smartphone, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ROLE_DESCRIPTIONS, ROLE_OPTIONS } from './access-roles.tsx'
+import { permissionsDescription, togglePermission } from './access-roles.tsx'
 import { asiusSharingKeys, type AsiusSharingKeys, shareWithAsius } from './asius-sharing.ts'
-import type { AppRole } from './device-methods.ts'
+import type { PeerPermissions } from './device-methods.ts'
 import { SHARE_DATA_DESCRIPTION } from './settings-format.tsx'
-import { Button, Select } from './ui.tsx'
+import { Button } from './ui.tsx'
 
-type AuthorizedPeer = { publicKey: string; label?: string; createdAt?: number; role: AppRole }
-const ROLE_ICONS = { write: Smartphone, read: MonitorSmartphone, storage: Database }
+type AuthorizedPeer = { publicKey: string; label?: string; createdAt?: number; permissions: PeerPermissions }
+
+const PERMISSION_BUTTONS: { key: keyof PeerPermissions; label: string }[] = [
+  { key: 'storage', label: 'Routes' },
+  { key: 'read', label: 'Read' },
+  { key: 'write', label: 'Write' },
+]
 
 /** The Asius mark in the current text color. */
 const AsiusMark = ({ size }: { size: number }) => <span aria-hidden="true" className="asius-mark" style={{ width: size, height: size }} />
 
 /** This app first, then Asius, then the other apps by key. */
 const rank = (peer: AuthorizedPeer, self: string, asius?: string) => (peer.publicKey === self ? 0 : peer.publicKey === asius ? 1 : 2)
+
+const peerIcon = (permissions: PeerPermissions) => (permissions.write ? Smartphone : permissions.read ? MonitorSmartphone : Database)
 
 export const AuthorizedApps = ({
   appPublicKey,
@@ -26,7 +33,7 @@ export const AuthorizedApps = ({
   callMethod: (method: string, params?: unknown) => Promise<unknown>
   nameForPeer: (peer: AuthorizedPeer) => string
   onUnpairSelf: () => Promise<void>
-  /** This app's own role changed: reload the methods that it may call. */
+  /** This app's own permissions changed: reload the methods that it may call. */
   onSelfRoleChange: () => void
 }) => {
   const [peers, setPeers] = useState<AuthorizedPeer[]>()
@@ -65,14 +72,14 @@ export const AuthorizedApps = ({
     }
   }, [refresh])
 
-  const changeRole = async (publicKey: string, role: AppRole) => {
+  const changePermissions = async (publicKey: string, permissions: PeerPermissions) => {
     const request = generation.current
     setBusy(true)
     setError('')
     try {
-      await callMethod('setAuthorizedPeer', { publicKey, role })
+      const updated = (await callMethod('setAuthorizedPeer', { publicKey, permissions })) as { permissions: PeerPermissions }
       if (publicKey === appPublicKey) onSelfRoleChange()
-      if (request === generation.current) setPeers((current) => current?.map((peer) => (peer.publicKey === publicKey ? { ...peer, role } : peer)))
+      if (request === generation.current) setPeers((current) => current?.map((peer) => (peer.publicKey === publicKey ? { ...peer, permissions: updated.permissions } : peer)))
     } catch (error) {
       if (request === generation.current) setError(error instanceof Error ? error.message : String(error))
     } finally {
@@ -87,7 +94,6 @@ export const AuthorizedApps = ({
     try {
       const result = (await callMethod('removeAuthorizedPeer', { publicKey })) as { removed: boolean }
       if (typeof result.removed !== 'boolean') throw new Error('The device did not confirm unpairing. Refresh and try again.')
-      // A false result means the app was already absent from the device's list.
       if (publicKey === appPublicKey) await onUnpairSelf()
       if (request !== generation.current) return
       setPeers((current) => current?.filter((peer) => peer.publicKey !== publicKey))
@@ -111,7 +117,6 @@ export const AuthorizedApps = ({
     } finally {
       setBusy(false)
     }
-    // The device list is the source of truth: Asius appears there and the button goes away.
     await refresh()
   }
 
@@ -120,7 +125,7 @@ export const AuthorizedApps = ({
   return (
     <section aria-label="Authorized apps" className="settings-field">
       <div className="-my-2 flex items-center justify-between">
-        <h2 className="settings-label">Authorized apps</h2>
+        <h2 className="settings-label">Authorized apps &amp; agents</h2>
         <Button aria-label="Refresh authorized apps" variant="icon" className="-mr-2" onClick={() => void refresh()} disabled={loading || busy}>
           <RefreshCw size={17} />
         </Button>
@@ -141,7 +146,7 @@ export const AuthorizedApps = ({
             const isSelf = peer.publicKey === appPublicKey
             const isAsius = !isSelf && peer.publicKey === sharing?.sharingPublicKey
             const name = isSelf ? 'This app' : isAsius ? 'Asius' : nameForPeer(peer)
-            const Icon = ROLE_ICONS[peer.role]
+            const Icon = peerIcon(peer.permissions)
             return (
               <div key={peer.publicKey} className="border-b border-(--sheet-border) last:border-b-0">
                 <div className="flex min-h-15 items-center gap-3 py-2.5">
@@ -151,20 +156,32 @@ export const AuthorizedApps = ({
                   <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                     <span className="app-row-text">
                       <span className="app-row-label truncate">{name}</span>
-                      <span className="app-row-description">{isSelf ? `In use now · ${ROLE_DESCRIPTIONS[peer.role]}` : isAsius ? 'Reads your uploaded recordings' : ROLE_DESCRIPTIONS[peer.role]}</span>
+                      <span className="app-row-description">
+                        {isSelf ? `In use now · ${permissionsDescription(peer.permissions)}` : isAsius ? 'Reads your uploaded recordings' : permissionsDescription(peer.permissions)}
+                      </span>
                     </span>
-                    {/* Asius keeps the storage role. The device refuses a change that leaves no app with full access. */}
                     {isAsius ? (
                       <span className="app-badge self-start sm:self-center">Recordings only</span>
                     ) : (
-                      <Select<AppRole>
-                        ariaLabel={`Access for ${name}`}
-                        className="app-select-compact self-start sm:self-center"
-                        value={peer.role}
-                        disabled={busy}
-                        onChange={(role) => void changeRole(peer.publicKey, role)}
-                        options={ROLE_OPTIONS}
-                      />
+                      <div role="group" aria-label={`Permissions for ${name}`} className="flex flex-wrap gap-1.5 self-start sm:self-center">
+                        {PERMISSION_BUTTONS.map(({ key, label }) => {
+                          const active = peer.permissions[key]
+                          const next = togglePermission(peer.permissions, key, !active)
+                          return (
+                            <Button
+                              key={key}
+                              aria-pressed={active}
+                              disabled={busy || !next}
+                              className={`rounded-md border px-2 py-1 text-xs font-medium transition ${
+                                active ? 'border-(--sheet-accent) bg-(--sheet-accent)/15 text-(--sheet-text)' : 'border-(--sheet-border) text-(--sheet-muted)'
+                              }`}
+                              onClick={() => next && void changePermissions(peer.publicKey, next)}
+                            >
+                              {label}
+                            </Button>
+                          )
+                        })}
+                      </div>
                     )}
                   </div>
                   <Button
@@ -200,15 +217,17 @@ export const AuthorizedApps = ({
               </div>
             )
           })}
-          {peers?.length === 0 ? <p className="py-5 text-center text-sm text-(--sheet-muted)">No authorized apps reported.</p> : null}
         </div>
       ) : null}
-      {peers && sharing && !asiusListed ? (
-        <div className="grid gap-2">
-          <Button variant="secondary" className="w-full" onClick={() => void share()} disabled={busy}>
-            <AsiusMark size={16} /> {busy ? 'Sharing…' : 'Share with Asius'}
+      {sharing && !loading && !asiusListed ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-(--sheet-border) bg-(--sheet-surface) p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="app-row-text">
+            <span className="app-row-label">Share with Asius</span>
+            <span className="app-row-description">{SHARE_DATA_DESCRIPTION}</span>
+          </div>
+          <Button variant="secondary" className="shrink-0" onClick={() => void share()} disabled={busy}>
+            Share with Asius
           </Button>
-          <p className="settings-hint text-center text-[13px]">{SHARE_DATA_DESCRIPTION}</p>
         </div>
       ) : null}
     </section>

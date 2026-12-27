@@ -5,6 +5,7 @@ import { parseRouteLocation, routePath } from './route-location.ts'
 import { clearNavigationPosition } from './navigation-position.ts'
 import { App as CapacitorApp } from '@capacitor/app'
 import { getFork } from './forks.ts'
+import { isStorageOnlyPeer } from './access-roles.tsx'
 import { deviceFeatures } from './device-capabilities.ts'
 import { methodUnavailable } from './device-errors.ts'
 import { DeviceCapabilities } from './device-methods.ts'
@@ -146,7 +147,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
 
   useEffect(() => {
     const routeDevice = location.pathname.split('/').filter(Boolean)[0]
-    if (mode === 'pair' || (mode === 'app-settings' && routeDevice === 'settings')) return
+    if (mode === 'pair' || mode === 'authorize' || (mode === 'app-settings' && routeDevice === 'settings')) return
     if (routeDevice && client.peers[routeDevice]) {
       if (routeDevice !== selectedPeerKey.current) selectPeer(routeDevice)
     } else if (!routeDevice && selectedPeerKey.current) {
@@ -170,7 +171,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   const selectPeerOnCurrentPage = useCallback(
     (publicKey: string) => {
       if (publicKey === selectedPeerKey.current) return
-      if (mode === 'pair') {
+      if (mode === 'pair' || mode === 'authorize') {
         selectPeer(publicKey)
         return
       }
@@ -329,8 +330,8 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
   }, [])
 
   useEffect(() => {
-    // A storage app reads recordings from the storage server only. The device refuses its sessions.
-    const storageOnly = !!to && client.peers[to]?.role === 'storage'
+    // A storage-only peer reads recordings from the storage server only. The device refuses its sessions.
+    const storageOnly = !!to && isStorageOnlyPeer(client.peers[to])
     client.configure({ peer: to, bluetoothDevices: bleDevices, active: appActive && !storageOnly, pairing: mode === 'pair', relay: RELAY_WS_URL })
   }, [client, to, bleDevices, appActive, mode])
 
@@ -461,7 +462,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     return () => window.removeEventListener('storage', resetInAnotherTab)
   }, [client])
 
-  const standalonePage = mode === 'pair' || (mode === 'app-settings' && !selectedPeer)
+  const standalonePage = mode === 'pair' || mode === 'authorize' || (mode === 'app-settings' && !selectedPeer)
 
   const deviceHome: DeviceHomeInfo = {
     lastReportAt: liveState?.receivedAt,
@@ -497,6 +498,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
         ssh: 'Terminal',
         cabana: 'Cabana',
         pair: pairPage === 'approve' ? 'Share access' : pairPage === 'phone' ? 'With QR code' : '',
+        authorize: 'Authorize AI agent',
         'app-settings': 'App settings',
       } as Partial<Record<Mode, string>>
     )[mode] ?? ''

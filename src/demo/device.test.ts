@@ -6,6 +6,7 @@ import { DemoCan } from './can.ts'
 import { LiveCanData } from '../live-can-data.ts'
 import { createDemoClient } from './client.ts'
 import { WebAppClient } from '../core/web-client.ts'
+import { READ_PERMISSIONS } from '../device-methods.ts'
 import { DEMO_DEVICE_PUBLIC_KEY, demoInvitation } from './identity.ts'
 import { readDevicePreview, readDeviceRoute } from '../navigation-route.ts'
 import type { AppClient } from '../app-client.ts'
@@ -247,12 +248,12 @@ test('demo CAN replay preserves frames, applies acknowledgement backpressure and
 
 test('time challenges, invitations, revocation and uploads enforce their lifecycle', async () => {
   const { device, cloud, call, save, advance } = setup()
-  await expect(call('getPairingUrl', { role: 'read' })).rejects.toThrow('Device is busy: engaged')
+  await expect(call('getPairingUrl', { permissions: READ_PERMISSIONS })).rejects.toThrow('Device is busy: engaged')
   await save({ DemoDriving: false })
   const challenge = (await call('getTimeChallenge')) as { challenge: string }
   expect(await call('syncTime', { ...challenge, unixTimeMs: Date.now() })).toMatchObject({ accepted: true })
   await expect(call('syncTime', { ...challenge, unixTimeMs: Date.now() })).rejects.toThrow('already used')
-  const invitation = (await call('getPairingUrl', { role: 'read' })) as string
+  const invitation = (await call('getPairingUrl', { permissions: READ_PERMISSIONS })) as string
   expect(demoInvitation(new URLSearchParams(new URL(invitation).hash.slice(1)).get('token')!)?.publicKey).toBe(DEMO_DEVICE_PUBLIC_KEY)
   expect(demoInvitation('real-device-token')).toBeUndefined()
   // The app names device files. Progress and storage use storage paths.

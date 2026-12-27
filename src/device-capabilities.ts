@@ -17,8 +17,8 @@ export function deviceFeatures(capabilities?: DeviceCapabilities) {
   return {
     /** getCapabilities answered for this device. */
     known: !!capabilities,
-    /** The write role: settings, stack, access, terminal. Assumed until getCapabilities answers. Read apps see Live, recordings, and navigation. */
-    write: !capabilities || capabilities.role === 'write',
+    /** Write permission: settings, stack, access, terminal, files. Assumed until getCapabilities answers. */
+    write: !capabilities || capabilities.permissions.write,
     /** A stack is installed. Null while unknown. */
     stackInstalled: capabilities ? !!capabilities.stack : null,
     stackRunning,

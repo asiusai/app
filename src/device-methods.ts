@@ -44,12 +44,26 @@ export const StackInstall = z.object({ state: z.enum(['idle', 'installing', 'ins
 export type StackInstall = z.infer<typeof StackInstall>
 export const StackBranches = z.object({ url: z.string(), default: z.string().nullable().optional(), branches: z.array(z.string()) })
 export type StackBranches = z.infer<typeof StackBranches>
-/** Access roles of authorized apps (vamos docs/vamosd.md, "Roles"). Storage apps never connect. */
-export const AppRole = z.enum(['write', 'read', 'storage'])
-export type AppRole = z.infer<typeof AppRole>
+/** Separate permissions of authorized peers (vamos docs/vamosd.md, "Permissions"). */
+export const PeerPermissions = z
+  .object({
+    storage: z.boolean(),
+    read: z.boolean(),
+    write: z.boolean(),
+  })
+  .transform((value) => ({
+    storage: value.storage,
+    read: value.read || value.write,
+    write: value.write,
+  }))
+export type PeerPermissions = z.infer<typeof PeerPermissions>
+export const FULL_PERMISSIONS: PeerPermissions = { storage: true, read: true, write: true }
+export const READ_PERMISSIONS: PeerPermissions = { storage: true, read: true, write: false }
+export const STORAGE_PERMISSIONS: PeerPermissions = { storage: true, read: false, write: false }
+
 export const DeviceCapabilities = z.object({
-  /** The caller's role. os.methods and stack.methods list only the methods that this role may call. */
-  role: z.enum(['write', 'read']).default('write'),
+  /** The caller's permissions. os.methods and stack.methods list only the methods that these permissions allow. */
+  permissions: PeerPermissions.default(FULL_PERMISSIONS),
   os: z.object({ version: z.string(), methods: z.array(z.string()) }),
   stack: StackInfo.nullable(),
 })
@@ -144,17 +158,41 @@ export const AGENT_METHOD_SCHEMAS = {
           publicKey: z.string(),
           label: z.string().nullable().optional(),
           createdAt: z.unknown().optional(),
-          role: AppRole.default('write'),
+          permissions: PeerPermissions.default(FULL_PERMISSIONS),
         }),
       ),
     }),
   ),
   removeAuthorizedPeer: req(z.object({ publicKey: z.string() }), z.object({ removed: z.boolean() })),
   setAuthorizedPeer: req(
-    z.object({ publicKey: z.string(), role: AppRole, storagePublicKey: z.string().optional(), label: z.string().optional() }),
-    z.object({ publicKey: z.string(), role: AppRole }),
+    z.object({ publicKey: z.string(), permissions: PeerPermissions, storagePublicKey: z.string().optional(), label: z.string().optional() }),
+    z.object({ publicKey: z.string(), permissions: PeerPermissions }),
   ),
-  getPairingUrl: req(z.object({ role: AppRole }), z.string()),
+  getPairingUrl: req(z.object({ permissions: PeerPermissions }), z.string()),
+  execCommand: req(
+    z.object({ command: z.string(), cwd: z.string().optional(), timeoutMs: z.number().int().optional(), maxOutputBytes: z.number().int().optional() }),
+    z.object({ exitCode: z.number().int().nullable(), stdout: z.string(), stderr: z.string(), timedOut: z.boolean(), truncated: z.boolean() }),
+  ),
+  startCommand: req(z.object({ command: z.string(), cwd: z.string().optional() }), z.object({ sessionId: z.string() })),
+  pollCommand: req(
+    z.object({ sessionId: z.string(), maxBytes: z.number().int().optional() }),
+    z.object({ sessionId: z.string(), running: z.boolean(), exitCode: z.number().int().nullable(), stdout: z.string(), stderr: z.string(), truncated: z.boolean() }),
+  ),
+  stopCommand: req(z.object({ sessionId: z.string() }), z.object({ sessionId: z.string(), stopped: z.boolean(), exitCode: z.number().int().nullable() })),
+  listFiles: req(
+    z.object({ path: z.string(), maxEntries: z.number().int().optional() }),
+    z.object({ path: z.string(), entries: z.array(z.object({ name: z.string(), type: z.string(), size: z.number(), mtime: z.number() })), truncated: z.boolean() }),
+  ),
+  readFile: req(
+    z.object({ path: z.string(), startLine: z.number().int().optional(), endLine: z.number().int().optional(), maxBytes: z.number().int().optional() }),
+    z.object({ path: z.string(), content: z.string(), totalLines: z.number(), startLine: z.number(), endLine: z.number(), size: z.number(), truncated: z.boolean() }),
+  ),
+  writeFile: req(z.object({ path: z.string(), content: z.string() }), z.object({ path: z.string(), bytes: z.number() })),
+  editFile: req(z.object({ path: z.string(), oldText: z.string(), newText: z.string(), replaceAll: z.boolean().optional() }), z.object({ path: z.string(), replacements: z.number() })),
+  searchFiles: req(
+    z.object({ path: z.string(), query: z.string(), maxMatches: z.number().int().optional() }),
+    z.object({ path: z.string(), matches: z.array(z.object({ path: z.string(), line: z.number(), text: z.string() })), truncated: z.boolean() }),
+  ),
   setGithubUsername: req(z.object({ username: z.string() }), z.object({ username: z.string().nullable() })),
   getNetworkState: req(z.object({ scan: z.boolean().optional() }).optional(), NetworkState),
   connectNetwork: req(z.object({ ssid: z.string(), password: z.string().optional(), hidden: z.boolean().optional() }), Done),

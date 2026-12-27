@@ -1,8 +1,9 @@
 import { parseRouteLocation } from './route-location.ts'
-export type Mode = 'cabana' | 'overview' | 'routes' | 'controls' | 'device-settings' | 'network' | 'software' | 'params' | 'developer' | 'access' | 'access-share' | 'ssh' | 'pair' | 'app-settings'
+export type Mode = 'cabana' | 'overview' | 'routes' | 'controls' | 'device-settings' | 'network' | 'software' | 'params' | 'developer' | 'access' | 'access-share' | 'ssh' | 'pair' | 'authorize' | 'app-settings'
 
 export function devicePagePath(device: string, mode: Mode) {
   if (mode === 'pair') return '/pair'
+  if (mode === 'authorize') return '/authorize'
   if (!device) return mode === 'app-settings' ? '/settings' : '/'
   const section = mode === 'overview' ? '' : mode === 'ssh' ? '/terminal' : mode === 'device-settings' ? '/settings' : `/${mode}`
   return `/${device}${section}`
@@ -15,6 +16,7 @@ export const modeFromPath = (pathname: string, search = ''): Mode => {
   }
   const parts = pathname.split('/').filter(Boolean)
   if (parts[0] === 'pair') return 'pair'
+  if (parts[0] === 'authorize') return 'authorize'
   if (parts[0] === 'settings' && parts.length === 1) return 'app-settings'
   const section = parts[1] === 'settings' && parts[2] ? parts[2] : parts[1]
   const normalizedSection = ({ pairing: 'pair', general: 'controls', terminal: 'ssh', settings: 'device-settings' } as Record<string, string>)[section ?? ''] ?? section
