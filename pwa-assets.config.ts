@@ -7,6 +7,11 @@ export default defineConfig({
   },
   preset: {
     ...minimal2023Preset,
+    transparent: {
+      ...minimal2023Preset.transparent,
+      padding: 0,
+      resizeOptions: { background: '#181a23' },
+    },
     maskable: {
       ...minimal2023Preset.maskable,
       padding: 0.2,
