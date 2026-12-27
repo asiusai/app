@@ -1,4 +1,4 @@
-import { Bot, Check, LoaderCircle, ShieldCheck } from 'lucide-react'
+import { Check, LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { PermissionsPicker } from './access-roles.tsx'
 import { generateAgentKey } from './agent-token.ts'
@@ -190,9 +190,7 @@ export function AuthorizePage({
     return (
       <div className="setup-page">
         <header className="setup-page-header">
-          <span className="setup-page-mark" aria-hidden="true">
-            <Bot size={22} />
-          </span>
+          <img src="/asius-favicon.svg" alt="Asius" className="h-11 w-11 rounded-2xl" />
           <h2>Authorize {info.clientName}</h2>
           <p>Scan this code with a phone that already has full access to your device. This tab will continue automatically once approved.</p>
         </header>
@@ -215,9 +213,7 @@ export function AuthorizePage({
   return (
     <div className="setup-page">
       <header className="setup-page-header">
-        <span className="setup-page-mark" aria-hidden="true">
-          <ShieldCheck size={22} />
-        </span>
+        <img src="/asius-favicon.svg" alt="Asius" className="h-11 w-11 rounded-2xl" />
         <h2>Authorize {info.clientName}</h2>
         <p>
           Grant {info.clientName} ({info.redirectHost}) its own key on your device. You can change permissions or revoke access anytime in Settings &gt; Access.
