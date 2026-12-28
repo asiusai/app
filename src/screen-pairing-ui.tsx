@@ -4,10 +4,10 @@ import type { AppClient, AppPeer } from './app-client.ts'
 import { CopyLinkButton, PairingQRCode, QRScanner } from './pairing-qr.tsx'
 import { approveScreenPairing, parseScreenPairingUrl, ScreenPairingSession, type ScreenPairingRequest, type ScreenPairingState, screenPairingUrl } from './screen-pairing.ts'
 import { SetupSteps, StepError, StepStatus } from './setup-steps.tsx'
-import { ExpirySelect, expiryTimestamp, PermissionsPicker, permissionsDescription, type ExpiryPreset } from './access-roles.tsx'
+import { expiryTimestamp, PermissionsPicker, type ExpiryPreset } from './access-roles.tsx'
 import { READ_PERMISSIONS, type PeerPermissions } from './device-methods.ts'
 import { Button } from './ui.tsx'
-import { SettingsField, SettingsInput } from './settings-fields.tsx'
+import { SettingsInput } from './settings-fields.tsx'
 
 export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPaired: (peer: AppPeer) => void }) => {
   const [generation, setGeneration] = useState(0)
@@ -173,20 +173,23 @@ export const ApproveScreen = ({
           },
           {
             title: done ? 'App connected' : 'Allow access',
-            detail: done ? undefined : 'Choose the access for the other app.',
+            detail: done ? undefined : scanned ? `Choose access for ${deviceName}.` : 'Choose access for the other app.',
             state: done ? 'done' : !scanned ? 'todo' : scanned && error ? 'error' : 'active',
             children: done ? (
               <StepStatus tone="success">The other app now has access to {deviceName}.</StepStatus>
             ) : (
               <>
                 {scanned ? (
-                  <>
-                    <PermissionsPicker value={permissions} onChange={setPermissions} disabled={busy} />
-                    <SettingsField label="Expires">
-                      <ExpirySelect value={expiry} onChange={setExpiry} disabled={busy} />
-                    </SettingsField>
-                    <p className="settings-hint">{permissionsDescription(permissions)}</p>
-                  </>
+                  <div className="mt-2">
+                    <PermissionsPicker
+                      variant="plain"
+                      value={permissions}
+                      onChange={setPermissions}
+                      expiry={expiry}
+                      onExpiryChange={setExpiry}
+                      disabled={busy}
+                    />
+                  </div>
                 ) : null}
                 {busy ? (
                   <StepStatus busy>Waiting for the other app</StepStatus>
@@ -208,11 +211,7 @@ export const ApproveScreen = ({
           </Button>
         </div>
       ) : scanned ? (
-        <div className="setup-page-actions">
-          <Button variant="primary" className="w-full" disabled={busy || !connected || deviceBusy} onClick={() => void approve()}>
-            {busy ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : null}
-            {busy ? 'Waiting…' : 'Allow access'}
-          </Button>
+        <div className="setup-page-actions grid-cols-2 gap-3">
           <Button
             variant="secondary"
             className="w-full"
@@ -222,7 +221,11 @@ export const ApproveScreen = ({
               setError('')
             }}
           >
-            Scan another QR code
+            Scan again
+          </Button>
+          <Button variant="primary" className="w-full" disabled={busy || !connected || deviceBusy} onClick={() => void approve()}>
+            {busy ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : null}
+            {busy ? 'Waiting…' : 'Allow access'}
           </Button>
         </div>
       ) : null}

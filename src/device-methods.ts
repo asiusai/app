@@ -52,7 +52,7 @@ export const PeerPermissions = z
     write: z.boolean(),
   })
   .transform((value) => ({
-    storage: value.storage,
+    storage: value.storage || value.write,
     read: value.read || value.write,
     write: value.write,
   }))

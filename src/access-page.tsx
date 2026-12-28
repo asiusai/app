@@ -1,6 +1,6 @@
 import { Check, Copy, KeyRound, LoaderCircle, ScanLine } from 'lucide-react'
 import { useState } from 'react'
-import { ExpirySelect, expiryTimestamp, PermissionsPicker, type ExpiryPreset } from './access-roles.tsx'
+import { expiryTimestamp, PermissionsPicker, type ExpiryPreset } from './access-roles.tsx'
 import { generateAgentKey } from './agent-token.ts'
 import type { AppPeer } from './app-client.ts'
 import { peerDisplayName } from './app-state.ts'
@@ -68,17 +68,35 @@ function CreateAgentKey({
 
   if (!open) {
     return (
-      <Button variant="secondary" className="w-full" disabled={disabled} onClick={() => { setOpen(true); setCreatedToken(''); setError(''); setExpiry('never') }}>
+      <Button
+        variant="secondary"
+        className="w-full"
+        disabled={disabled}
+        onClick={() => {
+          setOpen(true)
+          setCreatedToken('')
+          setError('')
+          setExpiry('never')
+        }}
+      >
         <KeyRound size={18} /> Create agent key
       </Button>
     )
   }
 
   return (
-    <section aria-label="Create agent key" className="grid gap-3 rounded-xl border border-(--sheet-border) bg-(--sheet-surface) p-4">
+    <section aria-label="Create agent key" className="app-card sm:col-span-2">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Create agent key</h3>
-        <Button variant="plain" className="text-xs text-(--sheet-muted)" onClick={() => { setOpen(false); setCreatedToken(''); setError('') }}>
+        <h3 className="text-[15px] font-semibold">Create agent key</h3>
+        <Button
+          variant="plain"
+          className="text-xs font-medium text-(--sheet-muted) hover:text-(--sheet-text)"
+          onClick={() => {
+            setOpen(false)
+            setCreatedToken('')
+            setError('')
+          }}
+        >
           Close
         </Button>
       </div>
@@ -103,16 +121,15 @@ function CreateAgentKey({
           </SettingsField>
         </div>
       ) : (
-        <>
+        <div className="grid gap-4">
           <p className="settings-hint text-[13px]">
             For web interfaces (Gemini, Claude, ChatGPT), add <code>{mcpUrl}</code> directly to sign in with OAuth. Create a key here for CLI tools or scripts.
           </p>
           <SettingsField label="Agent name">
             <SettingsInput aria-label="Agent name" value={label} maxLength={80} disabled={busy} onChange={(e) => setLabel(e.target.value)} placeholder="AI agent" />
           </SettingsField>
-          <PermissionsPicker value={permissions} onChange={setPermissions} disabled={busy} />
-          <SettingsField label="Expires">
-            <ExpirySelect value={expiry} onChange={setExpiry} disabled={busy} />
+          <SettingsField label="Access">
+            <PermissionsPicker variant="inset" value={permissions} onChange={setPermissions} expiry={expiry} onExpiryChange={setExpiry} disabled={busy} />
           </SettingsField>
           {error ? (
             <p role="alert" className="app-notice is-error">
@@ -123,7 +140,7 @@ function CreateAgentKey({
             {busy ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : <KeyRound size={18} aria-hidden="true" />}
             {busy ? 'Creating…' : 'Create key'}
           </Button>
-        </>
+        </div>
       )}
     </section>
   )

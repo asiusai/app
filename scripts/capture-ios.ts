@@ -51,7 +51,7 @@ const SHOTS: ShotMeta[] = [
   { id: 'parameters', section: 'Settings & tools', description: 'Searchable live openpilot parameter editor on iOS.' },
   { id: 'terminal', section: 'Settings & tools', description: 'In-app device terminal shell on iOS.' },
   { id: 'cabana', section: 'Settings & tools', description: 'Live CAN bus signal viewer and DBC decoder on iOS.' },
-  { id: 'access', section: 'Access', description: 'Authorized apps, role controls, and Share access entry on iOS.' },
+  { id: 'access', section: 'Access', description: 'Authorized apps, permission controls, and Share access entry on iOS.' },
   { id: 'share-access', section: 'Access', description: 'Unified Share access flow with QR scanner and pairing-link paste on iOS.' },
 ]
 

@@ -29,7 +29,23 @@ export const Popover = ({ ariaLabel, children, className, onClose, open }: { ari
     </>
   ) : null
 
-export const ToggleRow = ({ checked, className, description, disabled, label, onChange }: { checked: boolean; className?: string; description?: ReactNode; disabled?: boolean; label: ReactNode; onChange: (checked: boolean) => void }) => {
+export const ToggleRow = ({
+  checked,
+  className,
+  description,
+  disabled,
+  label,
+  locked,
+  onChange,
+}: {
+  checked: boolean
+  className?: string
+  description?: ReactNode
+  disabled?: boolean
+  label: ReactNode
+  locked?: boolean
+  onChange: (checked: boolean) => void
+}) => {
   const id = useId()
   return (
     <Button
@@ -37,8 +53,9 @@ export const ToggleRow = ({ checked, className, description, disabled, label, on
       aria-checked={checked}
       aria-labelledby={description ? `${id}-label` : undefined}
       aria-describedby={description ? `${id}-description` : undefined}
-      disabled={disabled}
-      className={join('app-toggle-row', className)}
+      disabled={disabled || locked}
+      data-locked={locked ? 'true' : undefined}
+      className={join('app-toggle-row', locked && 'disabled:opacity-100', className)}
       onClick={() => onChange(!checked)}
     >
       <span className="app-row-text">

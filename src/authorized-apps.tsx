@@ -1,18 +1,12 @@
-import { Database, MonitorSmartphone, RefreshCw, Smartphone, X } from 'lucide-react'
+import { ChevronDown, Database, MonitorSmartphone, RefreshCw, Smartphone, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { EXPIRY_OPTIONS, expiryTimestamp, formatExpiry, permissionsDescription, togglePermission, type ExpiryPreset } from './access-roles.tsx'
+import { expiryTimestamp, formatExpiry, PermissionBadges, PermissionsPicker, type ExpiryPreset } from './access-roles.tsx'
 import { asiusSharingKeys, type AsiusSharingKeys, shareWithAsius } from './asius-sharing.ts'
 import type { PeerPermissions } from './device-methods.ts'
 import { SHARE_DATA_DESCRIPTION } from './settings-format.tsx'
 import { Button } from './ui.tsx'
 
 type AuthorizedPeer = { publicKey: string; label?: string; createdAt?: number; expiresAt?: number | null; permissions: PeerPermissions }
-
-const PERMISSION_BUTTONS: { key: keyof PeerPermissions; label: string }[] = [
-  { key: 'storage', label: 'Routes' },
-  { key: 'read', label: 'Read' },
-  { key: 'write', label: 'Write' },
-]
 
 /** The Asius mark in the current text color. */
 const AsiusMark = ({ size }: { size: number }) => <span aria-hidden="true" className="asius-mark" style={{ width: size, height: size }} />
@@ -41,6 +35,7 @@ export const AuthorizedApps = ({
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [expandedKey, setExpandedKey] = useState<string>()
   const [confirming, setConfirming] = useState<string>()
   const generation = useRef(0)
 
@@ -122,6 +117,7 @@ export const AuthorizedApps = ({
       if (request !== generation.current) return
       setPeers((current) => current?.filter((peer) => peer.publicKey !== publicKey))
       setConfirming(undefined)
+      setExpandedKey((current) => (current === publicKey ? undefined : current))
     } catch (error) {
       if (request === generation.current) setError(error instanceof Error ? error.message : String(error))
     } finally {
@@ -172,91 +168,105 @@ export const AuthorizedApps = ({
             const name = isSelf ? 'This app' : isAsius ? 'Asius' : nameForPeer(peer)
             const Icon = peerIcon(peer.permissions)
             const expiryText = formatExpiry(peer.expiresAt)
-            const description = isSelf
-              ? `In use now · ${permissionsDescription(peer.permissions)}`
-              : isAsius
-                ? 'Reads your uploaded recordings'
-                : permissionsDescription(peer.permissions)
+            const expanded = !isAsius && expandedKey === peer.publicKey
             return (
               <div key={peer.publicKey} className="border-b border-(--sheet-border) last:border-b-0">
-                <div className="flex min-h-15 items-center gap-3 py-2.5">
-                  <span className="authorized-app-tile self-start sm:self-center" data-kind={isSelf ? 'self' : isAsius ? 'asius' : undefined}>
-                    {isAsius ? <AsiusMark size={17} /> : <Icon size={18} aria-hidden="true" />}
-                  </span>
-                  <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                {isAsius ? (
+                  <div className="flex min-h-16 items-center gap-3 py-3">
+                    <span className="authorized-app-tile" data-kind="asius">
+                      <AsiusMark size={17} />
+                    </span>
                     <span className="app-row-text">
                       <span className="app-row-label truncate">{name}</span>
-                      <span className="app-row-description">{expiryText ? `${description} · ${expiryText}` : description}</span>
+                      <span className="app-row-description">Reads your uploaded recordings</span>
+                      <span className="mt-1 flex">
+                        <span className="app-badge">Recordings only</span>
+                      </span>
                     </span>
-                    {isAsius ? (
-                      <span className="app-badge self-start sm:self-center">Recordings only</span>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-center">
-                        <div role="group" aria-label={`Permissions for ${name}`} className="flex flex-wrap gap-1.5">
-                          {PERMISSION_BUTTONS.map(({ key, label }) => {
-                            const active = peer.permissions[key]
-                            const next = togglePermission(peer.permissions, key, !active)
-                            return (
-                              <Button
-                                key={key}
-                                aria-pressed={active}
-                                disabled={busy || !next}
-                                className={`rounded-md border px-2 py-1 text-xs font-medium transition ${
-                                  active ? 'border-(--sheet-accent) bg-(--sheet-accent)/15 text-(--sheet-text)' : 'border-(--sheet-border) text-(--sheet-muted)'
-                                }`}
-                                onClick={() => next && void changePermissions(peer.publicKey, next)}
-                              >
-                                {label}
-                              </Button>
-                            )
-                          })}
+                    <Button
+                      aria-label="Stop sharing with Asius"
+                      title="Stop sharing with Asius"
+                      variant="icon"
+                      className="-mr-2 shrink-0 text-(--sheet-muted) hover:text-(--sheet-red)"
+                      onClick={() => setConfirming(peer.publicKey)}
+                      disabled={busy || confirming === peer.publicKey}
+                    >
+                      <X size={17} />
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    aria-expanded={expanded}
+                    aria-label={`Access for ${name}`}
+                    className="flex min-h-16 w-full items-center gap-3 py-3 text-left"
+                    onClick={() => {
+                      setExpandedKey((current) => (current === peer.publicKey ? undefined : peer.publicKey))
+                      setConfirming(undefined)
+                    }}
+                  >
+                    <span className="authorized-app-tile" data-kind={isSelf ? 'self' : undefined}>
+                      <Icon size={18} aria-hidden="true" />
+                    </span>
+                    <span className="app-row-text">
+                      <span className="flex items-center gap-2">
+                        <span className="app-row-label truncate">{name}</span>
+                        {isSelf ? <span className="app-badge is-info">In use</span> : null}
+                      </span>
+                      <PermissionBadges permissions={peer.permissions} expiresAt={peer.expiresAt} />
+                    </span>
+                    <ChevronDown
+                      size={18}
+                      aria-hidden="true"
+                      className={`shrink-0 text-(--sheet-muted) transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+                    />
+                  </Button>
+                )}
+
+                {expanded ? (
+                  <div className="grid gap-3 pb-4">
+                    <PermissionsPicker
+                      variant="inset"
+                      value={peer.permissions}
+                      disabled={busy}
+                      onChange={(next) => void changePermissions(peer.publicKey, next)}
+                      expiry={expiryText ? 'current' : 'never'}
+                      expiryCurrentLabel={expiryText}
+                      expiryAriaLabel={`Expiry for ${name}`}
+                      onExpiryChange={(preset) => void changeExpiry(peer, preset)}
+                    />
+                    {confirming === peer.publicKey ? (
+                      <div className="grid gap-3 pt-1">
+                        <p className="settings-hint text-[13px]">
+                          {isSelf
+                            ? 'Revoke this app’s access and forget this device? You will need to pair again to reconnect.'
+                            : `Revoke access for ${name}? It will need to pair again to use this device.`}
+                        </p>
+                        <div className="grid grid-cols-2 gap-3">
+                          <Button variant="secondary" onClick={() => setConfirming(undefined)} disabled={busy}>
+                            Cancel
+                          </Button>
+                          <Button variant="danger" onClick={() => void unpair(peer.publicKey)} disabled={busy}>
+                            {busy ? 'Unpairing…' : 'Unpair'}
+                          </Button>
                         </div>
-                        <select
-                          aria-label={`Expiry for ${name}`}
-                          disabled={busy}
-                          value={expiryText ? 'current' : 'never'}
-                          onChange={(event) => {
-                            const next = event.currentTarget.value
-                            if (next !== 'current') void changeExpiry(peer, next as ExpiryPreset)
-                          }}
-                          className="rounded-md border border-(--sheet-border) bg-(--sheet-surface) px-2 py-1 text-xs font-medium text-(--sheet-muted) transition hover:text-(--sheet-text) disabled:opacity-50"
-                        >
-                          {expiryText ? <option value="current">{expiryText}</option> : null}
-                          {EXPIRY_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.value === 'never' ? 'Never expires' : `In ${option.label}`}
-                            </option>
-                          ))}
-                        </select>
                       </div>
+                    ) : (
+                      <Button variant="danger" className="w-full" onClick={() => setConfirming(peer.publicKey)} disabled={busy}>
+                        {isSelf ? 'Revoke this app' : `Unpair ${name}`}
+                      </Button>
                     )}
                   </div>
-                  <Button
-                    aria-label={isAsius ? 'Stop sharing with Asius' : `Unpair ${name}`}
-                    title={isAsius ? 'Stop sharing with Asius' : `Unpair ${name}`}
-                    variant="icon"
-                    className="-mr-2 shrink-0 self-start text-(--sheet-muted) hover:text-(--sheet-red) sm:self-center"
-                    onClick={() => setConfirming(peer.publicKey)}
-                    disabled={busy || confirming === peer.publicKey}
-                  >
-                    <X size={17} />
-                  </Button>
-                </div>
-                {confirming === peer.publicKey ? (
+                ) : null}
+
+                {isAsius && confirming === peer.publicKey ? (
                   <div className="grid gap-3 pb-3.5">
-                    <p className="settings-hint text-[13px]">
-                      {isSelf
-                        ? 'Revoke this app’s access and forget this device? You will need to pair again to reconnect.'
-                        : isAsius
-                          ? 'Stop sharing with Asius? Asius can no longer read your uploaded recordings.'
-                          : `Revoke access for ${name}? It will need to pair again to use this device.`}
-                    </p>
+                    <p className="settings-hint text-[13px]">Stop sharing with Asius? Asius can no longer read your uploaded recordings.</p>
                     <div className="grid grid-cols-2 gap-3">
                       <Button variant="secondary" onClick={() => setConfirming(undefined)} disabled={busy}>
                         Cancel
                       </Button>
                       <Button variant="danger" onClick={() => void unpair(peer.publicKey)} disabled={busy}>
-                        {busy ? (isAsius ? 'Stopping…' : 'Unpairing…') : isAsius ? 'Stop sharing' : 'Unpair'}
+                        {busy ? 'Stopping…' : 'Stop sharing'}
                       </Button>
                     </div>
                   </div>
@@ -267,13 +277,18 @@ export const AuthorizedApps = ({
         </div>
       ) : null}
       {sharing && !loading && !asiusListed ? (
-        <div className="flex flex-col gap-3 rounded-xl border border-(--sheet-border) bg-(--sheet-surface) p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="app-row-text">
-            <span className="app-row-label">Share with Asius</span>
-            <span className="app-row-description">{SHARE_DATA_DESCRIPTION}</span>
+        <div className="app-card flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <span className="authorized-app-tile" data-kind="asius">
+              <AsiusMark size={17} />
+            </span>
+            <div className="app-row-text">
+              <span className="app-row-label">Share with Asius</span>
+              <span className="app-row-description">{SHARE_DATA_DESCRIPTION}</span>
+            </div>
           </div>
           <Button variant="secondary" className="shrink-0" onClick={() => void share()} disabled={busy}>
-            Share with Asius
+            Share recordings
           </Button>
         </div>
       ) : null}

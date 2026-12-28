@@ -52,10 +52,10 @@ const SHOTS = [
   { id: 'terminal', section: 'Settings & tools', title: 'Terminal', description: 'In-app terminal: a login shell on the device over Bluetooth or the relay.' },
   { id: 'cabana', section: 'Settings & tools', title: 'Cabana', description: 'Live CAN bus signal viewer and DBC decoder streamed from the device.' },
   { id: 'app-settings', section: 'Settings & tools', title: 'App settings', description: 'Theme, distance units, app public key, custom API server URL, and app key reset.' },
-  // Access: share the device with more apps. Each app has a role.
-  { id: 'access', section: 'Access', title: 'Access', description: 'Scan the QR code of a new app, set the role of each authorized app, revoke apps, and share recordings with Asius.' },
-  { id: 'access-approve', section: 'Access', title: 'Allow access', description: 'After the scan, choose the access of the other app: Full access, View and navigate, or Recordings only.' },
-  { id: 'pair-qr', section: 'Access', title: 'Show QR code', description: 'A new app (for example a car screen) shows this code. An app with full access scans it and chooses the role.' },
+  // Access: share the device with apps or AI agents using per-permission toggles and optional expiry.
+  { id: 'access', section: 'Access', title: 'Access', description: 'Share access by QR code, create AI agent keys, manage permissions and expiry for authorized apps, and share recordings with Asius.' },
+  { id: 'access-approve', section: 'Access', title: 'Allow access', description: 'After scanning a code, toggle Recordings, View & navigate, or Full control, and set an optional expiry.' },
+  { id: 'pair-qr', section: 'Access', title: 'Show QR code', description: 'A new app (for example a car screen) shows this code. An app with full access scans it and chooses permissions.' },
 ]
 
 const shotById = new Map(SHOTS.map((shot) => [shot.id, shot]))
@@ -293,8 +293,6 @@ try {
 
   await openSetting('Controls', () => page.getByLabel('Device name').waitFor(), 'controls')
   await openSetting('Network', () => page.getByRole('region', { name: 'Wi-Fi' }).waitFor(), 'network')
-  await openSetting('Access', () => page.getByLabel('Access for This app').waitFor(), 'access')
-
 
   await openSetting('App settings', () => page.getByRole('heading', { name: 'App settings' }).waitFor(), 'app-settings')
   await openSetting('Parameters', () => page.getByRole('searchbox', { name: 'Search parameters' }).waitFor(), 'parameters', 800)
@@ -314,10 +312,13 @@ try {
   }, demoId)
   await page.waitForTimeout(400)
 
-  // The app with device access scans the other app's code and asks before it shares access.
+  // Access list (parked so Create agent key is enabled), then scan the other app's QR code to show permission toggles.
   await context.grantPermissions(['camera'])
   await page.getByRole('button', { name: 'Access', exact: true }).click()
-  await page.getByRole('button', { name: /Scan QR/ }).click()
+  await page.getByLabel('Access for This app').waitFor()
+  await page.waitForTimeout(400)
+  await saveShot(page, 'access')
+  await page.getByRole('button', { name: /Share access/ }).click()
   await page.getByRole('button', { name: 'Allow access' }).waitFor({ timeout: 20000 })
   await page.waitForTimeout(300)
   await saveShot(page, 'access-approve')
@@ -369,19 +370,28 @@ try {
   await page.getByRole('heading', { name: 'Cabin camera data' }).waitFor()
   await saveShot(page, 'setup-cabin-data')
 
-  // B) Stock VamOS two-step setup (Connect to Wi-Fi -> Choose software)
+  // B) Stock VamOS two-step setup (Choose software <-> Connect to Wi-Fi)
   await page.evaluate(async (id) => {
     await window.demoClient.callMethod(id, 'uninstallStack')
   }, demoId)
-  await page.getByRole('heading', { name: 'Connect to Wi-Fi' }).waitFor()
-  await page.waitForTimeout(600)
-  await saveShot(page, 'setup-wifi')
-
-  await page.getByRole('button', { name: /Continue/ }).click()
-  await page.getByRole('heading', { name: 'Choose software' }).waitFor()
-  await page.getByRole('combobox', { name: 'Branch' }).waitFor()
-  await page.waitForTimeout(300)
-  await saveShot(page, 'setup-software')
+  await page.getByRole('heading', { name: /^(Connect to Wi-Fi|Choose software)$/ }).waitFor()
+  if (await page.getByRole('heading', { name: 'Choose software' }).isVisible()) {
+    await page.getByRole('combobox', { name: 'Branch' }).waitFor()
+    await page.waitForTimeout(300)
+    await saveShot(page, 'setup-software')
+    await page.getByRole('button', { name: 'Back to Wi-Fi' }).click()
+    await page.getByRole('heading', { name: 'Connect to Wi-Fi' }).waitFor()
+    await page.waitForTimeout(600)
+    await saveShot(page, 'setup-wifi')
+  } else {
+    await page.waitForTimeout(600)
+    await saveShot(page, 'setup-wifi')
+    await page.getByRole('button', { name: /Continue/ }).click()
+    await page.getByRole('heading', { name: 'Choose software' }).waitFor()
+    await page.getByRole('combobox', { name: 'Branch' }).waitFor()
+    await page.waitForTimeout(300)
+    await saveShot(page, 'setup-software')
+  }
 
   assert.deepEqual(errors, [], `Page errors during screenshot capture: ${errors.join('; ')}`)
 

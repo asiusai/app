@@ -348,7 +348,7 @@ import Foundation
             let rawPerms = message["permissions"] as? SessionObject
             let write = rawPerms?["write"] as? Bool ?? true
             let read = (rawPerms?["read"] as? Bool ?? true) || write
-            let storage = rawPerms?["storage"] as? Bool ?? true
+            let storage = (rawPerms?["storage"] as? Bool ?? true) || write
             let permissions: SessionObject = ["storage": storage, "read": read, "write": write]
             let name = (message["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Device"
             let peer: SessionObject = ["publicKey": from, "label": name, "deviceType": message["deviceType"] as? String ?? "", "permissions": permissions]

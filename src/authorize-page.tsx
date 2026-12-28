@@ -1,6 +1,6 @@
 import { Check, LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { ExpirySelect, expiryTimestamp, PermissionsPicker, type ExpiryPreset } from './access-roles.tsx'
+import { expiryTimestamp, PermissionsPicker, type ExpiryPreset } from './access-roles.tsx'
 import { generateAgentKey } from './agent-token.ts'
 import type { AppPeer } from './app-client.ts'
 import { peerDisplayName } from './app-state.ts'
@@ -251,12 +251,8 @@ export function AuthorizePage({
           />
         </SettingsField>
 
-        <SettingsField label="Choose what to allow">
-          <PermissionsPicker value={permissions} onChange={setPermissions} disabled={busy} />
-        </SettingsField>
-
-        <SettingsField label="Expires">
-          <ExpirySelect value={expiry} onChange={setExpiry} disabled={busy} />
+        <SettingsField label="Access">
+          <PermissionsPicker value={permissions} onChange={setPermissions} expiry={expiry} onExpiryChange={setExpiry} disabled={busy} />
         </SettingsField>
 
         {!connected ? (

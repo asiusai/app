@@ -23,9 +23,12 @@ test('generateAgentKey builds a valid self-contained MCP token matching the deri
   expect(derived.storagePublicKey).toBe(generated.storagePublicKey)
 })
 
-test('togglePermission keeps write implying read and refuses empty permissions', () => {
+test('togglePermission sets all permissions on Full control, locks sub-toggles while enabled, and refuses empty permissions', () => {
+  expect(togglePermission({ storage: false, read: true, write: false }, 'write', true)).toEqual({ storage: true, read: true, write: true })
   expect(togglePermission({ storage: true, read: false, write: false }, 'write', true)).toEqual({ storage: true, read: true, write: true })
-  expect(togglePermission({ storage: true, read: true, write: true }, 'read', false)).toEqual({ storage: true, read: false, write: false })
+  expect(togglePermission({ storage: true, read: true, write: true }, 'storage', false)).toBeUndefined()
+  expect(togglePermission({ storage: true, read: true, write: true }, 'read', false)).toBeUndefined()
+  expect(togglePermission({ storage: true, read: true, write: true }, 'write', false)).toEqual({ storage: true, read: true, write: false })
   expect(togglePermission({ storage: true, read: false, write: false }, 'storage', false)).toBeUndefined()
   expect(togglePermission({ storage: false, read: true, write: false }, 'read', false)).toBeUndefined()
 })

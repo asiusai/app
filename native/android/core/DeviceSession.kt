@@ -446,7 +446,7 @@ class DeviceSession private constructor(private val context: Context) {
                 val rawPerms = message.optJSONObject("permissions")
                 val write = rawPerms?.optBoolean("write", false) ?: true
                 val read = (rawPerms?.optBoolean("read", false) ?: true) || write
-                val storage = rawPerms?.optBoolean("storage", true) ?: true
+                val storage = (rawPerms?.optBoolean("storage", true) ?: true) || write
                 val permissions = JSONObject().put("storage", storage).put("read", read).put("write", write)
                 val peer = JSONObject().put("publicKey", from).put("label", message.optString("name").ifEmpty { "Device" }).put("deviceType", message.optString("deviceType")).put("permissions", permissions)
                 peers.put(from, peer); persist(); confirmation.result.complete(peer); emit("paired", JSONObject().put("peer", peer))
