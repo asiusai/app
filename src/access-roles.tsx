@@ -1,5 +1,57 @@
 import type { PeerPermissions } from './device-methods.ts'
-import { ToggleRow } from './ui.tsx'
+import { Select, ToggleRow } from './ui.tsx'
+
+export type ExpiryPreset = 'never' | '1h' | '24h' | '7d' | '30d' | '90d' | '1y'
+
+export const EXPIRY_OPTIONS: readonly { value: ExpiryPreset; label: string; seconds: number | null }[] = [
+  { value: 'never', label: 'Never', seconds: null },
+  { value: '1h', label: '1 hour', seconds: 3600 },
+  { value: '24h', label: '1 day', seconds: 86400 },
+  { value: '7d', label: '7 days', seconds: 7 * 86400 },
+  { value: '30d', label: '30 days', seconds: 30 * 86400 },
+  { value: '90d', label: '90 days', seconds: 90 * 86400 },
+  { value: '1y', label: '1 year', seconds: 365 * 86400 },
+]
+
+export function expiryTimestamp(preset: ExpiryPreset, nowMs = Date.now()): number | null {
+  const option = EXPIRY_OPTIONS.find((item) => item.value === preset)
+  if (!option || option.seconds === null) return null
+  return Math.floor(nowMs / 1000) + option.seconds
+}
+
+export function formatExpiry(expiresAt?: number | null, nowMs = Date.now()): string | null {
+  if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= 0) return null
+  const remaining = expiresAt - Math.floor(nowMs / 1000)
+  if (remaining <= 0) return 'Expired'
+  if (remaining < 3600) return `Expires in ${Math.max(1, Math.ceil(remaining / 60))} min`
+  if (remaining < 48 * 3600) return `Expires in ${Math.ceil(remaining / 3600)} h`
+  const date = new Date(expiresAt * 1000)
+  const sameYear = date.getFullYear() === new Date(nowMs).getFullYear()
+  const formatted = date.toLocaleDateString(undefined, sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
+  return `Expires ${formatted}`
+}
+
+export function ExpirySelect({
+  value,
+  onChange,
+  disabled,
+  ariaLabel = 'Access expiry',
+}: {
+  value: ExpiryPreset
+  onChange: (next: ExpiryPreset) => void
+  disabled?: boolean
+  ariaLabel?: string
+}) {
+  return (
+    <Select
+      ariaLabel={ariaLabel}
+      value={value}
+      disabled={disabled}
+      onChange={onChange}
+      options={EXPIRY_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+    />
+  )
+}
 
 export function normalizePermissions(value: PeerPermissions): PeerPermissions {
   const write = value.write

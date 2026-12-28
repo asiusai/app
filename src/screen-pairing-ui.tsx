@@ -4,10 +4,10 @@ import type { AppClient, AppPeer } from './app-client.ts'
 import { CopyLinkButton, PairingQRCode, QRScanner } from './pairing-qr.tsx'
 import { approveScreenPairing, parseScreenPairingUrl, ScreenPairingSession, type ScreenPairingRequest, type ScreenPairingState, screenPairingUrl } from './screen-pairing.ts'
 import { SetupSteps, StepError, StepStatus } from './setup-steps.tsx'
-import { PermissionsPicker, permissionsDescription } from './access-roles.tsx'
+import { ExpirySelect, expiryTimestamp, PermissionsPicker, permissionsDescription, type ExpiryPreset } from './access-roles.tsx'
 import { READ_PERMISSIONS, type PeerPermissions } from './device-methods.ts'
 import { Button } from './ui.tsx'
-import { SettingsInput } from './settings-fields.tsx'
+import { SettingsField, SettingsInput } from './settings-fields.tsx'
 
 export const ConnectWithPhone = ({ client, onPaired }: { client: AppClient; onPaired: (peer: AppPeer) => void }) => {
   const [generation, setGeneration] = useState(0)
@@ -88,6 +88,7 @@ export const ApproveScreen = ({
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
   const [permissions, setPermissions] = useState<PeerPermissions>(READ_PERMISSIONS)
+  const [expiry, setExpiry] = useState<ExpiryPreset>('never')
   const operation = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => operation.current?.abort(), [])
   useEffect(() => {
@@ -117,7 +118,7 @@ export const ApproveScreen = ({
     setBusy(true)
     setError('')
     try {
-      await approveScreenPairing(client, device, request, permissions, controller.signal)
+      await approveScreenPairing(client, device, request, permissions, controller.signal, expiryTimestamp(expiry))
       if (!controller.signal.aborted) setDone(true)
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure))
@@ -181,6 +182,9 @@ export const ApproveScreen = ({
                 {scanned ? (
                   <>
                     <PermissionsPicker value={permissions} onChange={setPermissions} disabled={busy} />
+                    <SettingsField label="Expires">
+                      <ExpirySelect value={expiry} onChange={setExpiry} disabled={busy} />
+                    </SettingsField>
                     <p className="settings-hint">{permissionsDescription(permissions)}</p>
                   </>
                 ) : null}

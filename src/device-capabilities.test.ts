@@ -75,3 +75,17 @@ test('missing permissions default to full permissions', () => {
   expect(AGENT_METHOD_SCHEMAS.getAuthorizedPeers.result.parse({ peers: [{ publicKey: 'a' }] }).peers[0].permissions).toEqual(FULL_PERMISSIONS)
   expect(AGENT_METHOD_SCHEMAS.getCapabilities.result.parse({ os, stack: null }).permissions).toEqual(FULL_PERMISSIONS)
 })
+
+test('expiry helpers compute timestamps and format labels cleanly', async () => {
+  const { expiryTimestamp, formatExpiry } = await import('./access-roles.tsx')
+  const nowMs = Date.UTC(2026, 11, 28, 12, 0, 0)
+  const nowSec = Math.floor(nowMs / 1000)
+  expect(expiryTimestamp('never', nowMs)).toBeNull()
+  expect(expiryTimestamp('1h', nowMs)).toBe(nowSec + 3600)
+  expect(expiryTimestamp('30d', nowMs)).toBe(nowSec + 30 * 86400)
+  expect(formatExpiry(null, nowMs)).toBeNull()
+  expect(formatExpiry(nowSec - 5, nowMs)).toBe('Expired')
+  expect(formatExpiry(nowSec + 1800, nowMs)).toBe('Expires in 30 min')
+  expect(formatExpiry(nowSec + 5 * 3600, nowMs)).toBe('Expires in 5 h')
+  expect(formatExpiry(nowSec + 30 * 86400, nowMs)).toMatch(/^Expires /)
+})

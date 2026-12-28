@@ -160,7 +160,7 @@ const defaults = () => ({
   OnroadCycleRequested: false,
 })
 const defaultUpdater = () => ({ UpdaterState: 'idle', UpdaterProgress: 0, UpdateAvailable: false, UpdaterFetchAvailable: false, UpdateFailedCount: 0, UpdaterAvailableBranches: ['master', 'staging'], LastUpdateException: '' })
-type Peer = { publicKey: string; label: string; createdAt: number; permissions: PeerPermissions }
+type Peer = { publicKey: string; label: string; createdAt: number; expiresAt?: number | null; permissions: PeerPermissions }
 type StreamParams = { sdp: string; cameras: ('road' | 'wideRoad' | 'driver')[]; bridgeServicesOut: string[]; enabled?: boolean; inCar?: boolean }
 type Options = {
   publicKey: string
@@ -185,6 +185,7 @@ export class DemoDevice {
   name = 'Tesla Model 3'
   private clock: () => number
   private startedAt: number
+  private readonly wallStartMs = Date.now()
   private bootAt: number
   private uptimeOffset = 193260
   private offlineUntil = 0
@@ -223,6 +224,9 @@ export class DemoDevice {
   }
   get connected() {
     return !this.poweredOff && this.clock() >= this.offlineUntil && this.peers.has(this.options.publicKey)
+  }
+  private wallSeconds() {
+    return Math.floor((this.wallStartMs + (this.clock() - this.startedAt)) / 1000)
   }
   /** The demo program simulates a drive while DemoDriving is on. */
   get driving() {
@@ -614,22 +618,44 @@ export class DemoDevice {
         this.options.changed()
         return { username: p.username || null }
       }
-      case 'getAuthorizedPeers':
-        return { peers: [...this.peers.values()] }
+      case 'getAuthorizedPeers': {
+        const now = this.wallSeconds()
+        return { peers: [...this.peers.values()].filter((peer) => !peer.expiresAt || now < peer.expiresAt) }
+      }
       case 'setAuthorizedPeer': {
+        const now = this.wallSeconds()
+        if (p.expiresAt !== undefined && p.expiresAt !== null && p.expiresAt <= now) throw new Error('Expiry must be in the future')
+        const hasOtherPermanentWrite = (exclude: string) =>
+          [...this.peers.values()].some((peer) => peer.publicKey !== exclude && peer.permissions.write && !peer.expiresAt)
         if (p.storagePublicKey !== undefined || p.label !== undefined) {
           if (!p.storagePublicKey || !p.label) throw new Error('Adding a peer requires storagePublicKey and label')
           if (p.permissions.read) this.notBusy()
           const existing = this.peers.get(p.publicKey)
-          const peer: Peer = { publicKey: p.publicKey, label: p.label, createdAt: existing?.createdAt ?? Date.now() / 1000, permissions: p.permissions }
+          const nextExpiresAt = p.expiresAt ?? null
+          if (existing?.permissions.write && !existing.expiresAt && (!p.permissions.write || nextExpiresAt !== null) && !hasOtherPermanentWrite(p.publicKey)) {
+            throw new Error('Keep at least one app with permanent full access')
+          }
+          const peer: Peer = {
+            publicKey: p.publicKey,
+            label: p.label,
+            createdAt: existing?.createdAt ?? now,
+            ...(nextExpiresAt !== null ? { expiresAt: nextExpiresAt } : {}),
+            permissions: p.permissions,
+          }
           this.peers.set(p.publicKey, peer)
           this.options.changed()
           return peer
         }
         this.notBusy()
         const peer = this.peers.get(p.publicKey)
-        if (!peer) throw new Error('This app is not authorized')
+        if (!peer || (peer.expiresAt && now >= peer.expiresAt)) throw new Error('This app is not authorized')
+        const nextExpiresAt = p.expiresAt === undefined ? (peer.expiresAt ?? null) : p.expiresAt
+        if ((!p.permissions.write || nextExpiresAt !== null) && !hasOtherPermanentWrite(p.publicKey)) {
+          throw new Error('Keep at least one app with permanent full access')
+        }
         peer.permissions = p.permissions
+        if (nextExpiresAt !== null) peer.expiresAt = nextExpiresAt
+        else delete peer.expiresAt
         this.options.changed()
         return peer
       }

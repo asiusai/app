@@ -158,6 +158,7 @@ export const AGENT_METHOD_SCHEMAS = {
           publicKey: z.string(),
           label: z.string().nullable().optional(),
           createdAt: z.unknown().optional(),
+          expiresAt: z.number().nullable().optional(),
           permissions: PeerPermissions.default(FULL_PERMISSIONS),
         }),
       ),
@@ -165,10 +166,16 @@ export const AGENT_METHOD_SCHEMAS = {
   ),
   removeAuthorizedPeer: req(z.object({ publicKey: z.string() }), z.object({ removed: z.boolean() })),
   setAuthorizedPeer: req(
-    z.object({ publicKey: z.string(), permissions: PeerPermissions, storagePublicKey: z.string().optional(), label: z.string().optional() }),
-    z.object({ publicKey: z.string(), permissions: PeerPermissions }),
+    z.object({
+      publicKey: z.string(),
+      permissions: PeerPermissions,
+      storagePublicKey: z.string().optional(),
+      label: z.string().optional(),
+      expiresAt: z.number().int().nullable().optional(),
+    }),
+    z.object({ publicKey: z.string(), permissions: PeerPermissions, expiresAt: z.number().nullable().optional() }),
   ),
-  getPairingUrl: req(z.object({ permissions: PeerPermissions }), z.string()),
+  getPairingUrl: req(z.object({ permissions: PeerPermissions, expiresAt: z.number().int().nullable().optional() }), z.string()),
   execCommand: req(
     z.object({ command: z.string(), cwd: z.string().optional(), timeoutMs: z.number().int().optional(), maxOutputBytes: z.number().int().optional() }),
     z.object({ exitCode: z.number().int().nullable(), stdout: z.string(), stderr: z.string(), timedOut: z.boolean(), truncated: z.boolean() }),

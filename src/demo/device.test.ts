@@ -272,6 +272,30 @@ test('time challenges, invitations, revocation and uploads enforce their lifecyc
   await expect(call('getParams', { names: [] })).rejects.toThrow('offline')
 })
 
+test('demo authorized peers enforce optional expiry and keep one permanent write peer', async () => {
+  const { call, save, advance } = setup()
+  await save({ DemoDriving: false })
+  const baseSec = Math.floor(Date.now() / 1000)
+  // Cannot put expiry on the only permanent write peer
+  const listed = (await call('getAuthorizedPeers')) as { peers: { publicKey: string; expiresAt?: number | null }[] }
+  const selfKey = listed.peers[0].publicKey
+  await expect(call('setAuthorizedPeer', { publicKey: selfKey, permissions: { storage: true, read: true, write: true }, expiresAt: baseSec + 3600 })).rejects.toThrow('permanent full access')
+  // Add an expiring peer, verify it appears, then expires when clock advances
+  const added = (await call('setAuthorizedPeer', {
+    publicKey: 'AgentKey111111111111111111111111111111111111',
+    storagePublicKey: 'S'.repeat(1622),
+    label: 'Gemini',
+    permissions: READ_PERMISSIONS,
+    expiresAt: baseSec + 60,
+  })) as { expiresAt?: number | null }
+  expect(added.expiresAt).toBe(baseSec + 60)
+  const before = (await call('getAuthorizedPeers')) as { peers: { publicKey: string }[] }
+  expect(before.peers.some((p) => p.publicKey === 'AgentKey111111111111111111111111111111111111')).toBe(true)
+  advance(120_000)
+  const after = (await call('getAuthorizedPeers')) as { peers: { publicKey: string }[] }
+  expect(after.peers.some((p) => p.publicKey === 'AgentKey111111111111111111111111111111111111')).toBe(false)
+})
+
 test('native transport shutdown cannot disconnect the active local demo', async () => {
   const base = await WebAppClient.fromRandomKeys()
   Object.defineProperty(base, 'native', { value: true })

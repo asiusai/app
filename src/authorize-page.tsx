@@ -1,6 +1,6 @@
 import { Check, LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { PermissionsPicker } from './access-roles.tsx'
+import { ExpirySelect, expiryTimestamp, PermissionsPicker, type ExpiryPreset } from './access-roles.tsx'
 import { generateAgentKey } from './agent-token.ts'
 import type { AppPeer } from './app-client.ts'
 import { peerDisplayName } from './app-state.ts'
@@ -54,6 +54,7 @@ export function AuthorizePage({
   const [loadError, setLoadError] = useState('')
   const [label, setLabel] = useState('')
   const [permissions, setPermissions] = useState<PeerPermissions>(READ_PERMISSIONS)
+  const [expiry, setExpiry] = useState<ExpiryPreset>('never')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [approved, setApproved] = useState(false)
@@ -131,6 +132,7 @@ export function AuthorizePage({
         apiHost: apiOrigin,
         storageHost: serverUrls.storage || undefined,
       })
+      const expiresAt = expiryTimestamp(expiry)
       await session.client.callMethod(
         selectedDevice.publicKey,
         'setAuthorizedPeer',
@@ -139,6 +141,7 @@ export function AuthorizePage({
           storagePublicKey: generated.storagePublicKey,
           label: peerLabel.slice(0, 80),
           permissions,
+          ...(expiresAt !== null ? { expiresAt } : {}),
         },
         30_000,
       )
@@ -250,6 +253,10 @@ export function AuthorizePage({
 
         <SettingsField label="Choose what to allow">
           <PermissionsPicker value={permissions} onChange={setPermissions} disabled={busy} />
+        </SettingsField>
+
+        <SettingsField label="Expires">
+          <ExpirySelect value={expiry} onChange={setExpiry} disabled={busy} />
         </SettingsField>
 
         {!connected ? (

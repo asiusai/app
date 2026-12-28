@@ -1,12 +1,12 @@
 import { Database, MonitorSmartphone, RefreshCw, Smartphone, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { permissionsDescription, togglePermission } from './access-roles.tsx'
+import { EXPIRY_OPTIONS, expiryTimestamp, formatExpiry, permissionsDescription, togglePermission, type ExpiryPreset } from './access-roles.tsx'
 import { asiusSharingKeys, type AsiusSharingKeys, shareWithAsius } from './asius-sharing.ts'
 import type { PeerPermissions } from './device-methods.ts'
 import { SHARE_DATA_DESCRIPTION } from './settings-format.tsx'
 import { Button } from './ui.tsx'
 
-type AuthorizedPeer = { publicKey: string; label?: string; createdAt?: number; permissions: PeerPermissions }
+type AuthorizedPeer = { publicKey: string; label?: string; createdAt?: number; expiresAt?: number | null; permissions: PeerPermissions }
 
 const PERMISSION_BUTTONS: { key: keyof PeerPermissions; label: string }[] = [
   { key: 'storage', label: 'Routes' },
@@ -77,9 +77,33 @@ export const AuthorizedApps = ({
     setBusy(true)
     setError('')
     try {
-      const updated = (await callMethod('setAuthorizedPeer', { publicKey, permissions })) as { permissions: PeerPermissions }
+      const updated = (await callMethod('setAuthorizedPeer', { publicKey, permissions })) as { permissions: PeerPermissions; expiresAt?: number | null }
       if (publicKey === appPublicKey) onSelfRoleChange()
-      if (request === generation.current) setPeers((current) => current?.map((peer) => (peer.publicKey === publicKey ? { ...peer, permissions: updated.permissions } : peer)))
+      if (request === generation.current) {
+        setPeers((current) => current?.map((peer) => (peer.publicKey === publicKey ? { ...peer, permissions: updated.permissions, expiresAt: updated.expiresAt ?? peer.expiresAt } : peer)))
+      }
+    } catch (error) {
+      if (request === generation.current) setError(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (request === generation.current) setBusy(false)
+    }
+  }
+
+  const changeExpiry = async (peer: AuthorizedPeer, preset: ExpiryPreset) => {
+    const request = generation.current
+    const expiresAt = expiryTimestamp(preset)
+    setBusy(true)
+    setError('')
+    try {
+      const updated = (await callMethod('setAuthorizedPeer', { publicKey: peer.publicKey, permissions: peer.permissions, expiresAt })) as {
+        permissions: PeerPermissions
+        expiresAt?: number | null
+      }
+      if (request === generation.current) {
+        setPeers((current) =>
+          current?.map((item) => (item.publicKey === peer.publicKey ? { ...item, permissions: updated.permissions, expiresAt: updated.expiresAt ?? null } : item)),
+        )
+      }
     } catch (error) {
       if (request === generation.current) setError(error instanceof Error ? error.message : String(error))
     } finally {
@@ -147,6 +171,12 @@ export const AuthorizedApps = ({
             const isAsius = !isSelf && peer.publicKey === sharing?.sharingPublicKey
             const name = isSelf ? 'This app' : isAsius ? 'Asius' : nameForPeer(peer)
             const Icon = peerIcon(peer.permissions)
+            const expiryText = formatExpiry(peer.expiresAt)
+            const description = isSelf
+              ? `In use now · ${permissionsDescription(peer.permissions)}`
+              : isAsius
+                ? 'Reads your uploaded recordings'
+                : permissionsDescription(peer.permissions)
             return (
               <div key={peer.publicKey} className="border-b border-(--sheet-border) last:border-b-0">
                 <div className="flex min-h-15 items-center gap-3 py-2.5">
@@ -156,31 +186,48 @@ export const AuthorizedApps = ({
                   <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                     <span className="app-row-text">
                       <span className="app-row-label truncate">{name}</span>
-                      <span className="app-row-description">
-                        {isSelf ? `In use now · ${permissionsDescription(peer.permissions)}` : isAsius ? 'Reads your uploaded recordings' : permissionsDescription(peer.permissions)}
-                      </span>
+                      <span className="app-row-description">{expiryText ? `${description} · ${expiryText}` : description}</span>
                     </span>
                     {isAsius ? (
                       <span className="app-badge self-start sm:self-center">Recordings only</span>
                     ) : (
-                      <div role="group" aria-label={`Permissions for ${name}`} className="flex flex-wrap gap-1.5 self-start sm:self-center">
-                        {PERMISSION_BUTTONS.map(({ key, label }) => {
-                          const active = peer.permissions[key]
-                          const next = togglePermission(peer.permissions, key, !active)
-                          return (
-                            <Button
-                              key={key}
-                              aria-pressed={active}
-                              disabled={busy || !next}
-                              className={`rounded-md border px-2 py-1 text-xs font-medium transition ${
-                                active ? 'border-(--sheet-accent) bg-(--sheet-accent)/15 text-(--sheet-text)' : 'border-(--sheet-border) text-(--sheet-muted)'
-                              }`}
-                              onClick={() => next && void changePermissions(peer.publicKey, next)}
-                            >
-                              {label}
-                            </Button>
-                          )
-                        })}
+                      <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-center">
+                        <div role="group" aria-label={`Permissions for ${name}`} className="flex flex-wrap gap-1.5">
+                          {PERMISSION_BUTTONS.map(({ key, label }) => {
+                            const active = peer.permissions[key]
+                            const next = togglePermission(peer.permissions, key, !active)
+                            return (
+                              <Button
+                                key={key}
+                                aria-pressed={active}
+                                disabled={busy || !next}
+                                className={`rounded-md border px-2 py-1 text-xs font-medium transition ${
+                                  active ? 'border-(--sheet-accent) bg-(--sheet-accent)/15 text-(--sheet-text)' : 'border-(--sheet-border) text-(--sheet-muted)'
+                                }`}
+                                onClick={() => next && void changePermissions(peer.publicKey, next)}
+                              >
+                                {label}
+                              </Button>
+                            )
+                          })}
+                        </div>
+                        <select
+                          aria-label={`Expiry for ${name}`}
+                          disabled={busy}
+                          value={expiryText ? 'current' : 'never'}
+                          onChange={(event) => {
+                            const next = event.currentTarget.value
+                            if (next !== 'current') void changeExpiry(peer, next as ExpiryPreset)
+                          }}
+                          className="rounded-md border border-(--sheet-border) bg-(--sheet-surface) px-2 py-1 text-xs font-medium text-(--sheet-muted) transition hover:text-(--sheet-text) disabled:opacity-50"
+                        >
+                          {expiryText ? <option value="current">{expiryText}</option> : null}
+                          {EXPIRY_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.value === 'never' ? 'Never expires' : `In ${option.label}`}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     )}
                   </div>

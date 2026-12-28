@@ -1,6 +1,6 @@
 import { Check, Copy, KeyRound, LoaderCircle, ScanLine } from 'lucide-react'
 import { useState } from 'react'
-import { PermissionsPicker } from './access-roles.tsx'
+import { ExpirySelect, expiryTimestamp, PermissionsPicker, type ExpiryPreset } from './access-roles.tsx'
 import { generateAgentKey } from './agent-token.ts'
 import type { AppPeer } from './app-client.ts'
 import { peerDisplayName } from './app-state.ts'
@@ -27,6 +27,7 @@ function CreateAgentKey({
   const [open, setOpen] = useState(false)
   const [label, setLabel] = useState('AI agent')
   const [permissions, setPermissions] = useState<PeerPermissions>(READ_PERMISSIONS)
+  const [expiry, setExpiry] = useState<ExpiryPreset>('never')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [createdToken, setCreatedToken] = useState('')
@@ -48,11 +49,13 @@ function CreateAgentKey({
         apiHost: serverUrls.api || undefined,
         storageHost: serverUrls.storage || undefined,
       })
+      const expiresAt = expiryTimestamp(expiry)
       await callMethod('setAuthorizedPeer', {
         publicKey: generated.publicKey,
         storagePublicKey: generated.storagePublicKey,
         label: (label.trim() || 'AI agent').slice(0, 80),
         permissions,
+        ...(expiresAt !== null ? { expiresAt } : {}),
       })
       setCreatedToken(generated.token)
       onCreated()
@@ -65,7 +68,7 @@ function CreateAgentKey({
 
   if (!open) {
     return (
-      <Button variant="secondary" className="w-full" disabled={disabled} onClick={() => { setOpen(true); setCreatedToken(''); setError('') }}>
+      <Button variant="secondary" className="w-full" disabled={disabled} onClick={() => { setOpen(true); setCreatedToken(''); setError(''); setExpiry('never') }}>
         <KeyRound size={18} /> Create agent key
       </Button>
     )
@@ -108,6 +111,9 @@ function CreateAgentKey({
             <SettingsInput aria-label="Agent name" value={label} maxLength={80} disabled={busy} onChange={(e) => setLabel(e.target.value)} placeholder="AI agent" />
           </SettingsField>
           <PermissionsPicker value={permissions} onChange={setPermissions} disabled={busy} />
+          <SettingsField label="Expires">
+            <ExpirySelect value={expiry} onChange={setExpiry} disabled={busy} />
+          </SettingsField>
           {error ? (
             <p role="alert" className="app-notice is-error">
               {error}
