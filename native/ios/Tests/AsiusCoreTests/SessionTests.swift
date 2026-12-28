@@ -35,7 +35,7 @@ import XCTest
         } else if message["type"] as? String == "ble-pair-request" {
             try deliver(["type": "pair-response", "publicKey": peer, "name": "Test device", "deviceType": "asius-v0"])
         } else if message["method"] != nil {
-            let result: Any = (message["params"] as? SessionObject)?["s"] ?? NSNull()
+            let result: Any = (message["params"] as? SessionObject)?["message"] ?? NSNull()
             try deliver(["jsonrpc": "2.0", "id": message["id"]!, "result": result])
         }
     }
