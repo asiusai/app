@@ -2,6 +2,7 @@ package ai.asius.app.car
 
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import androidx.car.app.*
@@ -48,7 +49,7 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
     }
     override fun onCreateScreen(intent: Intent): Screen {
         controller = CarController.acquire(carContext)
-        map = CarMap(controller, carContext, cluster)
+        map = CarMap(controller, carContext, cluster, carContext.isDarkMode)
         if (!cluster) notifications = CarNavigationNotifications(carContext)
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(map)
         val navigation = carContext.getCarService(NavigationManager::class.java)
@@ -83,6 +84,10 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
         return if (cluster) ClusterScreen() else HomeScreen()
     }
     override fun onNewIntent(intent: Intent) { if (!cluster) handleIntent(intent) }
+    override fun onCarConfigurationChanged(newConfiguration: Configuration) {
+        if (::map.isInitialized) map.setDarkMode(carContext.isDarkMode)
+        screens.toList().forEach { it.invalidate() }
+    }
     private fun handleIntent(intent: Intent) {
         if (!controller.initialized) return
         val data = intent.data ?: return
@@ -167,12 +172,12 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
     /** The driving personality's icon and color as in the app; a tap selects the next one: Relaxed, Standard, Aggressive. */
     private fun personalityAction(): Action? {
         val value = controller.personality ?: return null
-        val (resource, color) = when (value) {
-            2 -> ai.asius.app.R.drawable.ic_car_relaxed to 0xff75cba9.toInt()
-            1 -> ai.asius.app.R.drawable.ic_car_standard to 0xff86baf5.toInt()
-            else -> ai.asius.app.R.drawable.ic_car_aggressive to 0xfff6a96d.toInt()
+        val (resource, lightColor, darkColor) = when (value) {
+            2 -> Triple(ai.asius.app.R.drawable.ic_car_relaxed, 0xff1e7e5c.toInt(), 0xff75cba9.toInt())
+            1 -> Triple(ai.asius.app.R.drawable.ic_car_standard, 0xff1a66cc.toInt(), 0xff86baf5.toInt())
+            else -> Triple(ai.asius.app.R.drawable.ic_car_aggressive, 0xffc25e1a.toInt(), 0xfff6a96d.toInt())
         }
-        return Action.Builder().setFlags(Action.FLAG_IS_PERSISTENT).setIcon(icon(resource, CarColor.createCustom(color, color)))
+        return Action.Builder().setFlags(Action.FLAG_IS_PERSISTENT).setIcon(icon(resource, CarColor.createCustom(lightColor, darkColor)))
             .setEnabled(!controller.busy && controller.state.fresh)
             .setOnClickListener {
                 val next = (value + 2) % 3

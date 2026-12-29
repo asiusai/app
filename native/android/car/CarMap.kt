@@ -4,8 +4,10 @@ import ai.asius.app.core.NavPoint
 import ai.asius.app.core.CarCameraUpdates
 import ai.asius.app.core.CarRoute
 import ai.asius.app.core.CarModelOverlay
+import ai.asius.app.core.CarTheme
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.*
 import android.os.Parcel
 import android.os.SystemClock
@@ -25,7 +27,13 @@ import kotlin.math.*
 
 /** The app's Home map on the host surface: same map style, route, markers, and driving display. Car templates still own search and guidance. */
 @OptIn(MapboxExperimental::class)
-class CarMap(private val controller: CarController, private val context: Context, private val cluster: Boolean = false) : SurfaceCallback {
+class CarMap(
+    private val controller: CarController,
+    private val context: Context,
+    private val cluster: Boolean = false,
+    initialDarkMode: Boolean = isNight(context),
+) : SurfaceCallback {
+    private var darkMode = initialDarkMode
     private var surface: Surface? = null
     private var renderer: MapSurface? = null
     private var width = 0
@@ -91,9 +99,21 @@ class CarMap(private val controller: CarController, private val context: Context
             parcel.recycle()
         }
     }
-    /** The app's Dark map style, by day and by night (product decision 2026-12-18: dark only, no light map for now). */
+    /** Respond to Android Auto day/night mode changes on the map style and HUD. */
+    fun setDarkMode(dark: Boolean) {
+        if (dark == darkMode) return
+        darkMode = dark
+        hudKey = ""
+        val mapSurface = renderer
+        if (mapSurface != null && video == null) {
+            loadStyle(mapSurface)
+        } else {
+            draw()
+        }
+    }
+    /** Follow Android Auto's day/night mode with the app's light (streets-v12) and dark (dark-v11) Mapbox styles. */
     private fun loadStyle(mapSurface: MapSurface) {
-        val uri = STYLE
+        val uri = CarTheme.mapStyle(darkMode)
         styleUri = uri; ready = false
         routePoints = null; routePreview = null; routeProgress = -1.0; destinationKey = ""
         mapSurface.mapboxMap.loadStyle(uri) { style ->
@@ -265,7 +285,7 @@ class CarMap(private val controller: CarController, private val context: Context
         val driver = device.driver?.let { it.copy(rotation = Math.round(it.rotation).toDouble()) }
         val video = video
         val status = if (video != null) video.status else if (!stale) null else if (lastPosition == null) "Waiting for GPS" else "Last device position"
-        val state = CarHudState(device.speed, limit, device.tone, driver, status, device.metric != false)
+        val state = CarHudState(device.speed, limit, device.tone, driver, status, device.metric != false, darkMode = if (video != null) true else darkMode)
         val area = if (!stable.isEmpty) stable else if (!visible.isEmpty) visible else Rect(0, 0, width, height)
         val key = "$state:$width:$height:$density:$area"
         if (key == hudKey) return
@@ -292,12 +312,14 @@ class CarMap(private val controller: CarController, private val context: Context
         return bitmap
     }
     private fun destinationBitmap(): Bitmap {
-        val bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         paint.style = Paint.Style.FILL; paint.color = Color.WHITE
-        canvas.drawCircle(20f, 20f, 14f, paint)
+        paint.setShadowLayer(4f, 0f, 1f, Color.argb(0x66, 0, 0, 0))
+        canvas.drawCircle(24f, 24f, 14f, paint)
+        paint.clearShadowLayer()
         paint.color = Color.rgb(0xf9, 0x73, 0x16)
-        canvas.drawCircle(20f, 20f, 9.5f, paint)
+        canvas.drawCircle(24f, 24f, 9.5f, paint)
         return bitmap
     }
     private fun arrowBitmap(): Bitmap {
@@ -305,7 +327,10 @@ class CarMap(private val controller: CarController, private val context: Context
         val canvas = Canvas(bitmap)
         val arrow = Path().apply { moveTo(40f, 7f); lineTo(65f, 67f); lineTo(40f, 54f); lineTo(15f, 67f); close() }
         paint.style = Paint.Style.STROKE; paint.strokeJoin = Paint.Join.ROUND; paint.strokeWidth = 7f; paint.color = Color.WHITE
-        canvas.drawPath(arrow, paint); paint.style = Paint.Style.FILL; paint.color = Color.rgb(54, 140, 255); canvas.drawPath(arrow, paint)
+        paint.setShadowLayer(5f, 0f, 1f, Color.argb(0x66, 0, 0, 0))
+        canvas.drawPath(arrow, paint)
+        paint.clearShadowLayer()
+        paint.style = Paint.Style.FILL; paint.color = Color.rgb(54, 140, 255); canvas.drawPath(arrow, paint)
         return bitmap
     }
     private fun value(json: String) = Value.fromJson(json).value!!
@@ -338,7 +363,8 @@ class CarMap(private val controller: CarController, private val context: Context
 
     fun close() { released = true; followTask?.cancel(); destroySurface() }
     private companion object {
-        const val STYLE = "mapbox://styles/mapbox/dark-v11"
         const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
+        fun isNight(context: Context): Boolean =
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     }
 }
