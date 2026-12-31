@@ -10,8 +10,8 @@ import { createDemoInvitation, DEMO_DEVICE_PUBLIC_KEY, demoRequested } from './d
 import './index.css'
 import './pwa.ts'
 import { savedThemePreference, themeFromPreference, applyPageTheme } from './app-preferences.ts'
-import { AppShell } from './app-shell.tsx'
 
+const AppShell = lazy(() => import('./app-shell.tsx').then(({ AppShell }) => ({ default: AppShell })))
 const PublicRoute = lazy(() => import('./public-route.tsx').then(({ PublicRoute }) => ({ default: PublicRoute })))
 
 void initCapacitor()
@@ -93,7 +93,11 @@ const App = () => {
     await client.pair(createDemoInvitation())
     navigate(`/${DEMO_DEVICE_PUBLIC_KEY}`)
   }
-  return <AppShell key={client.publicKey} client={client} onIdentityReset={setClient} onDemo={() => void startDemo()} />
+  return (
+    <Suspense fallback={<div className="min-h-screen" style={{ background: loadingTheme === 'dark' ? '#09090b' : '#f4f4f5' }} />}>
+      <AppShell key={client.publicKey} client={client} onIdentityReset={setClient} onDemo={() => void startDemo()} />
+    </Suspense>
+  )
 }
 
 createRoot(document.querySelector('#root')!).render(
