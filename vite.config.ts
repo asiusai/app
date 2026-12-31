@@ -39,6 +39,7 @@ export default defineConfig(({ mode }) => ({
     tailwindcss(),
     react(),
     VitePWA({
+      disable: mode === 'native',
       registerType: 'autoUpdate',
       manifest: {
         name: 'Asius',
@@ -68,12 +69,31 @@ export default defineConfig(({ mode }) => ({
           },
         ],
       },
-      pwaAssets: { config: 'pwa-assets.config.ts', injectThemeColor: false },
+      pwaAssets: mode === 'native' ? undefined : { config: 'pwa-assets.config.ts', injectThemeColor: false },
       workbox: {
         navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/cabana\//],
         // Keep device controls offline. Fetch recording tools and each car's
         // database only when used; these are still bundled in native apps.
-        globIgnores: ['assets/dbc/**', 'assets/mediabunny-*-encoder-*.js', 'assets/route-render-*.js', 'assets/output-*.js', 'assets/route-log-worker-*.js', 'assets/route-hevc*.js', 'assets/hevc-decode-*.wasm'],
+        globIgnores: [
+          'apple-splash-*.png',
+          'assets/dbc/**',
+          'assets/mapbox-gl-*.js',
+          'assets/mapbox-gl-*.css',
+          'assets/navigation-map-*.js',
+          'assets/route-map-*.js',
+          'assets/route-cabana-*.js',
+          'assets/live-cabana-*.js',
+          'assets/use-can-dbc-*.js',
+          'assets/public-route-*.js',
+          'assets/mediabunny-*.js',
+          'assets/route-render-*.js',
+          'assets/output-*.js',
+          'assets/route-log-worker-*.js',
+          'assets/route-hevc*.js',
+          'assets/hevc-decode-*.wasm',
+          'assets/zxing_reader-*.wasm',
+        ],
         globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webp,woff,woff2,wasm}'],
         runtimeCaching: [
           {
@@ -125,6 +145,7 @@ export default defineConfig(({ mode }) => ({
     target: 'esnext',
     rollupOptions: {
       output: {
+        manualChunks: (id) => (id.includes('/node_modules/mediabunny/') ? 'mediabunny' : undefined),
         chunkFileNames: (chunk) => (chunk.facadeModuleId?.includes('/src/dbc/') ? 'assets/dbc/[name]-[hash].js' : 'assets/[name]-[hash].js'),
       },
     },

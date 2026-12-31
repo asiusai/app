@@ -187,7 +187,7 @@ export const AGENT_METHOD_SCHEMAS = {
   ),
   stopCommand: req(z.object({ sessionId: z.string() }), z.object({ sessionId: z.string(), stopped: z.boolean(), exitCode: z.number().int().nullable() })),
   listFiles: req(
-    z.object({ path: z.string(), maxEntries: z.number().int().optional() }),
+    z.object({ path: z.string(), maxEntries: z.number().int().optional(), offset: z.number().int().nonnegative().optional() }),
     z.object({ path: z.string(), entries: z.array(z.object({ name: z.string(), type: z.string(), size: z.number(), mtime: z.number() })), truncated: z.boolean() }),
   ),
   readFile: req(
@@ -317,7 +317,7 @@ export const STACK_METHOD_SCHEMAS = {
   renewLocalVideo: req(z.object({ lease: z.string() }), Done),
   stopLocalVideo: req(z.object({ lease: z.string() }), Done),
   startStream: req(StreamOffer, StreamAnswer),
-  getRouteUploadProgress: req(z.object({}), z.object({ path: z.string(), sent: z.number().nonnegative(), total: z.number().nonnegative(), updated: z.number() }).nullable()),
+  getRouteUploadProgress: req(z.object({}), z.object({ path: z.string(), sent: z.number().nonnegative(), total: z.number().nonnegative(), updated: z.number(), error: z.string().optional() }).nullable()),
   requestRouteUpload: req(z.object({ paths: z.array(z.string()).min(1).max(256) }), z.object({ queued: z.array(z.string()), uploaded: z.array(z.string()) })),
   setStorageHost: req(z.object({ storage: z.string(), terms: z.string().optional(), verification: z.string().max(2048).optional() }), z.object({ storage: z.string() })),
 } as const

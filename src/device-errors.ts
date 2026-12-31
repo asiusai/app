@@ -5,6 +5,7 @@ export const DEVICE_BUSY = -32001
 export const NOT_AUTHORIZED = -32002
 export const PAIRING_MODE_OFF = -32003
 export const PAIRING_NOT_CONFIRMED = -32004
+export const NOT_ALLOWED = -32005
 
 export class DeviceRpcError extends Error {
   constructor(

@@ -139,7 +139,8 @@ import MapKit
             routeKey = key; route = []; routeError = ""; routeTask?.cancel(); routeTask = nil
             if !cancelled, let revision = state.routeRevision { receiveRoute(key: key, peer: peer, revision: revision) }
         }
-        for map in maps.values { map.update(state, route: route) }
+        let loadedRouteKey = route.isEmpty ? "" : routeKey
+        for map in maps.values { map.update(state, route: route, routeKey: loadedRouteKey) }
         if cancelled { stopGuidance() } else { updateGuidance() }
         if let notice = state.notice, notice.urgent, notice.key != lastAlert, let mapTemplate {
             lastAlert = notice.key

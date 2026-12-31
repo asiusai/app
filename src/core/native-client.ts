@@ -163,7 +163,7 @@ export class NativeClient implements AppClient {
     this.bridge.connectBluetooth({ ...this.identity, ...options }).catch((error: unknown) => {
       throw rpcError((error as { data?: { rpc?: unknown } })?.data?.rpc) ?? error
     })
-  transportConnected = (kind: TransportKind, peer?: string) => (kind === 'web' ? this.web.connected : this.bluetooth.connected && this.bluetooth.peer === peer)
+  transportConnected = (kind: TransportKind, peer?: string) => (kind === 'web' ? this.web.connected : this.bluetooth.connected && (peer ? this.bluetooth.peer === peer : !!this.bluetooth.peer))
   sendText = async (to: string, text: string, preferred?: TransportKind) => (await this.bridge.send({ ...this.identity, peer: to, text, preferred })).sent
   sendEvent = (to: string, name: string, payload?: unknown, preferred?: TransportKind) => this.sendText(to, JSON.stringify({ type: 'event', name, payload }), preferred)
 

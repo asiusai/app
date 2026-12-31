@@ -33,8 +33,18 @@ export class LiveCanData {
     })
     const time = Number(timestamp - (this.epoch ?? timestamp)) / 1e9
     this.prune(time)
-    const keys = new Set([...this.messages.keys(), ...frames.map((frame) => frame.key)])
-    if (keys.size > MAX_MESSAGES || this.count + frames.length > MAX_FRAMES) throw new Error('Live CAN history reached its memory limit. Reconnect to continue.')
+    let addedKeys = 0
+    let unseen: Set<string> | undefined
+    for (const frame of frames) {
+      if (!this.messages.has(frame.key)) {
+        unseen ??= new Set()
+        if (!unseen.has(frame.key)) {
+          unseen.add(frame.key)
+          addedKeys++
+        }
+      }
+    }
+    if (this.messages.size + addedKeys > MAX_MESSAGES || this.count + frames.length > MAX_FRAMES) throw new Error('Live CAN history reached its memory limit. Reconnect to continue.')
     this.epoch ??= timestamp
     this.timestamp = timestamp
     this.time = time

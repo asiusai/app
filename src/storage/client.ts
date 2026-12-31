@@ -107,12 +107,34 @@ export class StorageClient {
   public readonly publicKey: string
   protected readonly fetchImpl: FetchLike
   private readonly summaries = new Map<string, { etag: string; route: RouteState }>()
+  private readonly verifiedAccess = new WeakSet<AccessDocument>()
+  private readonly folderKeys = new Map<string, Promise<Uint8Array>>()
 
   static create = async (options: CreateStorageClientOptions) => new StorageClient(options)
 
   constructor(protected readonly options: StorageClientOptions) {
     this.publicKey = options.publicKey
     this.fetchImpl = boundFetch(options.fetch)
+  }
+
+  private verifyAccessOnce = async (access: AccessDocument) => {
+    if (this.verifiedAccess.has(access)) return
+    if (!(await verifyAccessDocument(access))) throw new Error('invalid access document')
+    this.verifiedAccess.add(access)
+  }
+
+  private cachedUnwrapKey: UnwrapKey = (document, keyId) => {
+    const cacheKey = `${document.owner}:${document.version}:${document.signature}:${keyId}`
+    let pending = this.folderKeys.get(cacheKey)
+    if (!pending) {
+      pending = this.options.security.unwrapKey(document, keyId).catch((error) => {
+        if (this.folderKeys.get(cacheKey) === pending) this.folderKeys.delete(cacheKey)
+        throw error
+      })
+      if (this.folderKeys.size > 64) this.folderKeys.delete(this.folderKeys.keys().next().value!)
+      this.folderKeys.set(cacheKey, pending)
+    }
+    return pending
   }
 
   protected url(path: string) {
@@ -140,7 +162,17 @@ export class StorageClient {
   /** One page of recordings, newest first. Summaries are cached by ETag. */
   listRoutes = async (owner = this.publicKey, cursor?: string) => {
     const page = RecordingList.parse(await this.request('GET', `/v1/${owner}/recordings?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`))
-    const access = page.recordings.some((entry) => !entry.expired && !entry.encryption) ? await this.getAccess(owner) : undefined
+    const uncached = page.recordings.filter((entry) => !entry.expired && this.summaries.get(`${owner}/${entry.recordingId}`)?.route.etag !== entry.etag)
+    const needAccess = uncached.some((entry) => !entry.encryption)
+    const [access, presigned] = await Promise.all([
+      needAccess ? this.getAccess(owner) : Promise.resolve(undefined),
+      uncached.length ? this.presignDownloadBatch(owner, { paths: uncached.map((entry) => summaryPath(entry.recordingId)) }) : Promise.resolve([]),
+    ])
+    if (access) await this.verifyAccessOnce(access)
+    const signedByPath = new Map<string, PresignedUrl>()
+    uncached.forEach((entry, index) => {
+      if (presigned[index]) signedByPath.set(summaryPath(entry.recordingId), presigned[index])
+    })
     const routes = await Promise.all(
       page.recordings.map(async (entry): Promise<RouteState> => {
         const base = { owner, routeId: entry.recordingId, etag: entry.etag, createdAt: entry.createdAt, updatedAt: entry.updatedAt, deleted: entry.deleted, ...(entry.encryption ? { encryption: NO_ENCRYPTION } : {}) } as const
@@ -149,12 +181,13 @@ export class StorageClient {
         const cached = this.summaries.get(key)
         if (cached?.route.etag === entry.etag) return cached.route
         const path = summaryPath(entry.recordingId)
+        const download = signedByPath.get(path)
         let route: RouteState
         if (entry.encryption) {
-          const text = await this.downloadText(owner, path)
+          const text = await this.downloadText(owner, path, download)
           route = { ...base, summary: parseSummary(JSON.parse(text), entry.recordingId), plainSummary: text }
         } else {
-          const plaintext = await this.downloadBytes({ owner, path, access })
+          const plaintext = await this.downloadBytes({ owner, path, access, download })
           route = { ...base, summary: parseSummary(JSON.parse(new TextDecoder().decode(plaintext)), entry.recordingId) }
         }
         if (entry.deleted) route.summary = deletedSummary(entry.recordingId, route.summary?.startTime ?? null)
@@ -191,7 +224,7 @@ export class StorageClient {
     if (recording.summary) {
       route = { ...base, summary: parseSummary(recording.summary, routeId), plainSummary: plainSummaryText(recording.summary) }
     } else {
-      const decrypted = await decryptObjectBytes({ encrypted: fromBase64Url(recording.encryptedSummary!), access: await this.getAccess(owner), unwrapKey: this.options.security.unwrapKey })
+      const decrypted = await decryptObjectBytes({ encrypted: fromBase64Url(recording.encryptedSummary!), access: await this.getAccess(owner), unwrapKey: this.cachedUnwrapKey })
       if (decrypted.header.path !== summaryPath(routeId)) throw new Error('Summary path mismatch')
       route = { ...base, summary: parseSummary(JSON.parse(new TextDecoder().decode(decrypted.plaintext)), routeId), encryptedSummary: recording.encryptedSummary }
     }
@@ -301,7 +334,7 @@ export class StorageClient {
     return keys
   }
 
-  cencKey = async (manifest: MediaManifest, access?: AccessDocument) => deriveCencKey({ manifest, access: access ?? (await this.getAccess(manifest.owner)), unwrapKey: this.options.security.unwrapKey })
+  cencKey = async (manifest: MediaManifest, access?: AccessDocument) => deriveCencKey({ manifest, access: access ?? (await this.getAccess(manifest.owner)), unwrapKey: this.cachedUnwrapKey })
 
   presignUpload = async (owner: string, request: PresignUploadRequest) => PresignedUrl.parse(await this.request('POST', `/v1/${owner}/uploads/presign`, PresignUploadRequest.parse(request)))
 
@@ -338,14 +371,14 @@ export class StorageClient {
     return bytes
   }
 
-  private downloadText = async (owner: string, path: string) => {
-    const download = await this.presignDownload(owner, { path })
+  private downloadText = async (owner: string, path: string, presigned?: PresignedUrl) => {
+    const download = presigned ?? (await this.presignDownload(owner, { path }))
     const response = await this.fetchImpl(download.url, { method: download.method, headers: download.headers, cache: 'no-store' })
     if (!response.ok) throw await responseError(response)
     return response.text()
   }
 
-  downloadBytes = async ({ owner, path, access, signal, checksumSha256, encryption }: { owner: string; path: string; access?: AccessDocument; signal?: AbortSignal; checksumSha256?: string; encryption?: RouteFile['encryption'] }) => {
+  downloadBytes = async ({ owner, path, access, download: presigned, signal, checksumSha256, encryption }: { owner: string; path: string; access?: AccessDocument; download?: PresignedUrl; signal?: AbortSignal; checksumSha256?: string; encryption?: RouteFile['encryption'] }) => {
     if (encryption === NO_ENCRYPTION) {
       // Plain logs skip decryption and the persistent ciphertext cache, but still verify the listed checksum.
       if (!checksumSha256) throw new Error('Plain files require a checksum')
@@ -353,10 +386,10 @@ export class StorageClient {
     }
     signal?.throwIfAborted()
     const accessDocument = access ?? (await this.getAccess(owner))
-    if (!(await verifyAccessDocument(accessDocument))) throw new Error('invalid access document')
+    await this.verifyAccessOnce(accessDocument)
 
     signal?.throwIfAborted()
-    const download = await this.presignDownload(owner, { path })
+    const download = presigned ?? (await this.presignDownload(owner, { path }))
     signal?.throwIfAborted()
     const fetchBytes = async () => {
       const response = await this.fetchImpl(download.url, { method: download.method, headers: download.headers, cache: 'no-store', signal })
@@ -365,7 +398,7 @@ export class StorageClient {
     }
     const encrypted = checksumSha256 && /\/[qr]log(?:\.|$)/.test(path) ? await encryptedLogCache.read(`${this.options.baseUrl}:${owner}:${path}`, checksumSha256, fetchBytes, signal) : await fetchBytes()
     signal?.throwIfAborted()
-    const decrypted = await decryptObjectBytes({ encrypted, access: accessDocument, unwrapKey: this.options.security.unwrapKey })
+    const decrypted = await decryptObjectBytes({ encrypted, access: accessDocument, unwrapKey: this.cachedUnwrapKey })
     signal?.throwIfAborted()
     if (decrypted.header.owner !== owner || decrypted.header.path !== path) throw new Error('decrypted object identity mismatch')
 

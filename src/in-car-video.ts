@@ -30,6 +30,7 @@ export class InCarVideo {
   private decodedAt = 0
   private statsTimer?: ReturnType<typeof setInterval>
   private joiningWifi = false
+  private ctx?: CanvasRenderingContext2D | null
   get active() {
     return !this.closed
   }
@@ -249,7 +250,8 @@ export class InCarVideo {
       this.canvas.height = height
     }
     // Keep an alpha surface so Chromium does not incorrectly hide the WebGL map behind this canvas.
-    this.canvas.getContext('2d', { alpha: true })?.drawImage(frame, 0, 0, width, height)
+    if (this.ctx === undefined) this.ctx = this.canvas.getContext('2d', { alpha: true })
+    this.ctx?.drawImage(frame, 0, 0, width, height)
   }
 
   stop() {

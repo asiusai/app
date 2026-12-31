@@ -235,9 +235,10 @@ import Foundation
             guard let self else { return }
             self.peerRevision[peer, default: 0] += 1
             self.sessions["web"]?.forget(peer)
-            if self.pairings[peer]?.kind == "web" { self.pairings[peer]?.result.fail(SessionError("Room closed")) }
-            self.handshakes.removeValue(forKey: "web:" + peer)?.fail(SessionError("Room closed"))
-            for waiting in self.pending.values where waiting.kind == "web" && waiting.peer == peer { waiting.result.fail(SessionError("Room closed")) }
+            let reason = error ?? "Room closed"
+            if self.pairings[peer]?.kind == "web" { self.pairings[peer]?.result.fail(SessionError(reason)) }
+            self.handshakes.removeValue(forKey: "web:" + peer)?.fail(SessionError(reason))
+            for waiting in self.pending.values where waiting.kind == "web" && waiting.peer == peer { waiting.result.fail(SessionError(reason)) }
             if self.selected == peer && self.relay === link { self.relayReady = false; self.webLastSeen.removeValue(forKey: peer); self.webProbe = nil; self.state("web", error: error) }
         }
         try await link.open(url: relayURL, identity: identity)

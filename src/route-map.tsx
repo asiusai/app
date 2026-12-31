@@ -1,4 +1,4 @@
-import { Map as GLMap, Marker, LngLat, LngLatBounds, type RasterTileSource } from 'mapbox-gl'
+import { Map as GLMap, Marker, LngLatBounds, type RasterTileSource } from 'mapbox-gl'
 import { useEffect, useRef, useState } from 'react'
 import { mapAccessToken, mapApiUrl } from './mapbox.ts'
 import type { Journey } from './route-journey.ts'
@@ -10,6 +10,22 @@ import 'mapbox-gl/dist/mapbox-gl.css'
  * the playhead still seek. `inset` is the bottom corner view: it only shows the route, sized
  * by `insetMap`, so every platform and the clip export look the same.
  */
+const nearestPoint = <T extends { latitude: number; longitude: number }>(points: T[], lng: number, lat: number): T => {
+  const cosLat = Math.cos((lat * Math.PI) / 180)
+  let best = points[0]
+  let bestDist = Infinity
+  for (const point of points) {
+    const dLat = point.latitude - lat
+    const dLng = (point.longitude - lng) * cosLat
+    const dist = dLat * dLat + dLng * dLng
+    if (dist < bestDist) {
+      bestDist = dist
+      best = point
+    }
+  }
+  return best
+}
+
 export default function RouteMap({
   journey,
   time,
@@ -102,7 +118,7 @@ export default function RouteMap({
       instance.on('click', 'route', (event) => {
         const path = journey.paths[Number(event.features?.[0]?.properties?.path)]
         if (!path?.length) return
-        const nearest = path.reduce((best, point) => (event.lngLat.distanceTo(new LngLat(point.longitude, point.latitude)) < event.lngLat.distanceTo(new LngLat(best.longitude, best.latitude)) ? point : best))
+        const nearest = nearestPoint(path, event.lngLat.lng, event.lngLat.lat)
         seek.current?.(Math.max(0, nearest.time))
       })
     const bounds = new LngLatBounds()
@@ -147,8 +163,8 @@ export default function RouteMap({
       onDraggingChange?.(true)
     })
     playhead.on('drag', () => {
-      const location = LngLat.convert(playhead.getLngLat())
-      selected = journey.gps.reduce((best, point) => (location.distanceTo(new LngLat(point.longitude, point.latitude)) < location.distanceTo(new LngLat(best.longitude, best.latitude)) ? point : best))
+      const location = playhead.getLngLat()
+      selected = nearestPoint(journey.gps, location.lng, location.lat)
       playhead.setLngLat([selected.longitude, selected.latitude])
       if (selected.time !== lastSeekTime) {
         lastSeekTime = selected.time

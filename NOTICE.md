@@ -8,7 +8,6 @@ Keep these notices when redistributing the corresponding source or assets.
 | Bundled opendbc databases | [opendbc license](public/licenses/opendbc.txt); revision and checksums in `src/dbc/manifest.json` |
 | Inter fonts | [Inter license](public/in-car/LICENSE-Inter.txt) |
 | HEVC playback dependencies | [HEVC playback notices](public/licenses/hevc-playback.txt) |
-| Mapbox decoder assets | [Mapbox notice](public/map-runtime/LICENSE.txt) and [asset inventory](public/map-runtime/README.md) |
 
 JavaScript package licenses remain in their installed packages. Native dependencies retain their upstream licenses.
 The [overlay guide](tools/openpilot-overlay/README.md) identifies the bundled public demo recording.

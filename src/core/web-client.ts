@@ -270,7 +270,7 @@ export class WebAppClient implements AppClient {
   callMethod = (to: string, method: string, params?: unknown, timeout = 10_000) => {
     if (!(method in DEVICE_METHODS)) return Promise.reject(new Error(`Unknown device method: ${method}`))
     const networkOnly = method === 'startStream' && !(typeof params === 'object' && params !== null && 'lease' in params && typeof (params as { lease?: unknown }).lease === 'string')
-    if (networkOnly && !this.transportConnected('web')) return Promise.reject(new Error('Connect to the internet to watch live video.'))
+    if (networkOnly && !this.transportConnected('web', to)) return Promise.reject(new Error('Connect to the internet to watch live video.'))
     const api = this.getRpc(to)
     return (api.call as (method: DeviceMethod, params?: unknown, timeout?: number) => Promise<unknown>)(method as DeviceMethod, params, timeout)
   }

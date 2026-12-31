@@ -118,11 +118,49 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     [resetDeviceSettings],
   )
 
+  const cacheDraft = useRef({ to, liveState, networkState, softwareUpdateState, capabilities })
+  cacheDraft.current = { to, liveState, networkState, softwareUpdateState, capabilities }
+  const cacheTimer = useRef<number | undefined>(undefined)
+  const lastCacheSavedAt = useRef(0)
+
   useEffect(() => {
     if (!to || (!liveState && !networkState && !softwareUpdateState && !capabilities)) return
-    const timer = window.setTimeout(() => saveDeviceCache(to, { liveState, networkState, softwareUpdateState, capabilities }), 500)
-    return () => window.clearTimeout(timer)
+    const flush = () => {
+      cacheTimer.current = undefined
+      const current = cacheDraft.current
+      if (!current.to) return
+      lastCacheSavedAt.current = Date.now()
+      saveDeviceCache(current.to, {
+        liveState: current.liveState,
+        networkState: current.networkState,
+        softwareUpdateState: current.softwareUpdateState,
+        capabilities: current.capabilities,
+      })
+    }
+    if (cacheTimer.current !== undefined) return
+    const elapsed = Date.now() - lastCacheSavedAt.current
+    const delay = elapsed >= 3000 ? 500 : 3000 - elapsed
+    cacheTimer.current = window.setTimeout(flush, delay)
   }, [liveState, networkState, softwareUpdateState, capabilities, to])
+
+  useEffect(() => {
+    if (!to) return
+    return () => {
+      if (cacheTimer.current !== undefined) {
+        window.clearTimeout(cacheTimer.current)
+        cacheTimer.current = undefined
+      }
+      const current = cacheDraft.current
+      if (current.to === to && (current.liveState || current.networkState || current.softwareUpdateState || current.capabilities)) {
+        saveDeviceCache(to, {
+          liveState: current.liveState,
+          networkState: current.networkState,
+          softwareUpdateState: current.softwareUpdateState,
+          capabilities: current.capabilities,
+        })
+      }
+    }
+  }, [to])
 
   const refreshCapabilities = useCallback(async () => {
     const device = selectedPeerKey.current
@@ -257,7 +295,7 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
         }
         return
       }
-      append(`${shortKey(from)} event ${name}: ${JSON.stringify(event)}`)
+      // Non-liveState device events are handled by specific subscribers.
     }
     client.onpair = (peer) => {
       saveClient(client)

@@ -10,6 +10,33 @@ type CapnpStructClass = {
   [key: string]: any
 }
 
+const textDecoder = new TextDecoder()
+
+type ProtoField = { method: string; name: string; isMethod: string; capsName: string }
+const protoFieldsCache = new WeakMap<object, ProtoField[]>()
+
+const getProtoFields = (proto: object): ProtoField[] => {
+  let cached = protoFieldsCache.get(proto)
+  if (cached) return cached
+  cached = []
+  for (const method of Object.getOwnPropertyNames(proto)) {
+    if (!method.startsWith('get') || method.length <= 3) continue
+    const name = method.slice(3)
+    let capsName = ''
+    let wasLower = false
+    for (let i = 0; i < name.length; ++i) {
+      if (name[i].toLowerCase() !== name[i]) {
+        if (wasLower) capsName += '_'
+        wasLower = false
+      } else wasLower = true
+      capsName += name[i].toUpperCase()
+    }
+    cached.push({ method, name, isMethod: `is${name}`, capsName })
+  }
+  protoFieldsCache.set(proto, cached)
+  return cached
+}
+
 // --- Helpers ---
 
 export const toJSON = (capnpObject: any, struct?: CapnpStructClass): any => {
@@ -23,27 +50,14 @@ export const toJSON = (capnpObject: any, struct?: CapnpStructClass): any => {
 
   const which = capnpObject.which ? capnpObject.which() : -1
   const data: Record<string, any> = {}
-  const proto = Object.getPrototypeOf(capnpObject)
+  const fields = getProtoFields(Object.getPrototypeOf(capnpObject))
 
-  Object.getOwnPropertyNames(proto).forEach((method) => {
-    if (!method.startsWith('get')) return
-    const name = method.substr(3)
-    let capsName = ''
-    let wasLower = false
-
-    for (let i = 0; i < name.length; ++i) {
-      if (name[i].toLowerCase() !== name[i]) {
-        if (wasLower) capsName += '_'
-        wasLower = false
-      } else wasLower = true
-      capsName += name[i].toUpperCase()
-    }
-
+  for (const { method, name, isMethod, capsName } of fields) {
     // Generated union predicates also handle names such as qRoadEncodeIdx,
     // whose enum spelling cannot be inferred from capitalization reliably.
-    const isField = capnpObject[`is${name}`]
-    if (which !== -1 && typeof isField === 'function' && !isField.call(capnpObject)) return
-    if (which !== -1 && typeof isField !== 'function' && struct![capsName] !== undefined && which !== struct![capsName]) return
+    const isField = capnpObject[isMethod]
+    if (which !== -1 && typeof isField === 'function' && !isField.call(capnpObject)) continue
+    if (which !== -1 && typeof isField !== 'function' && struct![capsName] !== undefined && which !== struct![capsName]) continue
 
     Object.defineProperty(data, name, {
       enumerable: true,
@@ -68,7 +82,7 @@ export const toJSON = (capnpObject: any, struct?: CapnpStructClass): any => {
               if (dataArr.byteLength > 0 && dataArr[dataArr.byteLength - 1] === 0) {
                 dataArr = dataArr.subarray(0, dataArr.byteLength - 1)
               }
-              value = new TextDecoder().decode(dataArr)
+              value = textDecoder.decode(dataArr)
             } catch {
               value = undefined
             }
@@ -85,7 +99,7 @@ export const toJSON = (capnpObject: any, struct?: CapnpStructClass): any => {
         return value
       },
     })
-  })
+  }
 
   return data
 }
@@ -93,6 +107,7 @@ export const toJSON = (capnpObject: any, struct?: CapnpStructClass): any => {
 const getMessageSize = (view: DataView): number | null => {
   if (view.byteLength < 8) return null
   const segmentCount = view.getUint32(0, true) + 1
+  if (segmentCount < 1 || segmentCount > 512) return null
   const headerSize = 4 + segmentCount * 4
   const paddedHeaderSize = headerSize + (headerSize % 8 === 0 ? 0 : 8 - (headerSize % 8))
   if (view.byteLength < paddedHeaderSize) return null

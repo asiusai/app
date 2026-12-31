@@ -3,8 +3,6 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { routePath } from './route-location.ts'
 import { Bluetooth, BluetoothOff, ChevronDown, LoaderCircle } from 'lucide-react'
 import { DeviceWorkspace } from './device-workspace.tsx'
-import { NetworkSettings } from './network-page.tsx'
-import { SetupWifi } from './setup-wifi.tsx'
 import { type AppClient, deviceModelName } from './app-client.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo/identity.ts'
 import { CarLogo, DeviceIndicators, DeviceLinkSummary, IssueBadge, lastConnected } from './device-home.tsx'
@@ -25,6 +23,8 @@ const AccessSettings = lazy(() => import('./access-page.tsx').then((module) => (
 const AccessSharingPage = lazy(() => import('./access-page.tsx').then((module) => ({ default: module.AccessSharingPage })))
 const SoftwareSettings = lazy(() => import('./software-page.tsx').then((module) => ({ default: module.SoftwareSettings })))
 const ControlsSettings = lazy(() => import('./controls-page.tsx').then((module) => ({ default: module.ControlsSettings })))
+const NetworkSettings = lazy(() => import('./network-page.tsx').then((module) => ({ default: module.NetworkSettings })))
+const SetupWifi = lazy(() => import('./setup-wifi.tsx').then((module) => ({ default: module.SetupWifi })))
 const SettingsMenu = lazy(() => import('./device-settings-page.tsx').then((module) => ({ default: module.SettingsMenu })))
 const AppSettingsPage = lazy(() => import('./app-settings-page.tsx').then((module) => ({ default: module.AppSettingsPage })))
 const PairingPage = lazy(() => import('./pairing-page.tsx').then((module) => ({ default: module.PairingPage })))
@@ -227,7 +227,11 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
               activeTab={activeTab}
               onTab={(tab) => setMode(tab === 'home' ? 'overview' : tab === 'settings' ? 'device-settings' : tab)}
               onShare={features.write ? () => setMode('access') : undefined}
-              wifiSetup={(onContinue) => <SetupWifi session={session} onContinue={onContinue} />}
+              wifiSetup={(onContinue) => (
+                <Suspense fallback={null}>
+                  <SetupWifi session={session} onContinue={onContinue} />
+                </Suspense>
+              )}
               personality={{
                 value: personalityValue,
                 disabled: deviceControlsDisabled,

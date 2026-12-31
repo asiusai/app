@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction, type RefObject } from 'react'
 import { type AppClient } from './app-client.ts'
 import { describeSoftwareError } from './software-errors.ts'
 import { deviceErrorMessage } from './device-errors.ts'
@@ -265,7 +265,8 @@ export function useDeviceSettings({ client, to, mode, status, selectedPeerKey, i
 
   const softwareDownloadAvailable = asBool(softwareUpdate.UpdaterFetchAvailable)
 
-  const softwareReleaseNotes = parseReleaseNotes(softwareUpdate.UpdaterNewReleaseNotes ?? softwareUpdate.UpdaterCurrentReleaseNotes)
+  const rawReleaseNotes = softwareUpdate.UpdaterNewReleaseNotes ?? softwareUpdate.UpdaterCurrentReleaseNotes
+  const softwareReleaseNotes = useMemo(() => parseReleaseNotes(rawReleaseNotes), [rawReleaseNotes])
 
   // getNetworkState and the program's deviceState both name the type with a string (wifi, ethernet, none).
   const currentNetworkType = String(networkState?.networkType ?? homeDeviceState.networkType ?? '')

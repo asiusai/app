@@ -96,7 +96,9 @@ export function RouteDetails({
             </p>
           ) : null}
           {name === 'Graphs' ? (
-            <RouteGraphs results={insights.results} time={time} duration={totalDuration} clip={clip} onSeek={onSeek} hasRlogs={logs.hasRlogs} useRlog={useRlog} />
+            tab === 'Graphs' ? (
+              <RouteGraphs results={insights.results} time={time} duration={totalDuration} clip={clip} onSeek={onSeek} hasRlogs={logs.hasRlogs} useRlog={useRlog} />
+            ) : null
           ) : (
             <RouteInfo info={summary?.info} loading={summaryLoading} />
           )}

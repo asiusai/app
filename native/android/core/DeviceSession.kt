@@ -311,9 +311,10 @@ class DeviceSession private constructor(private val context: Context) {
         link.onClose = { peer, error ->
             peerRevision[peer] = (peerRevision[peer] ?: 0) + 1
             sessions["web"]?.forget(peer)
-            if (pairings[peer]?.kind == "web") pairings[peer]?.result?.completeExceptionally(IllegalStateException("Room closed"))
-            handshakes.remove("web:$peer")?.completeExceptionally(IllegalStateException("Room closed"))
-            pending.values.filter { it.kind == "web" && it.peer == peer }.forEach { it.result.completeExceptionally(IllegalStateException("Room closed")) }
+            val reason = error ?: "Room closed"
+            if (pairings[peer]?.kind == "web") pairings[peer]?.result?.completeExceptionally(IllegalStateException(reason))
+            handshakes.remove("web:$peer")?.completeExceptionally(IllegalStateException(reason))
+            pending.values.filter { it.kind == "web" && it.peer == peer }.forEach { it.result.completeExceptionally(IllegalStateException(reason)) }
             if (peer == selected && relay === link) { relayReady = false; webLastSeen.remove(peer); webProbe = null; state("web", error = error) }
         }
         relay = link; return link
@@ -533,7 +534,7 @@ class DeviceSession private constructor(private val context: Context) {
         val networkOnly = method == "startStream" && !hasLease
         val kind = if (!networkOnly && bleAuthorized && ble?.peer == peer) "bluetooth" else "web"
         check(!networkOnly || relayReady) { "Connect to the internet for video" }
-        return request(peer, JSONObject().put("jsonrpc", "2.0").put("method", method).apply { if (params != null && params != JSONObject.NULL) put("params", params) }, kind, timeout.coerceIn(100, 180000))
+        return request(peer, JSONObject().put("jsonrpc", "2.0").put("method", method).apply { if (params != null && params != JSONObject.NULL) put("params", params) }, kind, timeout.coerceIn(100, 900000))
     }
     fun connection(peer: String): JSONObject = JSONObject()
         .put("bluetooth", bleAuthorized && ble?.peer == peer)
@@ -543,7 +544,9 @@ class DeviceSession private constructor(private val context: Context) {
         request(peer, JSONObject().put("jsonrpc", "2.0").put("method", "echo").put("params", JSONObject().put("message", "car")), "web", 5000)
     }
     suspend fun pair(token: String): JSONObject {
-        val decoded = JSONObject(String(SessionCrypto.unb64(token.split('.')[1])))
+        val parts = token.split('.')
+        require(parts.size == 3) { "Invalid pairing token" }
+        val decoded = JSONObject(String(SessionCrypto.unb64(parts[1])))
         val peer = decoded.getString("to")
         val valid = SessionCrypto.verifyToken(token, peer)
         check(valid.getString("type") == "pair")

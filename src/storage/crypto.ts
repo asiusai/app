@@ -12,8 +12,12 @@ const FOLDER_KEY_BYTES = 32
 const IV_BYTES = 12
 const textEncoder = new TextEncoder()
 const textDecoder = new TextDecoder()
+const DATA_ENCRYPTION_MAGIC_BYTES = textEncoder.encode(DATA_ENCRYPTION_MAGIC)
 
-const arrayBuffer = (bytes: Uint8Array) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+const arrayBuffer = (bytes: Uint8Array): ArrayBuffer =>
+  bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength && bytes.buffer instanceof ArrayBuffer
+    ? bytes.buffer
+    : (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
 const cryptoBytes = (data: Uint8Array | string) => arrayBuffer(typeof data === 'string' ? textEncoder.encode(data) : data)
 
 export const canonicalJSON = (value: unknown): string => {
@@ -280,16 +284,15 @@ const concatBytes = (...parts: Uint8Array[]) => {
 }
 
 export const encodeEncryptedObject = (header: EncryptedObjectHeader, ciphertext: Uint8Array) => {
-  const magic = textEncoder.encode(DATA_ENCRYPTION_MAGIC)
   const headerBytes = textEncoder.encode(JSON.stringify(header))
   const length = new Uint8Array(4)
   new DataView(length.buffer).setUint32(0, headerBytes.length)
 
-  return concatBytes(magic, length, headerBytes, ciphertext)
+  return concatBytes(DATA_ENCRYPTION_MAGIC_BYTES, length, headerBytes, ciphertext)
 }
 
 export const decodeEncryptedObject = (bytes: Uint8Array) => {
-  const magic = textEncoder.encode(DATA_ENCRYPTION_MAGIC)
+  const magic = DATA_ENCRYPTION_MAGIC_BYTES
   if (bytes.length < magic.length + 4) throw new Error('encrypted object is too short')
 
   for (let i = 0; i < magic.length; i++) {
@@ -301,8 +304,8 @@ export const decodeEncryptedObject = (bytes: Uint8Array) => {
   const headerEnd = headerStart + headerLength
   if (headerEnd > bytes.length) throw new Error('invalid encrypted object header length')
 
-  const header = EncryptedObjectHeader.parse(JSON.parse(textDecoder.decode(bytes.slice(headerStart, headerEnd))))
-  const ciphertext = bytes.slice(headerEnd)
+  const header = EncryptedObjectHeader.parse(JSON.parse(textDecoder.decode(bytes.subarray(headerStart, headerEnd))))
+  const ciphertext = bytes.subarray(headerEnd)
 
   return { header, ciphertext }
 }
@@ -343,7 +346,7 @@ export const decryptObjectBytes = async ({ encrypted, access, unwrapKey }: { enc
 
 const decryptObjectCiphertext = async ({ header, ciphertext, folderKey }: { header: EncryptedObjectHeader; ciphertext: Uint8Array; folderKey: Uint8Array }) => {
   const key = await deriveObjectKey(folderKey, header.owner, header.keyId, header.path)
-  const plaintext = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: cryptoBytes(fromBase64Url(header.iv)), additionalData: cryptoBytes(signedBytes(header)) }, key, cryptoBytes(ciphertext)))
+  const plaintext = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: cryptoBytes(fromBase64Url(header.iv)), additionalData: cryptoBytes(signedBytes(header)) }, key, ciphertext as Uint8Array<ArrayBuffer>))
 
   if (plaintext.length !== header.plaintextLength) throw new Error('decrypted object length mismatch')
   return plaintext

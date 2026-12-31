@@ -6,6 +6,8 @@ const cacheName = 'asius-encrypted-logs-v1'
 // cache and must decrypt/authenticate its result with their current access keys.
 export class EncryptedLogCache {
   private writes: Promise<unknown> = Promise.resolve()
+  private accessOrder = new Map<string, number>()
+  private accessClock = 0
 
   constructor(
     private storage: () => CacheStorage | undefined = () => globalThis.caches,
@@ -25,10 +27,10 @@ export class EncryptedLogCache {
       const bytes = new Uint8Array(await response.arrayBuffer())
       signal?.throwIfAborted()
       if ((await sha256Base64Url(bytes)) === checksum) {
-        await this.store(cache!, key, bytes)
-        signal?.throwIfAborted()
+        this.accessOrder.set(key, ++this.accessClock)
         return bytes
       }
+      this.accessOrder.delete(key)
       await cache?.delete(key).catch(() => {})
     }
     const bytes = await download()
@@ -46,24 +48,29 @@ export class EncryptedLogCache {
       .then(async () => {
         await cache.delete(key)
         let total = bytes.byteLength
-        const entries = []
+        const entries: { request: Request; size: number; order: number }[] = []
+        let fallbackOrder = 0
         for (const request of await cache.keys()) {
           const entry = await cache.match(request)
           const size = Number(entry?.headers.get('content-length'))
           if (!Number.isFinite(size) || size <= 0) {
             await cache.delete(request)
+            this.accessOrder.delete(request.url)
             continue
           }
           total += size
-          entries.push({ request, size })
+          entries.push({ request, size, order: this.accessOrder.get(request.url) ?? --fallbackOrder })
         }
+        entries.sort((a, b) => a.order - b.order)
         while (entries.length >= this.maxEntries || total > this.budget) {
           const oldest = entries.shift()
           if (!oldest) break
           await cache.delete(oldest.request)
+          this.accessOrder.delete(oldest.request.url)
           total -= oldest.size
         }
         await cache.put(key, new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.byteLength) } }))
+        this.accessOrder.set(key, ++this.accessClock)
       })
       .catch(() => {
         // Storage limits must not prevent an otherwise valid network download.

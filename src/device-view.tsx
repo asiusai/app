@@ -1,6 +1,6 @@
 import { useVideoFullscreen } from './use-video-fullscreen.ts'
 import { Camera } from 'lucide-react'
-import { memo, useContext, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
 import { InCarVideo } from './in-car-video.ts'
 import { InCarDisplay } from './in-car.tsx'
@@ -247,7 +247,7 @@ export function DeviceView({ client, device, networkConnected, home, camera, onC
   // The device hotspot starts only from the user's tap. Leaving this view releases it.
   const [local, setLocal] = useState<LocalVideoConnection>()
   useEffect(() => () => void local?.release(), [local])
-  const startLocal = () => setLocal(new LocalVideoConnection(client, device))
+  const startLocal = useCallback(() => setLocal(new LocalVideoConnection(client, device)), [client, device])
   const offline = !online || !networkConnected
   const liveReady = home.features ? home.features.live : true
   const live = liveReady && (local !== undefined || (!stopped && online && home.connected))

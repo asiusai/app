@@ -1,4 +1,4 @@
-import { type CSSProperties, type RefObject, useEffect, useState } from 'react'
+import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react'
 import { RotateCw, Video } from 'lucide-react'
 import { CommaModelOverlay } from './openpilot-overlay/index.tsx'
 import { type InCarFrame } from './in-car-stream.ts'
@@ -22,14 +22,22 @@ export function InCarDisplay({ frame, now = performance.now(), lastFrameAt, stat
   // Video pixels bypass React. Only update the UI when freshness changes;
   // telemetry still renders each state immediately for the driving overlay.
   const [, setFreshness] = useState('')
+  const frameRef = useRef(frame)
+  frameRef.current = frame
+  const videoFrameRef = useRef(videoFrame)
+  videoFrameRef.current = videoFrame
+  const lastFrameAtRef = useRef(lastFrameAt)
+  lastFrameAtRef.current = lastFrameAt
   useEffect(() => {
     const timer = setInterval(() => {
       const current = performance.now()
-      const age = videoFrame ? current - (lastFrameAt?.current ?? videoFrame.receivedAt) : Infinity
-      setFreshness(`${!!frame && current - frame.requestedAt < 2500}:${age < 1250}:${age < 2500}`)
+      const latestFrame = frameRef.current
+      const latestVideo = videoFrameRef.current
+      const age = latestVideo ? current - (lastFrameAtRef.current?.current ?? latestVideo.receivedAt) : Infinity
+      setFreshness(`${!!latestFrame && current - latestFrame.requestedAt < 2500}:${age < 1250}:${age < 2500}`)
     }, 100)
     return () => clearInterval(timer)
-  }, [frame, videoFrame, lastFrameAt])
+  }, [])
   const fresh = !!frame && now - frame.requestedAt < 2500
   const services = fresh ? frame.state.services : undefined
   const ds = services?.deviceState

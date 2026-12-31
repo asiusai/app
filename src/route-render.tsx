@@ -255,9 +255,16 @@ class MapFrames {
     const world = (latitude: number, longitude: number): [number, number] => [(longitude + 180) / 360, (1 - Math.log(Math.tan(Math.PI / 4 + (latitude * Math.PI) / 360)) / Math.PI) / 2]
     const points = journey.gps.map((point) => world(point.latitude, point.longitude))
     if (!points.length) return new MapFrames(canvas, () => undefined, sizes)
-    const xs = points.map(([x]) => x),
-      ys = points.map(([, y]) => y)
-    const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity
+    for (const [x, y] of points) {
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
+    }
     const padding = sizes.padding
     const fit = (span: number, size: number) => (span > 0 ? Math.log2((size - 2 * padding) / (span * 512)) : 16)
     const zoom = Math.min(16, fit(maxX - minX, canvas.width), fit(maxY - minY, canvas.height))

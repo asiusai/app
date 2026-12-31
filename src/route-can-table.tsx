@@ -79,7 +79,16 @@ export const RouteCanTable = memo(function RouteCanTable({ messages, dbc, select
         return contains(definition?.name ?? '', search) || !!definition?.signals.some((signal) => contains(signal.name, search)) || contains(canAddress(message.address), search) || contains(hex, search.replace(/\s/g, '')) || String(message.bus) === search
       })
     : filtered
-  const visible = sort.column === 'Freq' ? [...matching].sort((a, b) => compareCanMessages(a, b, dbc, 'Freq', sort.descending, ready ? time : -Infinity)) : matching
+  const visible = useMemo(() => {
+    if (sort.column !== 'Freq') return matching
+    const freqTime = ready ? time : -Infinity
+    const freqs = new Map<string, number>()
+    for (const message of matching) freqs.set(message.key, canFrequency(message.samples, freqTime))
+    return [...matching].sort((a, b) => {
+      const diff = (freqs.get(a.key)! - freqs.get(b.key)!) || a.address - b.address || a.bus - b.bus
+      return diff * (sort.descending ? -1 : 1)
+    })
+  }, [matching, sort.column, sort.descending, ready, time])
   return (
     <table className="route-can-table" aria-label="CAN messages">
       <colgroup>

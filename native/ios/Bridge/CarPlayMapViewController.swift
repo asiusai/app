@@ -8,6 +8,7 @@ import UIKit
     private let vehicle = MKPointAnnotation()
     private var lastPosition: NavigationPoint?
     private var route: [NavigationPoint] = []
+    private var routeKey = ""
     private var resumeAt = 0.0
     private var currentHeading = 0.0
 
@@ -21,9 +22,10 @@ import UIKit
         map.pointOfInterestFilter = .excludingAll
         map.isUserInteractionEnabled = false
     }
-    func update(_ state: CarNavigationState, route: [NavigationPoint]) {
+    func update(_ state: CarNavigationState, route: [NavigationPoint], routeKey: String = "") {
         loadViewIfNeeded()
-        if self.route != route {
+        if self.routeKey != routeKey || (routeKey.isEmpty && !self.route.isEmpty) {
+            self.routeKey = routeKey
             self.route = route
             map.removeOverlays(map.overlays)
             if route.count >= 2 {

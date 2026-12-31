@@ -121,8 +121,9 @@ export class RelayClient extends TransportClient {
           if (Number.isSafeInteger(message.delivery) && this.rooms.get(peer) === room) ws.send(JSON.stringify({ type: 'ack', delivery: message.delivery }))
         })
       delivery = next.catch((error) => {
-        this.onerror?.(error.message)
-        if (!room.ready) this.closeRoom(peer)
+        const message = error instanceof Error ? error.message : String(error)
+        this.onerror?.(message)
+        if (!room.ready) this.closeRoom(peer, message)
       })
       return delivery
     }
