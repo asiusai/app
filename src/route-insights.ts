@@ -52,14 +52,27 @@ export type RouteInsights = {
 }
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const boolean = (value: unknown) => (typeof value === 'boolean' ? Number(value) : undefined)
-const numericList = (value: unknown): number[] => (Array.isArray(value) ? value.filter(finite) : [])
 const max = (value: unknown) => {
-  const values = numericList(value).filter((value) => value > 0)
-  return values.length ? Math.max(...values) : undefined
+  if (!Array.isArray(value)) return undefined
+  let best = -Infinity
+  for (let i = 0; i < value.length; i++) {
+    const v = value[i]
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0 && v > best) best = v
+  }
+  return best === -Infinity ? undefined : best
 }
 const average = (value: unknown) => {
-  const values = numericList(value)
-  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined
+  if (!Array.isArray(value)) return undefined
+  let sum = 0
+  let count = 0
+  for (let i = 0; i < value.length; i++) {
+    const v = value[i]
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      sum += v
+      count++
+    }
+  }
+  return count ? sum / count : undefined
 }
 const seconds = (value: unknown) => Number(value) / 1e9
 const probability = (value: unknown) => (finite(value) && value >= 0 && value <= 1 ? value * 100 : undefined)
@@ -78,21 +91,59 @@ function horizon(values: unknown, times: unknown, target: number): number | unde
 // Retain extrema and transitions while bounding the data kept for long drives.
 export function compactSignal(points: SignalPoint[], bucketSeconds = 0.5): SignalPoint[] {
   const output: SignalPoint[] = []
-  let bucket: SignalPoint[] = []
+  let bFirst: SignalPoint | null = null
+  let bMin: SignalPoint | null = null
+  let bMax: SignalPoint | null = null
+  let bLast: SignalPoint | null = null
+  let bIndex = NaN
   const flush = () => {
-    if (!bucket.length) return
-    const values = bucket.filter((point) => point[1] !== null)
-    const extrema = values.length ? [values.reduce((a, b) => (a[1]! < b[1]! ? a : b)), values.reduce((a, b) => (a[1]! > b[1]! ? a : b))] : []
-    output.push(...[...new Set([bucket[0], ...extrema, bucket[bucket.length - 1]])].sort((a, b) => a[0] - b[0]))
-    bucket = []
+    if (!bFirst) return
+    const start = output.length
+    output.push(bFirst)
+    let midA = bMin!
+    let midB = bMax!
+    if (midA[0] > midB[0]) {
+      midA = bMax!
+      midB = bMin!
+    }
+    if (midA !== bFirst && midA !== bLast) output.push(midA)
+    if (midB !== bFirst && midB !== midA && midB !== bLast) output.push(midB)
+    if (bLast !== bFirst) output.push(bLast!)
+    // Preserve time ordering if caller passed unsorted points within a bucket.
+    const count = output.length - start
+    if (count > 1) {
+      let unsorted = false
+      for (let i = start + 1; i < output.length; i++) {
+        if (output[i][0] < output[i - 1][0]) {
+          unsorted = true
+          break
+        }
+      }
+      if (unsorted) {
+        const slice = output.slice(start).sort((a, b) => a[0] - b[0])
+        for (let i = 0; i < count; i++) output[start + i] = slice[i]
+      }
+    }
+    bFirst = bMin = bMax = bLast = null
+    bIndex = NaN
   }
-  for (const point of points) {
-    if (point[1] === null) {
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i]
+    const v = point[1]
+    if (v === null) {
       flush()
-      if (output.at(-1)?.[1] !== null) output.push(point)
+      if (output.length === 0 || output[output.length - 1][1] !== null) output.push(point)
     } else {
-      if (bucket.length && Math.floor(point[0] / bucketSeconds) !== Math.floor(bucket[0][0] / bucketSeconds)) flush()
-      bucket.push(point)
+      const idx = Math.floor(point[0] / bucketSeconds)
+      if (bFirst !== null && idx !== bIndex) flush()
+      if (bFirst === null) {
+        bFirst = bMin = bMax = bLast = point
+        bIndex = idx
+      } else {
+        if (v < bMin![1]!) bMin = point
+        if (v > bMax![1]!) bMax = point
+        bLast = point
+      }
     }
   }
   flush()
@@ -125,29 +176,24 @@ export function createRouteInsights(segment: number, clipOffset = 0, full = true
       const car = event.CarState
       put('canErrors', time, valid ? car.CanErrorCounter : null)
       put('canFault', time, !valid ? null : car.CanValid === false || car.CanTimeout === true ? 1 : typeof car.CanValid === 'boolean' ? 0 : null)
-      const fields: Record<string, unknown> = {
-        speed: finite(car.VEgo) && car.VEgo >= 0 ? car.VEgo * 3.6 : null,
-        cruise: finite(car.VCruiseCluster) && car.VCruiseCluster > 0 && car.VCruiseCluster < 255 ? car.VCruiseCluster : null,
-        acceleration: car.AEgo,
-        accelerator: boolean(car.GasPressed),
-        brake: boolean(car.BrakePressed),
-        steering: car.SteeringAngleDeg,
-        steeringOverride: boolean(car.SteeringPressed),
-        leftIndicator: boolean(car.LeftBlinker),
-        rightIndicator: boolean(car.RightBlinker),
-        gear: car.GearShifter > 0 && car.GearShifter < 10 ? car.GearShifter : null,
-      }
-      for (const [id, value] of Object.entries(fields)) put(id, time, valid && car.CanValid !== false ? value : null)
+      const ok = valid && car.CanValid !== false
+      put('speed', time, ok && finite(car.VEgo) && car.VEgo >= 0 ? car.VEgo * 3.6 : null)
+      put('cruise', time, ok && finite(car.VCruiseCluster) && car.VCruiseCluster > 0 && car.VCruiseCluster < 255 ? car.VCruiseCluster : null)
+      put('acceleration', time, ok ? car.AEgo : null)
+      put('accelerator', time, ok ? boolean(car.GasPressed) : null)
+      put('brake', time, ok ? boolean(car.BrakePressed) : null)
+      put('steering', time, ok ? car.SteeringAngleDeg : null)
+      put('steeringOverride', time, ok ? boolean(car.SteeringPressed) : null)
+      put('leftIndicator', time, ok ? boolean(car.LeftBlinker) : null)
+      put('rightIndicator', time, ok ? boolean(car.RightBlinker) : null)
+      put('gear', time, ok && car.GearShifter > 0 && car.GearShifter < 10 ? car.GearShifter : null)
     }
     if (event.DeviceState) {
       const device = event.DeviceState
-      for (const [id, value] of Object.entries({
-        cpuTemperature: max(device.CpuTempC),
-        gpuTemperature: max(device.GpuTempC),
-        cpuLoad: average(device.CpuUsagePercent),
-        gpuLoad: device.GpuUsagePercent >= 0 && device.GpuUsagePercent <= 100 ? device.GpuUsagePercent : null,
-      }))
-        put(id, time, valid ? value : null)
+      put('cpuTemperature', time, valid ? max(device.CpuTempC) : null)
+      put('gpuTemperature', time, valid ? max(device.GpuTempC) : null)
+      put('cpuLoad', time, valid ? average(device.CpuUsagePercent) : null)
+      put('gpuLoad', time, valid && device.GpuUsagePercent >= 0 && device.GpuUsagePercent <= 100 ? device.GpuUsagePercent : null)
       put('fanTarget', time, valid && finite(device.FanSpeedPercentDesired) && device.FanSpeedPercentDesired >= 0 && device.FanSpeedPercentDesired <= 100 ? device.FanSpeedPercentDesired : null)
     }
     if (event.PeripheralState) {
@@ -209,11 +255,22 @@ export function createRouteInsights(segment: number, clipOffset = 0, full = true
   const finish = (truncated = false): RouteInsights => {
     result.truncated = truncated
     const offset = (origin ?? first ?? 0) + clipOffset - segment * 60
+    const startSec = segment * 60
+    const endSec = (segment + 1) * 60
     for (const [id, points] of Object.entries(result.series)) {
-      const aligned = points
-        .map(([time, value]): SignalPoint => [time - offset, value])
-        .filter(([time]) => time >= segment * 60 && time < (segment + 1) * 60)
-        .sort((a, b) => a[0] - b[0])
+      const aligned: SignalPoint[] = []
+      let sorted = true
+      let prevTime = -Infinity
+      for (let i = 0; i < points.length; i++) {
+        const pt = points[i]
+        const t = pt[0] - offset
+        if (t >= startSec && t < endSec) {
+          if (t < prevTime) sorted = false
+          prevTime = t
+          aligned.push([t, pt[1]])
+        }
+      }
+      if (!sorted) aligned.sort((a, b) => a[0] - b[0])
       result.series[id] = compactSignal(aligned)
     }
     return result

@@ -13,12 +13,20 @@ type CapnpStructClass = {
 const textDecoder = new TextDecoder()
 
 type ProtoField = { method: string; name: string; isMethod: string; capsName: string }
-const protoFieldsCache = new WeakMap<object, ProtoField[]>()
+type ProtoInfo = {
+  allFields: ProtoField[]
+  commonFields: ProtoField[]
+  unionFields: ProtoField[]
+  unionByWhich: Map<number, ProtoField[]>
+}
+const protoInfoCache = new WeakMap<object, ProtoInfo>()
 
-const getProtoFields = (proto: object): ProtoField[] => {
-  let cached = protoFieldsCache.get(proto)
+const getProtoInfo = (proto: Record<string, any>, struct: CapnpStructClass): ProtoInfo => {
+  let cached = protoInfoCache.get(proto)
   if (cached) return cached
-  cached = []
+  const allFields: ProtoField[] = []
+  const commonFields: ProtoField[] = []
+  const unionFields: ProtoField[] = []
   for (const method of Object.getOwnPropertyNames(proto)) {
     if (!method.startsWith('get') || method.length <= 3) continue
     const name = method.slice(3)
@@ -31,90 +39,126 @@ const getProtoFields = (proto: object): ProtoField[] => {
       } else wasLower = true
       capsName += name[i].toUpperCase()
     }
-    cached.push({ method, name, isMethod: `is${name}`, capsName })
+    const field: ProtoField = { method, name, isMethod: `is${name}`, capsName }
+    allFields.push(field)
+    if (typeof proto[field.isMethod] === 'function' || struct[capsName] !== undefined) unionFields.push(field)
+    else commonFields.push(field)
   }
-  protoFieldsCache.set(proto, cached)
+  cached = { allFields, commonFields, unionFields, unionByWhich: new Map() }
+  protoInfoCache.set(proto, cached)
   return cached
 }
 
 // --- Helpers ---
 
+const defineLazyField = (data: Record<string, any>, capnpObject: any, method: string, name: string) => {
+  Object.defineProperty(data, name, {
+    enumerable: true,
+    configurable: true,
+    get: () => {
+      let value = capnpObject[method]()
+
+      if (value?.constructor) {
+        // Constructor names change in minified browser bundles.
+        if (value instanceof capnp.Uint64) {
+          const bits = value.toDataView() as DataView
+          value = (value instanceof capnp.Int64 ? bits.getBigInt64(0, true) : bits.getBigUint64(0, true)).toString()
+        } else if (value instanceof capnp.Data) {
+          const uint8 = value.toUint8Array()
+          let binary = ''
+          const len = uint8.byteLength
+          for (let i = 0; i < len; i++) binary += String.fromCharCode(uint8[i])
+          value = btoa(binary)
+        } else if (value.constructor === capnp.Pointer) {
+          try {
+            let dataArr = capnp.Data.fromPointer(value).toUint8Array()
+            if (dataArr.byteLength > 0 && dataArr[dataArr.byteLength - 1] === 0) {
+              dataArr = dataArr.subarray(0, dataArr.byteLength - 1)
+            }
+            value = textDecoder.decode(dataArr)
+          } catch {
+            value = undefined
+          }
+        } else {
+          value = toJSON(value)
+        }
+      }
+
+      Object.defineProperty(data, name, {
+        configurable: false,
+        writable: false,
+        value: value,
+      })
+      return value
+    },
+  })
+}
+
 export const toJSON = (capnpObject: any, struct?: CapnpStructClass): any => {
   if (typeof capnpObject !== 'object' || !capnpObject._capnp) return capnpObject
   if (Array.isArray(capnpObject)) return capnpObject.map((x) => toJSON(x))
   if (capnpObject.constructor._capnp.displayName.startsWith('List')) {
-    return capnpObject.toArray().map((n: any) => toJSON(n))
+    const len = capnpObject.getLength()
+    const out = new Array(len)
+    for (let i = 0; i < len; i++) out[i] = toJSON(capnpObject.get(i))
+    return out
   }
 
   if (!struct) struct = capnpObject.constructor as CapnpStructClass
 
   const which = capnpObject.which ? capnpObject.which() : -1
   const data: Record<string, any> = {}
-  const fields = getProtoFields(Object.getPrototypeOf(capnpObject))
+  const info = getProtoInfo(Object.getPrototypeOf(capnpObject), struct)
 
-  for (const { method, name, isMethod, capsName } of fields) {
-    // Generated union predicates also handle names such as qRoadEncodeIdx,
-    // whose enum spelling cannot be inferred from capitalization reliably.
-    const isField = capnpObject[isMethod]
-    if (which !== -1 && typeof isField === 'function' && !isField.call(capnpObject)) continue
-    if (which !== -1 && typeof isField !== 'function' && struct![capsName] !== undefined && which !== struct![capsName]) continue
+  if (which === -1) {
+    for (let i = 0; i < info.allFields.length; i++) {
+      const f = info.allFields[i]
+      defineLazyField(data, capnpObject, f.method, f.name)
+    }
+    return data
+  }
 
-    Object.defineProperty(data, name, {
-      enumerable: true,
-      configurable: true,
-      get: () => {
-        let value = capnpObject[method]()
+  for (let i = 0; i < info.commonFields.length; i++) {
+    const f = info.commonFields[i]
+    defineLazyField(data, capnpObject, f.method, f.name)
+  }
 
-        if (value?.constructor) {
-          // Constructor names change in minified browser bundles.
-          if (value instanceof capnp.Uint64) {
-            const bits = value.toDataView() as DataView
-            value = (value instanceof capnp.Int64 ? bits.getBigInt64(0, true) : bits.getBigUint64(0, true)).toString()
-          } else if (value instanceof capnp.Data) {
-            const uint8 = value.toUint8Array()
-            let binary = ''
-            const len = uint8.byteLength
-            for (let i = 0; i < len; i++) binary += String.fromCharCode(uint8[i])
-            value = btoa(binary)
-          } else if (value.constructor === capnp.Pointer) {
-            try {
-              let dataArr = capnp.Data.fromPointer(value).toUint8Array()
-              if (dataArr.byteLength > 0 && dataArr[dataArr.byteLength - 1] === 0) {
-                dataArr = dataArr.subarray(0, dataArr.byteLength - 1)
-              }
-              value = textDecoder.decode(dataArr)
-            } catch {
-              value = undefined
-            }
-          } else {
-            value = toJSON(value)
-          }
-        }
-
-        Object.defineProperty(data, name, {
-          configurable: false,
-          writable: false,
-          value: value,
-        })
-        return value
-      },
-    })
+  let active = info.unionByWhich.get(which)
+  if (active === undefined) {
+    active = []
+    for (let i = 0; i < info.unionFields.length; i++) {
+      const f = info.unionFields[i]
+      const isField = capnpObject[f.isMethod]
+      // Generated union predicates also handle names such as qRoadEncodeIdx,
+      // whose enum spelling cannot be inferred from capitalization reliably.
+      if (typeof isField === 'function' ? isField.call(capnpObject) : struct[f.capsName] === which) {
+        active.push(f)
+      }
+    }
+    info.unionByWhich.set(which, active)
+  }
+  for (let i = 0; i < active.length; i++) {
+    const f = active[i]
+    defineLazyField(data, capnpObject, f.method, f.name)
   }
 
   return data
 }
 
-const getMessageSize = (view: DataView): number | null => {
-  if (view.byteLength < 8) return null
-  const segmentCount = view.getUint32(0, true) + 1
+const readUint32LE = (bytes: Uint8Array, offset: number): number =>
+  (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0
+
+const getMessageSize = (bytes: Uint8Array, offset = 0, byteLength = bytes.length - offset): number | null => {
+  if (byteLength < 8) return null
+  const segmentCount = readUint32LE(bytes, offset) + 1
   if (segmentCount < 1 || segmentCount > 512) return null
   const headerSize = 4 + segmentCount * 4
-  const paddedHeaderSize = headerSize + (headerSize % 8 === 0 ? 0 : 8 - (headerSize % 8))
-  if (view.byteLength < paddedHeaderSize) return null
+  const paddedHeaderSize = (headerSize + 7) & ~7
+  if (byteLength < paddedHeaderSize) return null
 
   let totalBodySize = 0
   for (let i = 0; i < segmentCount; i++) {
-    const segmentWords = view.getUint32(4 + i * 4, true)
+    const segmentWords = readUint32LE(bytes, offset + 4 + i * 4)
     totalBodySize += segmentWords * 8
   }
   return paddedHeaderSize + totalBodySize
@@ -224,6 +268,34 @@ class ChunkBuffer {
     return this.totalLength
   }
 
+  peekMessageSize(): number | null {
+    if (this.totalLength < 8) return null
+    const first = this.chunks[0]
+    const avail = first.length - this.offset
+    if (avail >= 8) {
+      const segmentCount = readUint32LE(first, this.offset) + 1
+      if (segmentCount < 1 || segmentCount > 512) return null
+      const headerSize = 4 + segmentCount * 4
+      const paddedHeaderSize = (headerSize + 7) & ~7
+      if (avail >= paddedHeaderSize) {
+        let totalBodySize = 0
+        for (let i = 0; i < segmentCount; i++) {
+          totalBodySize += readUint32LE(first, this.offset + 4 + i * 4) * 8
+        }
+        return paddedHeaderSize + totalBodySize
+      }
+    }
+    const countPeek = this.peek(4)
+    if (!countPeek) return null
+    const segmentCount = readUint32LE(countPeek, 0) + 1
+    if (segmentCount < 1 || segmentCount > 512) return null
+    const headerSize = 4 + segmentCount * 4
+    const paddedHeaderSize = (headerSize + 7) & ~7
+    const headerPeek = this.peek(paddedHeaderSize)
+    if (!headerPeek) return null
+    return getMessageSize(headerPeek)
+  }
+
   // Peek at the first 'size' bytes without consuming
   peek(size: number): Uint8Array | null {
     if (this.totalLength < size) return null
@@ -314,27 +386,8 @@ export async function* LogReader<T = any>(stream: ReadableStream<Uint8Array>, pr
 
       // Process loop
       while (true) {
-        // First peek 4 bytes to get segment count, then calculate required header size
-        const countPeek = buffer.peek(4)
-        if (!countPeek) break
-
-        const segmentCount = new DataView(countPeek.buffer, countPeek.byteOffset, 4).getUint32(0, true) + 1
-        const headerSize = 4 + segmentCount * 4
-        const paddedHeaderSize = headerSize + (headerSize % 8 === 0 ? 0 : 8 - (headerSize % 8))
-
-        // Peek enough for the full header
-        const headerPeek = buffer.peek(paddedHeaderSize)
-        if (!headerPeek) break
-
-        const view = new DataView(headerPeek.buffer, headerPeek.byteOffset, headerPeek.byteLength)
-        const msgSize = getMessageSize(view)
-
-        if (!msgSize) break
-
-        if (buffer.length < msgSize) {
-          // We know the size, but don't have the full message yet
-          break
-        }
+        const msgSize = buffer.peekMessageSize()
+        if (!msgSize || buffer.length < msgSize) break
 
         // We have the full message!
         const msgBytes = buffer.read(msgSize)

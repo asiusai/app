@@ -51,13 +51,31 @@ const alertText = (...texts: unknown[]) =>
 const numbers = (value: unknown): number[] => (Array.isArray(value) && value.every((item) => typeof item === 'number' && Number.isFinite(item)) ? value : [])
 const point = (value: any) => ({ x: numbers(value?.X), y: numbers(value?.Y), z: numbers(value?.Z) })
 const seconds = (value: unknown) => {
+  if (typeof value === 'bigint' || typeof value === 'number') return Number(value) / 1e9
   try {
     return Number(BigInt(String(value))) / 1e9
   } catch {
     return 0
   }
 }
-const sensor = (value: number) => ({ 1: 'ar0231', 2: 'ox03c10', 3: 'os04c10' })[value]
+const SENSORS: Record<number, string> = { 1: 'ar0231', 2: 'ox03c10', 3: 'os04c10' }
+const sensor = (value: number) => SENSORS[value]
+const ALERT_LEVELS = ['none', 'one', 'two', 'three'] as const
+const SKIP_SAMPLE_KINDS = new Set(['Can', 'Sendcan', 'RoadCameraState', 'WideRoadCameraState', 'DriverCameraState', 'ModelV2'])
+const ENCODE_INDEX_CAMERA: Record<string, 'road' | 'wideRoad' | 'driver'> = {
+  RoadEncodeIdx: 'road',
+  QRoadEncodeIdx: 'road',
+  WideRoadEncodeIdx: 'wideRoad',
+  DriverEncodeIdx: 'driver',
+}
+const sortByTimeIfNeeded = <T extends { time: number }>(items: T[]) => {
+  for (let i = 1; i < items.length; i++) {
+    if (items[i].time < items[i - 1].time) {
+      items.sort((a, b) => a.time - b.time)
+      return
+    }
+  }
+}
 const polynomial = (coefficients: number[], time: number) => coefficients.reduceRight((sum, value) => sum * time + value, 0)
 const compactModel = (path: any): OpenpilotModel | undefined => {
   const coefficients = [numbers(path?.XCoefficients), numbers(path?.YCoefficients), numbers(path?.ZCoefficients)]
@@ -98,10 +116,16 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
   try {
     for await (const event of events) {
       signal?.throwIfAborted()
-      const kind = Object.keys(event).find((key) => !['LogMonoTime', 'Valid'].includes(key))
+      let kind: string | undefined
+      for (const key in event) {
+        if (key !== 'LogMonoTime' && key !== 'Valid') {
+          kind = key
+          break
+        }
+      }
       if (!kind) continue
       result.counts[kind] = (result.counts[kind] ?? 0) + 1
-      if (!summaryOnly && !['Can', 'Sendcan', 'RoadCameraState', 'WideRoadCameraState', 'DriverCameraState', 'ModelV2'].includes(kind) && !(kind in result.samples)) {
+      if (!summaryOnly && !SKIP_SAMPLE_KINDS.has(kind) && !(kind in result.samples)) {
         const value = JSON.stringify(event[kind])
         if (value?.length < 12000) result.samples[kind] = JSON.parse(value)
       }
@@ -122,14 +146,14 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
       const gps = event.GpsLocationExternal ?? event.GpsLocation
       if (gps && (gps.HasFix === true || (gps.HasFix === undefined && gps.Flags & 1)) && timestamp > 0) {
         const { Latitude: latitude, Longitude: longitude, HorizontalAccuracy: accuracy } = gps
-        if ([latitude, longitude, accuracy].every(Number.isFinite) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 && accuracy >= 0 && accuracy <= 100) {
+        if (Number.isFinite(latitude) && Number.isFinite(longitude) && Number.isFinite(accuracy) && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 && accuracy >= 0 && accuracy <= 100) {
           const previous = result.gps.at(-1)
           const point = { time: timestamp, latitude, longitude, accuracy }
           if (!previous || timestamp - previous.time >= 0.45) result.gps.push(point)
           else if (accuracy < previous.accuracy) result.gps[result.gps.length - 1] = point
         }
       }
-      const params: any[] = event.InitData?.Params?.Entries ?? []
+      const params: any[] | undefined = event.InitData?.Params?.Entries
       if (Array.isArray(params) && params.length) {
         const value = (key: string) => params.find((entry) => entry?.Key === key)?.Value
         if (value('IsMetric') !== undefined) result.metric = String(value('IsMetric')) === '1'
@@ -141,16 +165,14 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
         if (current.calibration) current.calibration = { ...current.calibration, deviceType: type === 8 ? 'v0' : 'tici' }
         else current.calibration = { rpyCalib: [], wideFromDeviceEuler: [], deviceType: type === 8 ? 'v0' : 'tici' }
       }
-      for (const [key, camera] of [
-        ['RoadEncodeIdx', 'road'],
-        ['QRoadEncodeIdx', 'road'],
-        ['WideRoadEncodeIdx', 'wideRoad'],
-        ['DriverEncodeIdx', 'driver'],
-      ] as const) {
-        const index = event[key]
-        if (index && !indexed.has(camera)) {
-          result.origins[camera] = seconds(index.TimestampEof) - Number(index.SegmentId ?? 0) / 20
-          indexed.add(camera)
+      if (indexed.size < 3) {
+        const camera = ENCODE_INDEX_CAMERA[kind]
+        if (camera && !indexed.has(camera)) {
+          const index = event[kind]
+          if (index) {
+            result.origins[camera] = seconds(index.TimestampEof) - Number(index.SegmentId ?? 0) / 20
+            indexed.add(camera)
+          }
         }
       }
       if (event.RoadCameraState) {
@@ -178,7 +200,7 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
         current.monitoring = {
           activePolicy: monitoring.ActivePolicy === 1 ? 'vision' : 'wheeltouch',
           isRHD: !!monitoring.IsRHD,
-          alertLevel: ['none', 'one', 'two', 'three'][monitoring.AlertLevel],
+          alertLevel: ALERT_LEVELS[monitoring.AlertLevel],
           visionPolicyState: vision
             ? {
                 faceDetected: !!vision.FaceDetected,
@@ -230,7 +252,7 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
       if (full && event.ModelV2) {
         hasFullModel = true
         const model = event.ModelV2
-        const time = seconds(model.TimestampEof) || seconds(event.LogMonoTime)
+        const time = seconds(model.TimestampEof) || timestamp
         if (time - lastFrame < 0.045) continue
         lastFrame = time
         const predictions = model.Meta?.DisengagePredictions
@@ -253,11 +275,11 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
     result.truncated = true
   }
   if (hasFullModel) result.frames = result.frames.filter((frame) => !frame.compact)
-  result.gps.sort((a, b) => a.time - b.time)
-  result.telemetry.sort((a, b) => a.time - b.time)
-  result.frames.sort((a, b) => a.time - b.time)
+  sortByTimeIfNeeded(result.gps)
+  sortByTimeIfNeeded(result.telemetry)
+  sortByTimeIfNeeded(result.frames)
   if (hasFullModel) result.frames = smoothModels(result.frames)
-  result.stateFrames!.sort((a, b) => a.time - b.time)
+  sortByTimeIfNeeded(result.stateFrames!)
   return result
 }
 

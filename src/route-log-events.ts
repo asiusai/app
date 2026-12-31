@@ -29,17 +29,35 @@ const playbackEvents = new Set([
 export function routeLogEvents(stream: ReadableStream<Uint8Array>) {
   let first = true
   return LogReader(stream, (event) => {
-    if (event.isCan() || event.isCarParams()) {
-      if (event.getValid()) first = false
+    const which = event.which()
+    if (which === Event.CAN) {
+      const valid = event.getValid()
+      if (valid) first = false
+      const list = event.getCan()
+      const len = list.getLength()
+      const frames = new Array<{ Address: number; Src: number; Dat: Uint8Array }>(len)
+      for (let i = 0; i < len; i++) {
+        const frame = list.get(i)
+        frames[i] = { Address: frame.getAddress(), Src: frame.getSrc(), Dat: frame.getDat().toUint8Array() }
+      }
       return {
         LogMonoTime: event.getLogMonoTime().toDataView().getBigUint64(0, true),
-        Valid: event.getValid(),
-        ...(event.isCan() ? { Can: event.getCan().map((frame) => ({ Address: frame.getAddress(), Src: frame.getSrc(), Dat: frame.getDat().toUint8Array() })) } : { CarParams: { CarFingerprint: event.getCarParams().getCarFingerprint() } }),
+        Valid: valid,
+        Can: frames,
+      }
+    }
+    if (which === Event.CAR_PARAMS) {
+      const valid = event.getValid()
+      if (valid) first = false
+      return {
+        LogMonoTime: event.getLogMonoTime().toDataView().getBigUint64(0, true),
+        Valid: valid,
+        CarParams: { CarFingerprint: event.getCarParams().getCarFingerprint() },
       }
     }
     // Retain the initial timestamp, including when the segment has no video.
-    const include = first || playbackEvents.has(event.which())
-    if (event.getValid()) first = false
+    const include = first || playbackEvents.has(which)
+    if (first && event.getValid()) first = false
     return include ? toJSON(event) : undefined
   })
 }

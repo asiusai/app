@@ -29,7 +29,7 @@ export function canFrequency(samples: RouteCanSample[], time: number) {
 
 // Parse only one segment. Keep CAN payloads intact, including invalid-event flags.
 export function createRouteCan(segment: number, clipOffset = 0) {
-  const messages = new Map<string, RouteCanMessage>()
+  const messages = new Map<number, RouteCanMessage>()
   let count = 0
   let fingerprint: string | undefined
   let first: number | undefined
@@ -44,7 +44,11 @@ export function createRouteCan(segment: number, clipOffset = 0) {
       const origin = Number(index.TimestampEof) / 1e9 - Number(index.SegmentId ?? 0) / 20
       if (Number.isFinite(origin)) cameraOrigin = origin
     }
-    for (const frame of event.Can ?? []) {
+    const frames = event.Can
+    if (!frames) return
+    const valid = event.Valid !== false
+    for (let i = 0; i < frames.length; i++) {
+      const frame = frames[i]
       const address = Number(frame.Address),
         bus = Number(frame.Src)
       if (!Number.isInteger(address) || address < 0 || address > 0x1fffffff || !Number.isInteger(bus) || bus < 0 || bus > 255) throw new Error('Invalid CAN message identifier')
@@ -52,23 +56,32 @@ export function createRouteCan(segment: number, clipOffset = 0) {
       if (!(binary instanceof Uint8Array)) throw new Error('Invalid CAN payload encoding')
       if (binary.length > 64) throw new Error('Invalid CAN payload length')
       if (++count > 500000) throw new Error('This log segment exceeds the CAN viewer memory limit.')
-      const key = `${bus}:${address}`
-      let message = messages.get(key)
+      const id = bus * 0x20000000 + address
+      let message = messages.get(id)
       if (!message) {
         if (messages.size >= 4096) throw new Error('This log contains too many CAN message identifiers.')
-        message = { key, address, bus, samples: [] }
-        messages.set(key, message)
+        message = { key: `${bus}:${address}`, address, bus, samples: [] }
+        messages.set(id, message)
       }
       let hex = ''
-      for (const byte of binary) hex += hexBytes[byte]
-      message.samples.push({ time, hex, valid: event.Valid !== false })
+      for (let j = 0; j < binary.length; j++) hex += hexBytes[binary[j]]
+      message.samples.push({ time, hex, valid })
     }
   }
   const finish = (truncated: boolean): RouteCanLog => {
     const origin = (cameraOrigin ?? first ?? 0) + clipOffset - segment * 60
     for (const message of messages.values()) {
-      for (const sample of message.samples) sample.time -= origin
-      message.samples.sort((a, b) => a.time - b.time)
+      const samples = message.samples
+      let sorted = true
+      let prev = -Infinity
+      for (let i = 0; i < samples.length; i++) {
+        const s = samples[i]
+        const t = s.time - origin
+        s.time = t
+        if (t < prev) sorted = false
+        prev = t
+      }
+      if (!sorted) samples.sort((a, b) => a.time - b.time)
     }
     return { count, fingerprint, truncated, messages: [...messages.values()].sort((a, b) => a.bus - b.bus || a.address - b.address) }
   }
