@@ -2,12 +2,12 @@ import type { RouteFile } from './storage/schema.ts'
 import { cachedAudioTrack, storageVideoFiles, subscribeAudioTracks, type RouteMediaClient } from './storage-video.ts'
 import { RoutePlayback } from './route-playback.ts'
 import { Volume2, VolumeX } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { IconButton } from './ui.tsx'
 
 type AudioVideo = HTMLMediaElement & { audioTracks?: { length: number }; mozHasAudio?: boolean; webkitAudioDecodedByteCount?: number }
 
-export function RouteAudio({
+export const RouteAudio = memo(function RouteAudio({
   video,
   storage,
   baseSegment = 0,
@@ -270,4 +270,4 @@ export function RouteAudio({
       ) : null}
     </>
   )
-}
+})

@@ -37,9 +37,13 @@ export class EncryptedLogCache {
     const bytes = await download()
     signal?.throwIfAborted()
     if ((await sha256Base64Url(bytes)) !== checksum) throw new Error('File checksum mismatch')
-    if (cache) await this.store(cache, key, bytes)
-    signal?.throwIfAborted()
+    if (cache) void this.store(cache, key, bytes)
     return bytes
+  }
+
+  /** Wait for queued cache writes in tests or callers that need durable completion. */
+  flush() {
+    return this.writes.then(() => undefined)
   }
 
   private store(cache: Cache, key: string, bytes: Uint8Array) {

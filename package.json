@@ -55,6 +55,7 @@
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "react-router": "7.18.7",
+    "remotion": "4.0.548",
     "zod": "4.6.6",
     "zxing-wasm": "2.2.4"
   },
@@ -72,7 +73,6 @@
     "@vitejs/plugin-react": "5.1.2",
     "fake-indexeddb": "6.2.5",
     "plist": "3.1.0",
-    "remotion": "4.0.548",
     "tailwindcss": "4.3.3",
     "vite": "6.4.6",
     "vite-plugin-pwa": "2.0.0",

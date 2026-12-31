@@ -5,7 +5,7 @@ import { homeStateLabel, NavigationGuidance, navigationState } from './navigatio
 import { devicePosition, NavigationInstruction, recentDestinations, sendDestination } from './navigation-api.ts'
 import type { AppClient } from './app-client.ts'
 import { parseRouteLocation } from './route-location.ts'
-import { NavigationMarkerMotion, routeAhead } from './navigation-follow.ts'
+import { NavigationMarkerMotion } from './navigation-follow.ts'
 import { DemoNavigation } from './demo/navigation.ts'
 import { roadSpeedLimit } from './navigation-speed-limit.ts'
 import type { RoutePreview } from './navigation-api.ts'
@@ -151,22 +151,11 @@ test('guidance rejects invalid distances and durations from the device', () => {
   expect(NavigationInstruction.parse({ ...instruction, maneuverDistance: -8 }).maneuverDistance).toBe(0)
 })
 
-test('heading uses a valid moving GPS fix and route progress does not invent off-route geometry', () => {
+test('heading uses a valid moving GPS fix', () => {
   const gps = { hasFix: true, latitude: 59.4, longitude: 24.7, unixTimestampMillis: Date.now(), speed: 10, bearingDeg: 450, bearingAccuracyDeg: 5 }
   expect(devicePosition({ gpsLocation: gps })?.heading).toBe(90)
   expect(devicePosition({ gpsLocation: { ...gps, speed: 0 } })?.heading).toBeUndefined()
   expect(devicePosition({ gpsLocation: { ...gps, bearingAccuracyDeg: 90 } })?.heading).toBeUndefined()
-  const route: [number, number][] = [
-    [24.7, 59.4],
-    [24.71, 59.4],
-    [24.72, 59.4],
-  ]
-  const ahead = routeAhead({ latitude: 59.4, longitude: 24.705 }, route)
-  expect(ahead.coordinates?.[0][0]).toBeCloseTo(24.705)
-  expect(ahead.heading).toBeCloseTo(90, 1)
-  const away = routeAhead({ latitude: 59.5, longitude: 24.705 }, route)
-  expect(away.coordinates).toEqual(route)
-  expect(away.heading).toBeUndefined()
 })
 
 test('demo navigation owns the selected route and its next maneuver, and clears on stop', async () => {

@@ -5,7 +5,7 @@ export const LIVE_CAN_HISTORY_SECONDS = 60
 const MAX_FRAMES = 500_000
 const MAX_MESSAGES = 4096
 const hexBytes = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, '0').toUpperCase())
-export type LiveCanSnapshot = { messages: RouteCanMessage[]; time: number; count: number }
+export type LiveCanSnapshot = { messages: RouteCanMessage[]; time: number; count: number; catalogVersion: number }
 
 // Keep complete packets in receive order. Only the displayed history expires.
 export class LiveCanData {
@@ -15,6 +15,7 @@ export class LiveCanData {
   private timestamp = 0n
   private lastPruned = -Infinity
   private count = 0
+  catalogVersion = 0
   time = 0
 
   receive(value: unknown) {
@@ -54,6 +55,7 @@ export class LiveCanData {
       if (!message) {
         message = { key: frame.key, address: frame.address, bus: frame.bus, samples: [] }
         this.messages.set(frame.key, message)
+        this.catalogVersion++
       }
       message.samples.push({ time, hex: frame.hex, valid: packet.valid })
       this.count++
@@ -67,15 +69,20 @@ export class LiveCanData {
     for (const [key, message] of this.messages) {
       const end = canSampleIndex(message.samples, cutoff - 1e-9) + 1
       if (!end) continue
+      if (end === message.samples.length) {
+        this.messages.delete(key)
+        this.catalogVersion++
+      } else if (end >= 256) {
+        message.samples = message.samples.slice(end)
+        message.pruned = (message.pruned ?? 0) + end
+      } else continue
       this.count -= end
-      if (end === message.samples.length) this.messages.delete(key)
-      else this.messages.set(key, { ...message, samples: message.samples.slice(end), pruned: (message.pruned ?? 0) + end })
     }
   }
 
   snapshot(time = this.time): LiveCanSnapshot {
     this.prune(time)
-    return { messages: [...this.messages.values()], time, count: this.count }
+    return { messages: [...this.messages.values()], time, count: this.count, catalogVersion: this.catalogVersion }
   }
 }
 

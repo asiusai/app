@@ -40,6 +40,7 @@ class CarVideoRenderer(private val shared: EglBase.Context, private val surface:
     // Two model buffers: one is drawn on the main thread while the other is uploaded here.
     private val modelBuffers = Array(2) { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) }
     private val modelCanvases = Array(2) { Canvas(modelBuffers[it]) }
+    private val modelBuffersLock = Any()
     private var modelNext = 0
     private val modelBusy = AtomicBoolean(false)
     /** Size of the shown video frame, for the overlay's projection. 0 before the first frame. */
@@ -74,7 +75,10 @@ class CarVideoRenderer(private val shared: EglBase.Context, private val surface:
         }
     }
 
-    fun setOverlay(bitmap: Bitmap) = handler.post { hud.bitmap = bitmap; hud.changed = true; render() }
+    fun setOverlay(bitmap: Bitmap) {
+        if (released.get()) return
+        handler.post { if (!released.get()) { hud.bitmap = bitmap; hud.changed = true; render() } }
+    }
 
     /** Clear a stale frozen video frame and its lane overlay when the stream fails or stalls. */
     fun clearFrame() {
@@ -91,13 +95,24 @@ class CarVideoRenderer(private val shared: EglBase.Context, private val surface:
     /** Draw the lane overlay into a free buffer, or clear it with null. Skips while the previous one is not uploaded yet. */
     fun drawModel(draw: ((Canvas) -> Unit)?) {
         if (released.get()) return
-        if (draw == null) { handler.post { model.bitmap = null; render() }; return }
-        if (!modelBusy.compareAndSet(false, true)) return
-        val slot = modelNext; modelNext = 1 - modelNext
-        val bitmap = modelBuffers[slot]
-        bitmap.eraseColor(Color.TRANSPARENT)
-        draw(modelCanvases[slot])
-        handler.post { model.bitmap = bitmap; model.changed = true; render(); modelBusy.set(false) }
+        if (draw == null) { handler.post { if (!released.get()) { model.bitmap = null; render() } }; return }
+        val pair = synchronized(modelBuffersLock) {
+            if (released.get() || !modelBusy.compareAndSet(false, true)) return
+            val slot = modelNext; modelNext = 1 - modelNext
+            val bitmap = modelBuffers[slot]
+            try {
+                bitmap.eraseColor(Color.TRANSPARENT)
+                draw(modelCanvases[slot])
+                slot to bitmap
+            } catch (error: Throwable) {
+                modelBusy.set(false)
+                throw error
+            }
+        }
+        handler.post {
+            if (!released.get()) { model.bitmap = pair.second; model.changed = true; render() }
+            modelBusy.set(false)
+        }
     }
 
     private fun drawLayer(layer: Layer) {
@@ -161,6 +176,7 @@ class CarVideoRenderer(private val shared: EglBase.Context, private val surface:
                 listOf(model, hud).filter { it.texture != 0 }.forEach { GLES20.glDeleteTextures(1, intArrayOf(it.texture), 0) }
                 drawer.release(); frames.release()
             }
+            synchronized(modelBuffersLock) { modelBuffers.forEach { if (!it.isRecycled) it.recycle() } }
             egl?.release(); egl = null; attached = false
             done.countDown()
         }

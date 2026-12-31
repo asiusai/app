@@ -12,6 +12,8 @@ import './pwa.ts'
 import { savedThemePreference, themeFromPreference, applyPageTheme } from './app-preferences.ts'
 
 const AppShell = lazy(() => import('./app-shell.tsx').then(({ AppShell }) => ({ default: AppShell })))
+// Fetch the shell while the theme and identity load. A shared recording link does not need it.
+if (!parseRouteLocation(window.location.pathname)) void import('./app-shell.tsx').catch(() => {})
 const PublicRoute = lazy(() => import('./public-route.tsx').then(({ PublicRoute }) => ({ default: PublicRoute })))
 
 void initCapacitor()
@@ -28,12 +30,9 @@ const App = () => {
   // biome-ignore lint/correctness/useExhaustiveDependencies: the client loads once; navigate only opens the demo device
   useEffect(() => {
     let alive = true
-    void systemThemeReady
-      .then(() => {
-        applyPageTheme(themeFromPreference(savedThemePreference()))
-        return loadClient()
-      })
-      .then(async (client) => {
+    // The native theme and the identity load in parallel.
+    void Promise.all([systemThemeReady.then(() => applyPageTheme(themeFromPreference(savedThemePreference()))), loadClient()])
+      .then(async ([, client]) => {
         const demo = demoRequested(window.location)
         const active = demo ? (await import('./demo/client.ts')).createDemoClient(client) : client
         if (!alive) return

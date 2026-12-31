@@ -1,12 +1,13 @@
 import { BackButton } from './page-back.tsx'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { routePath } from './route-location.ts'
 import { Bluetooth, BluetoothOff, ChevronDown, LoaderCircle } from 'lucide-react'
 import { DeviceWorkspace } from './device-workspace.tsx'
 import { type AppClient, deviceModelName } from './app-client.ts'
 import { DEMO_DEVICE_PUBLIC_KEY } from './demo/identity.ts'
 import { CarLogo, DeviceIndicators, DeviceLinkSummary, IssueBadge, lastConnected } from './device-home.tsx'
-import { Routes } from './hosted-routes.tsx'
+import type { RouteWorkspace } from './hosted-routes.tsx'
 import { Landing } from './landing.tsx'
 import { Button, Popover } from './ui.tsx'
 import { peerDisplayName } from './app-state.ts'
@@ -16,8 +17,9 @@ import { useAppSession } from './use-app-session.ts'
 import { useDeviceRegistration } from './use-device-registration.ts'
 import { InternetConnection } from './internet-connection.tsx'
 
-const ParameterEditor = lazy(() => import('./parameter-editor.tsx').then((module) => ({ default: module.ParameterEditor })))
-const BrowserSsh = lazy(() => import('./browser-ssh.tsx').then((module) => ({ default: module.BrowserSsh })))
+// Memoized pages skip the live state heartbeats that re-render the shell.
+const ParameterEditor = lazy(() => import('./parameter-editor.tsx').then((module) => ({ default: memo(module.ParameterEditor) })))
+const BrowserSsh = lazy(() => import('./browser-ssh.tsx').then((module) => ({ default: memo(module.BrowserSsh) })))
 const DeveloperSettings = lazy(() => import('./developer-page.tsx').then((module) => ({ default: module.DeveloperSettings })))
 const AccessSettings = lazy(() => import('./access-page.tsx').then((module) => ({ default: module.AccessSettings })))
 const AccessSharingPage = lazy(() => import('./access-page.tsx').then((module) => ({ default: module.AccessSharingPage })))
@@ -29,7 +31,20 @@ const SettingsMenu = lazy(() => import('./device-settings-page.tsx').then((modul
 const AppSettingsPage = lazy(() => import('./app-settings-page.tsx').then((module) => ({ default: module.AppSettingsPage })))
 const PairingPage = lazy(() => import('./pairing-page.tsx').then((module) => ({ default: module.PairingPage })))
 const AuthorizePage = lazy(() => import('./authorize-page.tsx').then((module) => ({ default: module.AuthorizePage })))
-const LiveCabana = lazy(() => import('./live-cabana.tsx'))
+const LiveCabana = lazy(() => import('./live-cabana.tsx').then((module) => ({ default: memo(module.default) })))
+// Routes load only on the Routes page. Its list and viewer render into the workspace through portals.
+const RecordedRoutes = lazy(() => import('./hosted-routes.tsx').then((module) => ({ default: memo(module.Routes) })))
+function RouteSlots({ workspace, selectorElement, previewElement, onSelection }: { workspace: RouteWorkspace; selectorElement: HTMLElement | null; previewElement: HTMLElement | null; onSelection: (selection: string) => void }) {
+  // The workspace shows the preview area only while a route is selected.
+  useLayoutEffect(() => onSelection(workspace.selection), [workspace.selection, onSelection])
+  useLayoutEffect(() => () => onSelection(''), [onSelection])
+  return (
+    <>
+      {selectorElement ? createPortal(workspace.selector, selectorElement) : null}
+      {previewElement && workspace.preview ? createPortal(workspace.preview, previewElement) : null}
+    </>
+  )
+}
 function UnavailableFeature() {
   return <p className="app-notice">The installed software does not provide this page.</p>
 }
@@ -83,6 +98,15 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
   const [bluetoothMenuOpen, setBluetoothMenuOpen] = useState(false)
   const registration = useDeviceRegistration(to, !standalonePage && !!selectedPeer)
   const contentRef = useRef<HTMLElement>(null)
+  const [routeSelection, setRouteSelection] = useState('')
+  const [routeSelectorElement, setRouteSelectorElement] = useState<HTMLDivElement | null>(null)
+  const [routePreviewElement, setRoutePreviewElement] = useState<HTMLDivElement | null>(null)
+  const routesOpen = mode === 'routes' && !standalonePage && !!selectedPeer
+  const closeRoutes = useCallback(() => setMode('overview'), [setMode])
+  const renderRoutes = useCallback(
+    (workspace: RouteWorkspace) => <RouteSlots workspace={workspace} selectorElement={routeSelectorElement} previewElement={routePreviewElement} onSelection={setRouteSelection} />,
+    [routeSelectorElement, routePreviewElement],
+  )
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset the scroll position when either route context changes
   useEffect(() => {
     const content = contentRef.current
@@ -200,18 +224,9 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
           </header>
         ) : null}
 
-        <Routes
-          owner={!standalonePage ? selectedPeer?.publicKey : undefined}
-          appClient={client}
-          connected={relayDeviceConnected || bluetoothConnected}
-          uploads={features.routeUpload}
-          active={mode === 'routes'}
-          onBack={() => setMode('overview')}
-        >
-          {({ selector: routeSelector, preview: routePreview, selection: routeSelection }) => (
-            <DeviceWorkspace
-              routePreview={routePreview}
-              routeSelection={routeSelection}
+        <DeviceWorkspace
+              routePreviewRef={setRoutePreviewElement}
+              routeSelection={routesOpen ? routeSelection : ''}
               key={to}
               enabled={!standalonePage && !!selectedPeer}
               client={client}
@@ -319,7 +334,7 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                     ) : !selectedPeer || mode === 'overview' ? null : !features.write && WRITE_MODES.has(mode) ? (
                       <NeedsFullAccess />
                     ) : mode === 'routes' ? (
-                      routeSelector
+                      <div ref={setRouteSelectorElement} />
                     ) : mode === 'device-settings' ? (
                       <SettingsMenu session={session} />
                     ) : mode === 'controls' ? (
@@ -361,8 +376,13 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
                 </section>
               )}
             </DeviceWorkspace>
-          )}
-        </Routes>
+        {routesOpen ? (
+          <Suspense fallback={null}>
+            <RecordedRoutes owner={selectedPeer.publicKey} appClient={client} connected={relayDeviceConnected || bluetoothConnected} uploads={features.routeUpload} active onBack={closeRoutes}>
+              {renderRoutes}
+            </RecordedRoutes>
+          </Suspense>
+        ) : null}
       </div>
     </main>
   )

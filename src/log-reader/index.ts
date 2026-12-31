@@ -1,7 +1,7 @@
 import * as capnp from 'capnp-ts'
 import * as Log from './capnp/log.capnp'
 import { Decompress } from 'fzstd'
-import * as WasmBz2 from '@commaai/wasm-bz2'
+import type * as WasmBz2 from '@commaai/wasm-bz2'
 
 // --- Types ---
 
@@ -193,19 +193,21 @@ const BZ2_MAGIC = new Uint8Array([0x42, 0x5a, 0x68])
 
 const createBz2Decompressor = () => {
   let ref: WasmBz2.Stream | undefined
+  let wasm: typeof import('@commaai/wasm-bz2') | undefined
 
   return new TransformStream<Uint8Array, Uint8Array>({
     start: async (controller) => {
-      ref = await WasmBz2.start()
+      wasm = await import('@commaai/wasm-bz2')
+      ref = await wasm.start()
       ref.onData((chunk: Uint8Array) => controller.enqueue(chunk))
     },
     transform: (chunk) => {
-      if (ref) WasmBz2.sendNextChunk(ref, chunk)
+      if (ref) wasm?.sendNextChunk(ref, chunk)
     },
     flush: async () => {
-      if (ref) {
-        WasmBz2.flush(ref)
-        await WasmBz2.finish(ref)
+      if (ref && wasm) {
+        wasm.flush(ref)
+        await wasm.finish(ref)
       }
     },
   })

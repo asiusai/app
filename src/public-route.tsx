@@ -18,6 +18,8 @@ import './routes.css'
 import { formatRouteDateTime } from './time-format.ts'
 import { deviceStorageOrigin } from './storage/storage-home.ts'
 
+const noUpload = () => {}
+
 export function PublicRoute({ appClient, owner, routeId }: { appClient: AppClient; owner: string; routeId: string }) {
   const routeLocation = useRouteLocation(owner)
   const initialTime = routeLocation.clip.start ?? 0
@@ -73,6 +75,13 @@ export function PublicRoute({ appClient, owner, routeId }: { appClient: AppClien
   const onTime = useCallback((time: number) => {
     position.current = time
   }, [])
+  // Stable callbacks keep the memoized file list still while playback time changes.
+  const downloadAction = useRef(download)
+  downloadAction.current = download
+  const onDownload = useCallback((file: RouteBrowserFile, group?: RouteBrowserFile[]) => void downloadAction.current(file, group), [])
+  const onPreview = useCallback((file: RouteBrowserFile) => setSelection((previous) => ({ name: file.name, segment: file.segment, revision: (previous?.revision ?? 0) + 1 })), [])
+  const storage = useMemo(() => (client ? { client, owner, files: client.route.files } : undefined), [client, owner])
+  const cabanaSource = useMemo(() => (routeLocation.cabana ? { files: canFiles, cache: logs.cache, loading: !client && !error } : undefined), [routeLocation.cabana, canFiles, logs.cache, client, error])
   return (
     <main className="public-route-page">
       <div className="route-viewer-content">
@@ -89,11 +98,11 @@ export function PublicRoute({ appClient, owner, routeId }: { appClient: AppClien
         <RoutePlayer
           routeId={routeId}
           onDbc={setDbcName}
-          cabana={routeLocation.cabana ? { files: canFiles, cache: logs.cache, loading: !client && !error } : undefined}
+          cabana={cabanaSource}
           summary={client?.route.summary}
           summaryLoading={!client && !error}
           filesLoading={!client && !error}
-          storage={client ? { client, owner, files: client.route.files } : undefined}
+          storage={storage}
           {...logs}
           initialTime={initialTime}
           clip={routeLocation.clip}
@@ -113,9 +122,9 @@ export function PublicRoute({ appClient, owner, routeId }: { appClient: AppClien
                   uploading={false}
                   busy={busy}
                   read={read}
-                  onUpload={() => {}}
-                  onDownload={(file, group) => void download(file, group)}
-                  onPreview={(file) => setSelection((previous) => ({ name: file.name, segment: file.segment, revision: (previous?.revision ?? 0) + 1 }))}
+                  onUpload={noUpload}
+                  onDownload={onDownload}
+                  onPreview={onPreview}
                 />
               </RouteDetails>
             ) : null

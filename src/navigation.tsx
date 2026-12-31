@@ -1,5 +1,5 @@
 import { ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, CornerUpLeft, CornerUpRight, Flag, History, LoaderCircle, LocateOff, MapPin, RotateCcw, RotateCw, Search, X } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { AppClient } from './app-client.ts'
 import { drivingNotices, type DeviceHomeInfo } from './device-home.tsx'
@@ -36,7 +36,7 @@ import { LiveCameraSwipe, LiveOverlay } from './live-overlay.tsx'
 const NavigationMap = lazy(() => import('./navigation-map.tsx'))
 const isEnabled = (value: unknown) => value === true || value === 1 || value === '1'
 const sameDestination = (a: Coordinates | undefined, b: Coordinates | undefined) => !!a && !!b && a.latitude === b.latitude && a.longitude === b.longitude
-export function navigationState(home: DeviceHomeInfo, now = Date.now()) {
+export function navigationState(home: Pick<DeviceHomeInfo, 'connected' | 'liveState'>, now = Date.now()) {
   const fresh = home.connected && !!home.liveState?.receivedAt && now - home.liveState.receivedAt < 5000
   const started = fresh && home.liveState?.services?.deviceState?.started === true
   const destination = Coordinates.safeParse(fresh ? home.liveState?.params?.NavDestination : undefined)
@@ -165,14 +165,19 @@ export default function NavigationHome({ client, device, home, active, camera, s
   const swipeTarget = useRef(onSwipeCamera)
   swipeTarget.current = onSwipeCamera
   const swipeCamera = useCallback((step: 1 | -1) => swipeTarget.current(step), [])
-  const { position, destination: current, instruction: deviceInstruction, metric, fresh, started } = navigationState(home, now)
+  // Parse the live state once per heartbeat or clock tick, not on every render.
+  const { connected, liveState } = home
+  const { position, destination: current, instruction: deviceInstruction, metric, fresh, started } = useMemo(() => navigationState({ connected, liveState }, now), [connected, liveState, now])
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Suggestion[]>([])
   const [searchOpen, setSearchOpen] = useState(false)
   const [recent, setRecent] = useState<{ device: string; places?: Destination[]; error?: string }>()
   const [recentAttempt, setRecentAttempt] = useState(0)
-  const routeState = NavigationRouteState.safeParse(fresh ? home.liveState?.navigation : undefined)
-  const navigation = routeState.success ? routeState.data : undefined
+  const liveNavigation = fresh ? liveState?.navigation : undefined
+  const navigation = useMemo(() => {
+    const routeState = NavigationRouteState.safeParse(liveNavigation)
+    return routeState.success ? routeState.data : undefined
+  }, [liveNavigation])
   const [routeAttempt, setRouteAttempt] = useState(0)
   const [previewResult, setPreviewResult] = useState<{ destination: Coordinates; route?: RoutePreview; revision?: string; error?: string; lastKnown: boolean }>()
   const [routeChoices, setRouteChoices] = useState<{ destination: Destination; routes: RoutePreview[]; revision?: string; origin?: Coordinates; selected: number }>()
@@ -349,14 +354,14 @@ export default function NavigationHome({ client, device, home, active, camera, s
       clearTimeout(timer)
     }
   }, [active, fresh, client, device, navigation?.revision, current?.latitude, current?.longitude, routeAttempt])
-  const closeSearch = () => {
+  const closeSearch = useCallback(() => {
     if (busy) return
     retrieval.current?.abort()
     input.current?.blur()
     setQuery('')
     setError('')
     setSearchOpen(false)
-  }
+  }, [busy])
   useEffect(() => {
     if (!searchOpen) return
     const onBack = (event: Event) => {
@@ -366,7 +371,7 @@ export default function NavigationHome({ client, device, home, active, camera, s
     }
     window.addEventListener('asius:back', onBack, true)
     return () => window.removeEventListener('asius:back', onBack, true)
-  })
+  }, [searchOpen, closeSearch])
   const openSearch = () => {
     onNavigate()
     setSearchOpen(true)
@@ -457,27 +462,48 @@ export default function NavigationHome({ client, device, home, active, camera, s
     else setRouteAttempt((value) => value + 1)
   }
   const trip = instruction ? { duration: instruction.timeRemaining, distance: instruction.distanceRemaining } : preview?.route ?? selectedChoice
-  const destinationName = pending && now < pending.until ? pending.destination?.name : Destination.safeParse(home.liveState?.params?.NavDestination).data?.name
-  const alert = drivingNotices({ ...home, now })[0]
-  const engaged = started && home.liveState?.services?.selfdriveState?.enabled === true
+  const navDestination = liveState?.params?.NavDestination
+  const liveDestinationName = useMemo(() => Destination.safeParse(navDestination).data?.name, [navDestination])
+  const destinationName = pending && now < pending.until ? pending.destination?.name : liveDestinationName
+  const alert = useMemo(() => drivingNotices({ ...home, now })[0], [home, now])
+  const engaged = started && liveState?.services?.selfdriveState?.enabled === true
   const border = drivingBorder(alert && alert.tone !== 'info' ? (alert.tone === 'error' ? 'error' : 'warning') : engaged ? 'engaged' : undefined)
   const places = recent?.device === device ? recent.places : undefined
-  const gps = fresh ? gpsConnection(home.liveState?.services, home.liveState?.sampledAt) : undefined
+  const gps = fresh ? gpsConnection(liveState?.services, liveState?.sampledAt) : undefined
   const showNoGps = search && !camera && fresh && !position && (gps === 'no-fix' || gps === 'disconnected')
-  const banners = (
-    <>
-      {instruction ? <NavigationGuidance home={{ ...home, now }} next={routeDirections(preview?.route, instruction)[1]} /> : null}
-      <DrivingAlert notice={alert} />
-    </>
+  const previewRoute = preview?.route
+  const nextDirection = useMemo(() => (instruction ? routeDirections(previewRoute, instruction)[1] : undefined), [previewRoute, instruction])
+  const banners = useMemo(
+    () => (
+      <>
+        {instruction ? <NavigationGuidance home={{ ...home, now }} next={nextDirection} /> : null}
+        <DrivingAlert notice={alert} />
+      </>
+    ),
+    [instruction, home, now, nextDirection, alert],
   )
-  const hud = <HomeHud home={home} now={now} speedLimit={roadSpeedLimit(position, preview?.route, metric)} camera={camera} liveCamera={liveCamera} onCycleCamera={onCycleCamera} onDriverCamera={onDriverCamera} />
+  const speedLimit = useMemo(() => roadSpeedLimit(position, previewRoute, metric), [position, previewRoute, metric])
+  const hud = useMemo(
+    () => <HomeHud home={home} now={now} speedLimit={speedLimit} camera={camera} liveCamera={liveCamera} onCycleCamera={onCycleCamera} onDriverCamera={onDriverCamera} />,
+    [home, now, speedLimit, camera, liveCamera, onCycleCamera, onDriverCamera],
+  )
   // Live fullscreen repeats everything over the video except the Map and Camera switch.
-  const overlay = (
-    <>
-      <div className="home-stage-top">{banners}</div>
-      {hud}
-    </>
+  const overlay = useMemo(
+    () => (
+      <>
+        <div className="home-stage-top">{banners}</div>
+        {hud}
+      </>
+    ),
+    [banners, hud],
   )
+  const overlayValue = useMemo(() => ({ content: overlay, border }), [overlay, border])
+  // The memoized map needs stable inputs. It reads the latest route choice through a ref.
+  const selectAction = useRef(selectRoute)
+  selectAction.current = selectRoute
+  const onSelectRoute = useCallback((selected: number) => void selectAction.current(selected), [])
+  const insetTop = instruction ? 132 : 32
+  const mapInsets = useMemo(() => ({ top: insetTop, right: 24, bottom: 104, left: 24 }), [insetTop])
   const placeRows = (items: Destination[]) =>
     items.map((place) => (
       <Button key={`${place.latitude},${place.longitude}`} disabled={busy || !fresh} onClick={() => void choose(place)}>
@@ -561,15 +587,16 @@ export default function NavigationHome({ client, device, home, active, camera, s
                 alternatives={mapAlternatives}
                 selectedRoute={activeChoices?.selected}
                 selectionDisabled={busy}
-                onSelectRoute={(selected) => void selectRoute(selected)}
+                onSelectRoute={onSelectRoute}
                 navigating={!!mapDestination && started}
-                insets={{ top: instruction ? 132 : 32, right: 24, bottom: 104, left: 24 }}
+                insets={mapInsets}
+                visible={active && !camera}
               />
             </Suspense>
           </div>
           {camera ? (
             <LiveCameraSwipe.Provider value={swipeCamera}>
-              <LiveOverlay.Provider value={{ content: overlay, border }}>{liveView}</LiveOverlay.Provider>
+              <LiveOverlay.Provider value={overlayValue}>{liveView}</LiveOverlay.Provider>
             </LiveCameraSwipe.Provider>
           ) : null}
           <div className="home-stage-top">

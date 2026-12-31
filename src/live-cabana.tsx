@@ -9,7 +9,7 @@ import { Button } from './ui.tsx'
 import { useCanDbc } from './use-can-dbc.ts'
 import './live-cabana.css'
 
-const emptySnapshot = (): LiveCanSnapshot => ({ messages: [], time: 0, count: 0 })
+const emptySnapshot = (): LiveCanSnapshot => ({ messages: [], time: 0, count: 0, catalogVersion: 0 })
 
 export default function LiveCabana({ client, device, connected, deviceConnected = connected, localVideo = false }: { client: AppClient; device: string; connected: boolean; deviceConnected?: boolean; localVideo?: boolean }) {
   const [snapshot, setSnapshot] = useState(emptySnapshot)
@@ -22,6 +22,7 @@ export default function LiveCabana({ client, device, connected, deviceConnected 
   const [fingerprint, setFingerprint] = useState<string>()
   const [local, setLocal] = useState<LocalVideoConnection>()
   const latest = useRef(snapshot)
+  const pausedRef = useRef(false)
   const dbc = useCanDbc(fingerprint)
 
   // The device hotspot starts only from the user's tap. Leaving Live Cabana releases it.
@@ -33,6 +34,7 @@ export default function LiveCabana({ client, device, connected, deviceConnected 
   useEffect(() => {
     const data = new LiveCanData()
     latest.current = emptySnapshot()
+    pausedRef.current = false
     setSnapshot(latest.current)
     setPaused(undefined)
     setError('')
@@ -75,7 +77,7 @@ export default function LiveCabana({ client, device, connected, deviceConnected 
       if (failed) return
       const idle = receivedAt === undefined ? Infinity : (performance.now() - receivedAt) / 1000
       latest.current = data.snapshot(data.time + (Number.isFinite(idle) ? idle : 0))
-      setSnapshot(latest.current)
+      if (!pausedRef.current) setSnapshot(latest.current)
       setReceiving(idle < 2 && latest.current.count > 0)
     }, 200)
     const stop = () => connection.stop()
@@ -94,7 +96,19 @@ export default function LiveCabana({ client, device, connected, deviceConnected 
   }, [client, device, streamReady, local, retry])
 
   const view = paused ?? snapshot
-  const seek = (time: number) => setPaused((current) => ({ ...(current ?? freezeCanSnapshot(latest.current)), time }))
+  const seek = (time: number) => {
+    pausedRef.current = true
+    setPaused((current) => ({ ...(current ?? freezeCanSnapshot(latest.current)), time }))
+  }
+  const togglePaused = () => {
+    if (pausedRef.current) {
+      pausedRef.current = false
+      setPaused(undefined)
+    } else {
+      pausedRef.current = true
+      setPaused(freezeCanSnapshot(latest.current))
+    }
+  }
   const available = streamReady && !error
   const status = error ? 'Disconnected' : !streamReady ? 'Offline' : paused ? 'Paused' : !open ? 'Connecting…' : receiving ? 'Live' : 'Waiting for CAN messages…'
   const showLocalAction = !streamReady && deviceConnected && localVideo && canUseLocalVideo(client, device)
@@ -115,7 +129,7 @@ export default function LiveCabana({ client, device, connected, deviceConnected 
           </span>
         ) : null}
         <span className="live-can-history-label">Last 60 s</span>
-        <button disabled={!view.count || !available} onClick={() => setPaused((current) => (current ? undefined : freezeCanSnapshot(latest.current)))}>
+        <button disabled={!view.count || !available} onClick={togglePaused}>
           {paused ? <Radio size={16} /> : <Pause size={16} />}
           {paused ? 'Resume live' : 'Pause'}
         </button>
@@ -123,6 +137,7 @@ export default function LiveCabana({ client, device, connected, deviceConnected 
       <div className="live-can-grid">
         <CanPanels
           messages={view.messages}
+          catalogVersion={view.catalogVersion}
           dbc={dbc?.dbc}
           time={view.time}
           ready={!!paused || (available && receiving)}

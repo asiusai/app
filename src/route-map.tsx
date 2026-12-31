@@ -54,7 +54,8 @@ export default function RouteMap({
     setNotice('')
     const themeRoot = host.current.closest('.device-app') ?? document.documentElement
     const isLight = () => themeRoot.classList.contains('theme-light') || themeRoot.getAttribute('data-theme') === 'light'
-    const tiles = () => [`${mapApiUrl}/styles/v1/mapbox/${isLight() ? 'streets-v12' : 'dark-v11'}/tiles/512/{z}/{x}/{y}?access_token=${mapAccessToken}`]
+    let light = isLight()
+    const tiles = () => [`${mapApiUrl}/styles/v1/mapbox/${light ? 'streets-v12' : 'dark-v11'}/tiles/512/{z}/{x}/{y}?access_token=${mapAccessToken}`]
     let instance: GLMap
     try {
       instance = new GLMap({
@@ -103,13 +104,15 @@ export default function RouteMap({
     instance.touchZoomRotate.disableRotation()
     if (fixed) for (const handler of [instance.dragPan, instance.scrollZoom, instance.boxZoom, instance.doubleClickZoom, instance.touchZoomRotate, instance.keyboard]) handler.disable()
     const updateTheme = () => {
+      if (isLight() === light) return
       if (!instance.getLayer('background')) return
-      instance.setPaintProperty('background', 'background-color', isLight() ? '#f4f4f5' : '#22262b')
+      light = isLight()
+      instance.setPaintProperty('background', 'background-color', light ? '#f4f4f5' : '#22262b')
       ;(instance.getSource('basemap') as RasterTileSource).setTiles(tiles())
     }
     const themeObserver = new MutationObserver(updateTheme)
     themeObserver.observe(themeRoot, { attributes: true, attributeFilter: ['class', 'data-theme'] })
-    instance.on('style.load', updateTheme)
+    instance.on('load', updateTheme)
     instance.on('error', () => setNotice('Map tiles unavailable. Recorded path is still shown.'))
     instance.on('sourcedata', (event) => {
       if (event.sourceId === 'basemap' && event.sourceDataType === 'content' && event.tile) setNotice('')

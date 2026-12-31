@@ -1,5 +1,5 @@
 import { Map as GLMap, Marker, LngLatBounds, type GeoJSONSource } from 'mapbox-gl'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { FeatureCollection } from 'geojson'
 import type { AppClient } from './app-client.ts'
 import { durationLabel, type Coordinates, type RoutePreview } from './navigation-api.ts'
@@ -27,13 +27,17 @@ type Props = {
   navigating?: boolean
   compact?: boolean
   insets?: Insets
+  /** False while another view covers the map. The map then skips camera, marker, and paint work. */
+  visible?: boolean
 }
 const line = (coordinates?: [number, number][]): FeatureCollection => ({
   type: 'FeatureCollection',
   features: coordinates && coordinates.length >= 2 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates } }] : [],
 })
 
-export default function NavigationMap({
+const defaultInsets: Insets = { top: 32, right: 32, bottom: 32, left: 32 }
+
+function NavigationMap({
   client,
   position,
   lastKnownPosition,
@@ -46,11 +50,12 @@ export default function NavigationMap({
   onSelectRoute,
   navigating = false,
   compact = false,
-  insets = { top: 32, right: 32, bottom: 32, left: 32 },
+  insets = defaultInsets,
+  visible = true,
 }: Props) {
   const host = useRef<HTMLDivElement>(null)
-  const state = useRef({ position, lastKnownPosition, approximateCenter, destination, route, alternatives, selectedRoute, selectionDisabled, onSelectRoute, navigating, insets })
-  state.current = { position, lastKnownPosition, approximateCenter, destination, route, alternatives, selectedRoute, selectionDisabled, onSelectRoute, navigating, insets }
+  const state = useRef({ position, lastKnownPosition, approximateCenter, destination, route, alternatives, selectedRoute, selectionDisabled, onSelectRoute, navigating, insets, visible })
+  state.current = { position, lastKnownPosition, approximateCenter, destination, route, alternatives, selectedRoute, selectionDisabled, onSelectRoute, navigating, insets, visible }
   const update = useRef<(fit?: boolean) => void>(() => {})
   const following = useRef(true)
   const [free, setFree] = useState(false)
@@ -127,10 +132,18 @@ export default function NavigationMap({
     let cameraTransitionUntil = 0
     let lastFrameAt = -Infinity
     let lastRouteProgress = -1
+    // update() and drawRoute() can project the same fix onto the same route. Project it once.
+    let lastProjection: { point: Coordinates; route: [number, number][]; value: ReturnType<typeof projectRoute> } | undefined
+    const projectOnce = (point: Coordinates, route: [number, number][]) => {
+      if (lastProjection?.point === point && lastProjection.route === route) return lastProjection.value
+      const value = projectRoute(point, route)
+      lastProjection = { point, route, value }
+      return value
+    }
     const drawRoute = (point = displayedPosition) => {
       const { route, navigating } = state.current
       if (!instance.getLayer('route-ahead')) return
-      const progress = point && route && navigating ? projectRoute(point, route) : undefined
+      const progress = point && route && navigating ? projectOnce(point, route) : undefined
       const fraction = progress && progress.distance < 60 && progress.total > 0 ? progress.renderProgress : 0
       if (Math.abs(fraction - lastRouteProgress) < 1e-7) return
       lastRouteProgress = fraction
@@ -138,6 +151,9 @@ export default function NavigationMap({
       instance.setPaintProperty('route-ahead', 'line-trim-offset', [0, Math.min(1, fraction)])
     }
     const drawMarker = (now: number) => {
+      markerFrame = 0
+      // A covered map does no frame work. update() syncs it when it shows again.
+      if (!state.current.visible) return
       // Reduce phone and car display work while moving the marker, camera and line together.
       if (limitAnimationRate && now - lastFrameAt < 1000 / 30 - 1) {
         markerFrame = requestAnimationFrame(drawMarker)
@@ -173,10 +189,15 @@ export default function NavigationMap({
       return { top: value.top * yScale, bottom: value.bottom * yScale, left: value.left * xScale, right: value.right * xScale }
     }
     update.current = (fit = false) => {
+      if (!state.current.visible) {
+        cancelAnimationFrame(markerFrame)
+        markerFrame = 0
+        return
+      }
       if (!ready || !host.current?.clientHeight || !host.current.clientWidth) return
       const { position, lastKnownPosition, destination, route, alternatives, navigating } = state.current
       const cameraPosition = position ?? lastKnownPosition
-      const projection = position && route ? projectRoute(position, route) : undefined
+      const projection = position && route ? projectOnce(position, route) : undefined
       const segment = projection && projection.distance < 60 ? projection.index : undefined
       const routeHeading = segment !== undefined && route ? bearingBetween({ longitude: route[segment][0], latitude: route[segment][1] }, { longitude: route[segment + 1][0], latitude: route[segment + 1][1] }) : undefined
       const heading = position?.heading ?? routeHeading ?? previousHeading ?? 0
@@ -370,6 +391,10 @@ export default function NavigationMap({
   useEffect(() => update.current(true), [overview, destination?.latitude, destination?.longitude, navigating, insets.top, insets.bottom, insets.left, insets.right])
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection updates the line and label without moving the overview
   useEffect(() => update.current(), [route, selectedRoute, selectionDisabled])
+  // Sync once when the map shows again after the live view covered it.
+  useEffect(() => {
+    if (visible) update.current(true)
+  }, [visible])
   return (
     <div
       className={`navigation-map ${compact ? 'navigation-map-small' : ''}`}
@@ -385,3 +410,5 @@ export default function NavigationMap({
     </div>
   )
 }
+
+export default memo(NavigationMap)

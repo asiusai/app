@@ -4,8 +4,7 @@ import { DEVICE_METHODS, type DeviceMethod } from '../device-methods.ts'
 import type { AppClient } from '../app-client.ts'
 import type { AppClientState, AppPeer, BluetoothConnectOptions, EventListener, RpcHandler, SessionOptions, TransportKind, TransportState } from './types.ts'
 import type { AuthService, AuthRequest } from './types.ts'
-import { verifyPairingInvitation } from '../device/session.ts'
-import { fromBase64Url } from '../device/crypto.ts'
+import { fromBase64Url } from '../device/encoding.ts'
 import type { AccessDocument } from '../storage/schema.ts'
 import { serverUrls, type ServerUrls } from '../server-urls.ts'
 import { DeviceRpcError, rpcError } from '../device-errors.ts'
@@ -187,7 +186,10 @@ export class NativeClient implements AppClient {
   unwrapRecordingKey = async (access: AccessDocument, keyId: string) => fromBase64Url((await this.bridge.unwrapRecordingKey({ ...this.identity, document: access, keyId })).key)
   addPairingToken = async (token: string) => {
     const decoded = PairingToken.safeParse(decodeJWT(token))
-    if (!decoded.success || !PairingToken.safeParse(await verifyPairingInvitation(token, decoded.data.to)).success) return undefined
+    if (!decoded.success) return undefined
+    // Post-quantum verification loads only when a pairing link arrives.
+    const { verifyPairingInvitation } = await import('../device/session.ts')
+    if (!PairingToken.safeParse(await verifyPairingInvitation(token, decoded.data.to)).success) return undefined
     return { publicKey: decoded.data.to, pairToken: token }
   }
   pair = async (token: string, signal?: AbortSignal) => {

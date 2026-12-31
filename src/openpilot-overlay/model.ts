@@ -1,4 +1,4 @@
-import { type OverlayCalibration, type OverlayCamera, type Point3, pathDistance, pathIndex, projectPolygon } from './projection.ts'
+import { type OverlayCalibration, type OverlayCamera, type Point3, pathDistance, pathIndex, projectPolygon, projection } from './projection.ts'
 
 export type OpenpilotModel = {
   position: Point3
@@ -26,6 +26,7 @@ export const pathGradient = [
 
 // Live, recorded playback and exported clips share geometry and styling.
 export function modelOverlay({ calibration, camera, height, model, width, overriding = false, showPath = true }: ModelOverlayProps) {
+  const projected = projection(calibration, camera)
   const maxDistance = pathDistance(model.position)
   const laneMaxIndex = pathIndex(model.laneLines[0] ?? model.position, maxDistance)
   const lines = [
@@ -33,7 +34,7 @@ export function modelOverlay({ calibration, camera, height, model, width, overri
       const probability = model.laneLineProbs[index] ?? 0
       const adjacent = index === 1 || index === 2
       return {
-        polygon: projectPolygon(line, calibration, camera, width, height, (index === 0 ? 0.12 : 0.16) * probability, 0, laneMaxIndex),
+        polygon: projectPolygon(line, calibration, camera, width, height, (index === 0 ? 0.12 : 0.16) * probability, 0, laneMaxIndex, undefined, true, 0, projected),
         color: `rgb(${adjacent && !overriding ? '0 255 64' : '255 255 255'} / ${Math.min(probability, 0.7)})`,
       }
     }),
@@ -41,12 +42,12 @@ export function modelOverlay({ calibration, camera, height, model, width, overri
       const probability = Math.max(1 - (model.roadEdgeStds[index] ?? 1), 0)
       const adjacent = (model.laneLineProbs[index + 1] ?? 0) < 0.25
       return {
-        polygon: projectPolygon(edge, calibration, camera, width, height, 0.16, 0, laneMaxIndex),
+        polygon: projectPolygon(edge, calibration, camera, width, height, 0.16, 0, laneMaxIndex, undefined, true, 0, projected),
         color: `rgb(${adjacent && !overriding ? '0 255 64' : '255 255 255'} / ${Math.min(probability, 0.7)})`,
       }
     }),
   ]
-  const path = showPath ? projectPolygon(model.position, calibration, camera, width, height, 0.9, calibration.height ?? 1.22, pathIndex(model.position, maxDistance), undefined, false, 1.5) : []
+  const path = showPath ? projectPolygon(model.position, calibration, camera, width, height, 0.9, calibration.height ?? 1.22, pathIndex(model.position, maxDistance), undefined, false, 1.5, projected) : []
   return { lines, path }
 }
 

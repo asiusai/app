@@ -47,12 +47,14 @@ export function compareCanMessages(a: RouteCanMessage, b: RouteCanMessage, dbc: 
   return (result || a.address - b.address || a.bus - b.bus) * (descending ? -1 : 1)
 }
 
-export const RouteCanTable = memo(function RouteCanTable({ messages, dbc, selected, onSelect, time, ready }: { messages: RouteCanMessage[]; dbc?: RouteDbc; selected: string; onSelect: (key: string) => void; time: number; ready: boolean }) {
+export const RouteCanTable = memo(function RouteCanTable({ messages, dbc, selected, onSelect, time, ready, catalogVersion }: { messages: RouteCanMessage[]; dbc?: RouteDbc; selected: string; onSelect: (key: string) => void; time: number; ready: boolean; catalogVersion?: number }) {
   const [filters, setFilters] = useState<CanFilters>({ Name: '', Bus: '', ID: '', Freq: '', Bytes: '' })
   // Narrow screens show one search field instead of the five column filters.
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<{ column: Exclude<Column, 'Bytes'>; descending: boolean }>({ column: 'Name', descending: false })
   const timelines = useRef(new Map<string, CanByteTimeline>()).current
+  const messagesRef = useRef(messages)
+  messagesRef.current = messages
   const timeline = (message: RouteCanMessage) => {
     let value = timelines.get(message.key)
     if (!value) {
@@ -66,10 +68,12 @@ export const RouteCanTable = memo(function RouteCanTable({ messages, dbc, select
   }
   const { Bytes, Freq, ...staticFilters } = filters
   const { Name, Bus, ID } = staticFilters
+  const membership = catalogVersion ?? messages
   const rows = useMemo(() => {
-    const matched = messages.filter((message) => filterCanMessage(message, dbc, { Name, Bus, ID, Freq: '', Bytes: '' }))
+    const source = typeof membership === 'number' ? messagesRef.current : membership
+    const matched = source.filter((message) => filterCanMessage(message, dbc, { Name, Bus, ID, Freq: '', Bytes: '' }))
     return sort.column === 'Freq' ? matched : matched.sort((a, b) => compareCanMessages(a, b, dbc, sort.column, sort.descending))
-  }, [messages, dbc, Name, Bus, ID, sort.column, sort.descending])
+  }, [membership, dbc, Name, Bus, ID, sort.column, sort.descending])
   const filtered =
     Bytes || Freq
       ? rows.filter((message) => filterCanMessage(message, dbc, { Name: '', Bus: '', ID: '', Freq, Bytes }, ready ? (message.samples[canSampleIndex(message.samples, time)]?.hex ?? '') : '', ready ? canFrequency(message.samples, time) : 0))

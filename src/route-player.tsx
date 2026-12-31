@@ -8,7 +8,7 @@ import { storageVideoFiles, type RouteMediaClient } from './storage-video.ts'
 import { RouteTimeline, clipBounds } from './route-timeline.tsx'
 import type { RouteClip } from './route-location.ts'
 import { Check, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Settings, LoaderCircle, MapPin, Maximize, Minimize, Pause, Play, Scissors } from 'lucide-react'
-import { type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { routeOverlayFrame } from './route-overlay-frame.ts'
 import { RouteVideoOverlay, routeDrivingTone } from './route-video-overlay.tsx'
 import { drivingBorder } from './driving-hud.tsx'
@@ -73,6 +73,37 @@ function readPlayerSettings() {
     return defaults
   }
 }
+
+/** Drive totals. They do not change with playback time. */
+const RouteStatistics = memo(function RouteStatistics({ journey, duration, loading }: { journey: ReturnType<typeof summaryJourney>; duration?: number; loading: boolean }) {
+  return (
+    <section aria-label="Drive information" aria-busy={loading}>
+      <dl className="route-statistics">
+        <div>
+          <dt>Distance</dt>
+          <dd>{journey.meters === undefined ? '—' : distanceLabel(journey.meters)}</dd>
+        </div>
+        <div>
+          <dt>Duration</dt>
+          <dd>{duration === undefined ? '—' : videoTime(duration)}</dd>
+        </div>
+        <div>
+          <dt>Engaged</dt>
+          <dd>
+            {journey.engaged === undefined ? (
+              '—'
+            ) : (
+              <>
+                <span className="route-engagement-ring" aria-hidden="true" style={{ '--engaged': `${journey.engaged * 100}%` } as CSSProperties} />
+                {Math.round(journey.engaged * 100)}%
+              </>
+            )}
+          </dd>
+        </div>
+      </dl>
+    </section>
+  )
+})
 
 export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog, summary, filesLoading = false, summaryLoading = false, selection, initialTime = 0, onTime, clip, onClip }: Props) {
   const [savedSettings] = useState(readPlayerSettings)
@@ -411,11 +442,15 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
   const mainOptions = [...cameras.map(({ name, label }) => ({ name, label, disabled: false, reason: '' })), mapOption]
   const cornerOptions = [{ name: '', label: 'None', disabled: false, reason: '' }, ...cameras.map(({ name, label, corner }) => ({ name, label, disabled: !corner, reason: `No ${label} footage is uploaded` })), mapOption]
   const cornerCamera = (value: string) => cameras.find((item) => item.name === value)?.corner
-  const exportView = (value: string): ExportView | undefined => {
-    if (value === 'map') return journey.gps.length ? { kind: 'map' } : undefined
-    const corner = cornerCamera(value)
-    return corner ? { kind: 'camera', camera: corner } : undefined
-  }
+  // The export inputs change with the views, not with playback time.
+  const insets = useMemo(() => {
+    const view = (value: string): ExportView | undefined => {
+      if (value === 'map') return journey.gps.length ? { kind: 'map' } : undefined
+      const corner = cameras.find((item) => item.name === value)?.corner
+      return corner ? { kind: 'camera', camera: corner } : undefined
+    }
+    return { left: view(bottomLeft), right: view(bottomRight) }
+  }, [cameras, journey, bottomLeft, bottomRight])
   // Double-clicking a bottom view swaps it with Main. Both are already loaded.
   const swapWithMain = (side: 'left' | 'right') => {
     const corner = side === 'left' ? bottomLeft : bottomRight
@@ -450,6 +485,13 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
   }
   // Every copy reports its size, so a copy that moves into Main sizes the frame at once.
   const [copySizes, setCopySizes] = useState<Record<string, { width: number; height: number }>>({})
+  // Memoized copies get stable handlers, so playback time does not re-render them.
+  const copyActions = useRef({ swapWithMain, onMainTap })
+  copyActions.current = { swapWithMain, onMainTap }
+  const swapLeft = useCallback(() => copyActions.current.swapWithMain('left'), [])
+  const swapRight = useCallback(() => copyActions.current.swapWithMain('right'), [])
+  const copyTap = useCallback((event: ReactMouseEvent<HTMLElement>) => copyActions.current.onMainTap(event), [])
+  const onCopySize = useCallback((next: { width: number; height: number }, name: string) => setCopySizes((sizes) => (sizes[name]?.width === next.width && sizes[name]?.height === next.height ? sizes : { ...sizes, [name]: next })), [])
   const mainCopy = copies.find((copy) => copy.slot === 'main')
   const mainSize = (mainCopy && copySizes[mainCopy.camera.name]) || size
   const player = (
@@ -587,9 +629,9 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
                       camera={copy.camera}
                       storage={storage}
                       baseSegment={baseSegment}
-                      onSwap={copy.slot === 'main' ? undefined : () => swapWithMain(copy.slot as 'left' | 'right')}
-                      onToggle={copy.slot === 'main' ? onMainTap : undefined}
-                      onSize={(next) => setCopySizes((sizes) => (sizes[copy.camera.name]?.width === next.width && sizes[copy.camera.name]?.height === next.height ? sizes : { ...sizes, [copy.camera.name]: next }))}
+                      onSwap={copy.slot === 'main' ? undefined : copy.slot === 'left' ? swapLeft : swapRight}
+                      onToggle={copy.slot === 'main' ? copyTap : undefined}
+                      onSize={onCopySize}
                     />
                   ))}
                   {bottomLeft === 'map' ? mapInset('left') : null}
@@ -746,7 +788,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
                         key={`${mainCamera.name}:${mainMap}:${bottomLeft}:${bottomRight}:${bounds.start}:${bounds.end}:${rate}:${overlayLog}`}
                         routeId={routeId}
                         mainMap={showMainMap}
-                        insets={{ left: exportView(bottomLeft), right: exportView(bottomRight) }}
+                        insets={insets}
                         journey={journey}
                         storage={storage}
                         camera={mainCamera}
@@ -809,33 +851,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
             {logStatus}
           </p>
         ) : null}
-        {!cabana ? (
-          <section aria-label="Drive information" aria-busy={summaryLoading}>
-            <dl className="route-statistics">
-              <div>
-                <dt>Distance</dt>
-                <dd>{journey.meters === undefined ? '—' : distanceLabel(journey.meters)}</dd>
-              </div>
-              <div>
-                <dt>Duration</dt>
-                <dd>{routeDuration === undefined ? '—' : videoTime(routeDuration)}</dd>
-              </div>
-              <div>
-                <dt>Engaged</dt>
-                <dd>
-                  {journey.engaged === undefined ? (
-                    '—'
-                  ) : (
-                    <>
-                      <span className="route-engagement-ring" aria-hidden="true" style={{ '--engaged': `${journey.engaged * 100}%` } as CSSProperties} />
-                      {Math.round(journey.engaged * 100)}%
-                    </>
-                  )}
-                </dd>
-              </div>
-            </dl>
-          </section>
-        ) : null}
+        {!cabana ? <RouteStatistics journey={journey} duration={routeDuration} loading={summaryLoading} /> : null}
       </div>
     </div>
   )

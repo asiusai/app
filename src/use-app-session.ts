@@ -367,11 +367,13 @@ export function useAppSession({ client, onIdentityReset }: { client: AppClient; 
     }
   }, [])
 
+  // Configure the native session on pairing changes only, not on every page switch.
+  const pairing = mode === 'pair'
   useEffect(() => {
     // A storage-only peer reads recordings from the storage server only. The device refuses its sessions.
     const storageOnly = !!to && isStorageOnlyPeer(client.peers[to])
-    client.configure({ peer: to, bluetoothDevices: bleDevices, active: appActive && !storageOnly, pairing: mode === 'pair', relay: RELAY_WS_URL })
-  }, [client, to, bleDevices, appActive, mode])
+    client.configure({ peer: to, bluetoothDevices: bleDevices, active: appActive && !storageOnly, pairing, relay: RELAY_WS_URL })
+  }, [client, to, bleDevices, appActive, pairing])
 
   useEffect(() => {
     if (blePairing.status !== 'paired' || !blePairing.peer) return

@@ -154,19 +154,24 @@ import Foundation
         do { try persist() } catch { peers = previous; throw error }
     }
     public func configure(_ options: SessionObject) throws {
+        let previousSelected = selected
+        let previousDevices = devices
         let next = options["peer"] as? String ?? ""
         if selected != next { relay?.leave(selected); relayReady = false; closeBluetooth(); selected = next }
         // Native pairing is authoritative. UI can supply identifiers migrated from the older app.
         for (peer, id) in options["bluetoothDevices"] as? [String: String] ?? [:] where peers[peer] != nil { devices[peer] = id }
         pairing = options["pairing"] as? Bool ?? false
         let url = options["relay"] as? String ?? relayURL
-        if relayURL != url { closeRelay(); relayURL = url }
+        let relayChanged = relayURL != url
+        if relayChanged { closeRelay(); relayURL = url }
         // QR pairing can open this room before the UI selects its device.
         if !relayReady && peers[selected] != nil && !isStoragePeer(selected) && relay?.connected(selected) == true {
             relayReady = true; relayConnectedAt = Self.uptime; state("web", connected: true)
         }
         if pairing && !bleBusy { closeBluetooth() }
-        try persist(); tick(); emit("snapshot", snapshot())
+        // Page switches reconfigure often. Write the Keychain only when saved state changed.
+        if selected != previousSelected || devices != previousDevices || relayChanged { try persist() }
+        tick(); emit("snapshot", snapshot())
     }
     public func setActive(_ active: Bool) {
         self.active = active

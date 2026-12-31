@@ -69,6 +69,9 @@ export async function clearMp4Fragment(encrypted: Uint8Array, key: CryptoKey, fi
   const flags = (box: Box) => view.getUint32(box.payload) & 0xffffff
   const top = boxes()
   const mdats = top.filter((box) => box.type === 'mdat')
+  // Parse and check every sample first. Samples cover disjoint ranges, so they then decrypt in parallel.
+  const samples: { iv: Uint8Array<ArrayBuffer>; ranges: { start: number; size: number }[] }[] = []
+  const unused: Box[] = []
   for (const moof of top.filter((box) => box.type === 'moof')) {
     for (const traf of boxes(moof.payload, moof.end).filter((box) => box.type === 'traf')) {
       const children = boxes(traf.payload, traf.end),
@@ -92,8 +95,8 @@ export async function clearMp4Fragment(encrypted: Uint8Array, key: CryptoKey, fi
       const declaredCount = view.getUint32(senc.payload + 4)
       for (const trun of children.filter((box) => box.type === 'trun')) {
         const f = flags(trun),
-          samples = view.getUint32(trun.payload + 4)
-        if (samples > declaredCount - count) throw invalid()
+          sampleCount = view.getUint32(trun.payload + 4)
+        if (sampleCount > declaredCount - count) throw invalid()
         let at = trun.payload + 8
         let offset = previousEnd
         if (f & 1) {
@@ -102,7 +105,7 @@ export async function clearMp4Fragment(encrypted: Uint8Array, key: CryptoKey, fi
         }
         if (offset === undefined) throw invalid()
         if (f & 4) at += 4
-        for (let index = 0; index < samples; index++) {
+        for (let index = 0; index < sampleCount; index++) {
           signal.throwIfAborted()
           if (f & 0x100) at += 4
           const size = f & 0x200 ? view.getUint32(at) : defaultSize
@@ -124,25 +127,12 @@ export async function clearMp4Fragment(encrypted: Uint8Array, key: CryptoKey, fi
               const length = view.getUint32(aux + 2)
               aux += 6
               if (sampleOffset + length > offset + size) throw invalid()
-              ranges.push({ start: sampleOffset, size: length })
+              if (length) ranges.push({ start: sampleOffset, size: length })
               sampleOffset += length
             }
             if (sampleOffset !== offset + size) throw invalid()
-          } else ranges.push({ start: offset, size })
-          const ciphertext = new Uint8Array(ranges.reduce((sum, range) => sum + range.size, 0))
-          let joined = 0
-          for (const range of ranges) {
-            ciphertext.set(bytes.subarray(range.start, range.start + range.size), joined)
-            joined += range.size
-          }
-          if (ciphertext.length) {
-            const clear = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-CTR', counter: iv, length: 128 }, key, ciphertext))
-            joined = 0
-            for (const range of ranges) {
-              bytes.set(clear.subarray(joined, joined + range.size), range.start)
-              joined += range.size
-            }
-          }
+          } else if (size) ranges.push({ start: offset, size })
+          if (ranges.length) samples.push({ iv, ranges })
           offset += size
           count++
         }
@@ -150,8 +140,35 @@ export async function clearMp4Fragment(encrypted: Uint8Array, key: CryptoKey, fi
         previousEnd = offset
       }
       if (count !== declaredCount || aux !== senc.end) throw invalid()
-      for (const box of children) if (['senc', 'saio', 'saiz'].includes(box.type)) type(box, 'free')
+      for (const box of children) if (['senc', 'saio', 'saiz'].includes(box.type)) unused.push(box)
     }
   }
+  signal.throwIfAborted()
+  // WebCrypto copies its input when called, so every sample reads ciphertext before any write.
+  const cleared = await Promise.all(
+    samples.map(({ iv, ranges }) => {
+      let ciphertext: Uint8Array<ArrayBuffer>
+      if (ranges.length === 1) ciphertext = bytes.subarray(ranges[0].start, ranges[0].start + ranges[0].size)
+      else {
+        ciphertext = new Uint8Array(ranges.reduce((sum, range) => sum + range.size, 0))
+        let joined = 0
+        for (const range of ranges) {
+          ciphertext.set(bytes.subarray(range.start, range.start + range.size), joined)
+          joined += range.size
+        }
+      }
+      return crypto.subtle.decrypt({ name: 'AES-CTR', counter: iv, length: 128 }, key, ciphertext)
+    }),
+  )
+  signal.throwIfAborted()
+  samples.forEach(({ ranges }, index) => {
+    const clear = new Uint8Array(cleared[index])
+    let joined = 0
+    for (const range of ranges) {
+      bytes.set(clear.subarray(joined, joined + range.size), range.start)
+      joined += range.size
+    }
+  })
+  for (const box of unused) type(box, 'free')
   return bytes
 }

@@ -27,8 +27,10 @@ import MapKit
     private var navigation: CPNavigationSession?
     private var trip: CPTrip?
     private var tripKey = ""
+    private var tripEstimateToken = ""
     private var maneuver: CPManeuver?
     private var maneuverKey = ""
+    private var maneuverEstimateToken = ""
     private var lastAlert = ""
     private var busy = false
     private var settingsTemplate: CPListTemplate?
@@ -186,7 +188,7 @@ import MapKit
             let to = MKMapItem(placemark: MKPlacemark(coordinate: coordinate(destination.point))); to.name = destination.name
             let choice = CPRouteChoice(summaryVariants: [destination.name], additionalInformationVariants: [destination.address], selectionSummaryVariants: [destination.name])
             let trip = CPTrip(origin: from, destination: to, routeChoices: [choice])
-            self.trip = trip; tripKey = key; maneuverKey = ""
+            self.trip = trip; tripKey = key; tripEstimateToken = ""; maneuverKey = ""; maneuverEstimateToken = ""
             navigation = mapTemplate.startNavigationSession(for: trip)
         }
         if instruction.key != maneuverKey {
@@ -195,17 +197,31 @@ import MapKit
             next.symbolImage = icon(instruction.symbol)
             next.initialTravelEstimates = estimates(distance: instruction.distance, seconds: 0)
             maneuver = next; maneuverKey = instruction.key
+            maneuverEstimateToken = estimateToken(distance: instruction.distance, seconds: 0)
             // Register metadata before publishing the upcoming maneuver to the car host.
             if #available(iOS 17.4, *) { navigation?.add([next]) }
             navigation?.upcomingManeuvers = [next]
         }
-        if let maneuver { navigation?.updateEstimates(estimates(distance: instruction.distance, seconds: 0), for: maneuver) }
-        if let trip { mapTemplate.updateEstimates(estimates(distance: instruction.remainingDistance, seconds: instruction.remainingTime), for: trip) }
+        let nextManeuverEstimate = estimateToken(distance: instruction.distance, seconds: 0)
+        if let maneuver, maneuverEstimateToken != nextManeuverEstimate {
+            navigation?.updateEstimates(estimates(distance: instruction.distance, seconds: 0), for: maneuver)
+            maneuverEstimateToken = nextManeuverEstimate
+        }
+        let nextTripEstimate = estimateToken(distance: instruction.remainingDistance, seconds: instruction.remainingTime)
+        if let trip, tripEstimateToken != nextTripEstimate {
+            mapTemplate.updateEstimates(estimates(distance: instruction.remainingDistance, seconds: instruction.remainingTime), for: trip)
+            tripEstimateToken = nextTripEstimate
+        }
     }
     private func stopGuidance() {
         let previous = navigation
-        navigation = nil; trip = nil; tripKey = ""; maneuver = nil; maneuverKey = ""
+        navigation = nil; trip = nil; tripKey = ""; tripEstimateToken = ""; maneuver = nil; maneuverKey = ""; maneuverEstimateToken = ""
         previous?.cancelTrip()
+    }
+    private func estimateToken(distance: Double, seconds: Double) -> String {
+        let roundedDistance = Int(max(0, distance).rounded(.toNearestOrAwayFromZero))
+        let roundedSeconds = Int(max(0, seconds).rounded(.toNearestOrAwayFromZero))
+        return "\(roundedDistance):\(roundedSeconds):\(state.metric)"
     }
     private func estimates(distance: Double, seconds: Double) -> CPTravelEstimates {
         let meters = Measurement(value: max(0, distance), unit: UnitLength.meters)

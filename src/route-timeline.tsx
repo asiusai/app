@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { RouteClip } from './route-location.ts'
 import type { routeJourney } from './route-journey.ts'
 
@@ -126,7 +126,7 @@ export function RouteTimeline({
   )
 }
 
-export function RouteTimelineEvents({ duration, intervals, className = '' }: { duration: number; intervals: ReturnType<typeof routeJourney>['intervals']; className?: string }) {
+export const RouteTimelineEvents = memo(function RouteTimelineEvents({ duration, intervals, className = '' }: { duration: number; intervals: ReturnType<typeof routeJourney>['intervals']; className?: string }) {
   return (
     <div className={`route-timeline-events ${className}`} aria-hidden="true">
       {intervals.map((interval) => (
@@ -138,4 +138,4 @@ export function RouteTimelineEvents({ duration, intervals, className = '' }: { d
       ))}
     </div>
   )
-}
+})

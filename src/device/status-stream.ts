@@ -1,4 +1,4 @@
-import { fromBase64Url } from './crypto.ts'
+import { fromBase64Url } from './encoding.ts'
 import { canonical } from './session.ts'
 import { STATUS_PROTOCOL } from '../protocols.ts'
 

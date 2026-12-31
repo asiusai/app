@@ -186,18 +186,23 @@ class DeviceSession private constructor(private val context: Context) {
         persist()
     }
     fun configure(options: JSONObject) {
+        val previousSelected = selected
+        val previousDevices = devices.toString()
         val next = if (options.optBoolean("selectPeer")) options.optString("peer") else selected
         if (selected != next) { relay?.leave(selected); relayReady = false; closeBluetooth(); selected = next }
-        devices = JSONObject(options.optJSONObject("bluetoothDevices")?.toString() ?: devices.toString())
+        devices = JSONObject(options.optJSONObject("bluetoothDevices")?.toString() ?: previousDevices)
         pairing = options.optBoolean("pairing", false)
         val nextRelay = options.optString("relay", relayUrl)
-        if (nextRelay != relayUrl) { closeRelay(); relayUrl = nextRelay }
+        val relayChanged = nextRelay != relayUrl
+        if (relayChanged) { closeRelay(); relayUrl = nextRelay }
         // QR pairing can open this room before the UI selects its device.
         if (!relayReady && peers.has(selected) && !isStoragePeer(selected) && relay?.connected(selected) == true) {
             relayReady = true; relayConnectedAt = SystemClock.elapsedRealtime(); state("web", connected = true)
         }
         if (pairing && !bleBusy) closeBluetooth()
-        persist(); tick()
+        // Page switches reconfigure often. Write the encrypted store only when saved state changed.
+        if (selected != previousSelected || relayChanged || devices.toString() != previousDevices) persist()
+        tick()
         // The UI may have subscribed after the service connected.
         emit("snapshot", snapshot())
     }

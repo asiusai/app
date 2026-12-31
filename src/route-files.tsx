@@ -1,5 +1,5 @@
 import { Check, Download, FileText, Film, LoaderCircle, Upload } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { routeFilePath, type RouteFile } from './storage/schema.ts'
 import { parseRouteLog } from './route-log-client.ts'
 import type { RouteLog } from './route-log.ts'
@@ -32,12 +32,24 @@ export const routeFileLabel = (name: string) => cameraFileLabels[name] ?? name
 const fileOrder = [...Object.keys(cameraFileLabels), 'qlog.zst', 'rlog.zst']
 
 const available = (file: RouteBrowserFile) => !!file.bundled || !!file.storage?.uploadedAt
+const previewBits: Record<string, number> = { 'qcamera.mp4': 1, 'qlog.zst': 2 }
+/** One pass: complete when every file is available, preview when each segment has its preview video and qlog. */
 export function segmentUploadState(files: RouteBrowserFile[]) {
-  if (files.length && files.every(available)) return 'complete'
-  const segments = new Set(files.map((file) => file.segment))
-  if (segments.size && [...segments].every((segment) => ['qcamera.mp4', 'qlog.zst'].every((name) => files.some((file) => file.segment === segment && file.name === name && available(file))))) return 'preview'
-  return 'empty'
+  if (!files.length) return 'empty'
+  let complete = true
+  const preview = new Map<number, number>()
+  for (const file of files) {
+    const ok = available(file)
+    if (!ok) complete = false
+    preview.set(file.segment, (preview.get(file.segment) ?? 0) | (ok ? (previewBits[file.name] ?? 0) : 0))
+  }
+  if (complete) return 'complete'
+  for (const bits of preview.values()) if (bits !== 3) return 'empty'
+  return 'preview'
 }
+const fileRank = (name: string) => (fileOrder.indexOf(name) < 0 ? fileOrder.length : fileOrder.indexOf(name))
+const noQueue = new Set<string>()
+const noProgress: Record<string, number> = {}
 
 function UploadRing({ progress }: { progress: number }) {
   const percent = Math.round(Math.max(0, Math.min(1, progress)) * 100)
@@ -137,22 +149,44 @@ type Props = {
   onUpload: (files: RouteBrowserFile[]) => void
   onDownload: (file: RouteBrowserFile, group?: RouteBrowserFile[]) => void
 }
-export function RouteFiles({ files: allFiles, cabinRecorded, connected, uploadBlocked, busy, uploading, read, onPreview, onUpload, onDownload, queued = new Set(), uploadProgress = {}, loading = false, embedded = false }: Props) {
+export const RouteFiles = memo(function RouteFiles({ files: allFiles, cabinRecorded, connected, uploadBlocked, busy, uploading, read, onPreview, onUpload, onDownload, queued = noQueue, uploadProgress = noProgress, loading = false, embedded = false }: Props) {
   // A route recorded without cabin video has no cabin file to list or request.
-  const files = cabinRecorded === false ? allFiles.filter((file) => !(file.expected && file.name === 'dcamera.mp4')) : allFiles
+  const files = useMemo(() => (cabinRecorded === false ? allFiles.filter((file) => !(file.expected && file.name === 'dcamera.mp4')) : allFiles), [allFiles, cabinRecorded])
   const [selectedSegment, setSelectedSegment] = useState<number | 'all'>('all')
   const [selectedPath, setSelectedPath] = useState('')
-  const segments = [...new Set(files.map((file) => file.segment))]
+  // Group the files by segment once, then summarize each segment in one pass.
+  const bySegment = useMemo(() => {
+    const groups = new Map<number, RouteBrowserFile[]>()
+    for (const file of files) {
+      const group = groups.get(file.segment)
+      if (group) group.push(file)
+      else groups.set(file.segment, [file])
+    }
+    return groups
+  }, [files])
+  const segmentSummaries = useMemo(() => {
+    const summaries = new Map<number | 'all', { files: RouteBrowserFile[]; state: string; uploaded: number; bundled: boolean }>()
+    const summarize = (group: RouteBrowserFile[]) => ({ files: group, state: segmentUploadState(group), uploaded: group.filter(available).length, bundled: group.some((file) => file.bundled) })
+    summaries.set('all', summarize(files))
+    for (const [value, group] of bySegment) summaries.set(value, summarize(group))
+    return summaries
+  }, [files, bySegment])
   const segment = selectedSegment
-  const selected = files.find((file) => file.path === selectedPath && file.segment === segment)
+  const shown = segment === 'all' ? files : (bySegment.get(segment) ?? [])
+  const selected = segment === 'all' ? undefined : shown.find((file) => file.path === selectedPath)
   const uploaded = available
   const pending = (file: RouteBrowserFile) => !uploaded(file) && queued.has(file.path)
   const fraction = (group: RouteBrowserFile[]) => group.reduce((sum, file) => sum + (uploaded(file) ? 1 : (uploadProgress[file.path] ?? 0)), 0) / Math.max(1, group.length)
-  const shown = files.filter((file) => segment === 'all' || file.segment === segment)
-  const groups = [...new Set(shown.map((file) => file.name))]
-    .sort((a, b) => (fileOrder.indexOf(a) < 0 ? fileOrder.length : fileOrder.indexOf(a)) - (fileOrder.indexOf(b) < 0 ? fileOrder.length : fileOrder.indexOf(b)) || a.localeCompare(b))
-    .map((name) => shown.filter((file) => file.name === name))
-  const uploadable = files.filter((file) => !uploaded(file) && !pending(file))
+  const groups = useMemo(() => {
+    const byName = new Map<string, RouteBrowserFile[]>()
+    for (const file of shown) {
+      const group = byName.get(file.name)
+      if (group) group.push(file)
+      else byName.set(file.name, [file])
+    }
+    return [...byName].sort(([a], [b]) => fileRank(a) - fileRank(b) || a.localeCompare(b)).map(([, group]) => group)
+  }, [shown])
+  const hasUploadable = !connected && files.some((file) => !uploaded(file) && !pending(file))
   return (
     <section className={embedded ? 'route-files-content' : 'route-files'} aria-label="Route files" aria-busy={loading}>
       {!embedded ? (
@@ -166,22 +200,22 @@ export function RouteFiles({ files: allFiles, cabinRecorded, connected, uploadBl
         </p>
       ) : null}
       <div className="route-segments" aria-label="Recording segments">
-        {(['all', ...segments] as const).map((value) => {
-          const available = files.filter((file) => value === 'all' || file.segment === value)
+        {[...segmentSummaries].map(([value, summary]) => {
+          const available = summary.files
           return (
             <Button
               key={value}
               aria-label={value === 'all' ? 'All segments' : `Segment ${value}`}
               aria-pressed={segment === value}
-              title={`${available.filter(uploaded).length} ${available.some((file) => file.bundled) ? 'available' : 'uploaded'} files`}
-              className={`upload-${segmentUploadState(available)}`}
+              title={`${summary.uploaded} ${summary.bundled ? 'available' : 'uploaded'} files`}
+              className={`upload-${summary.state}`}
               onClick={() => {
                 setSelectedSegment(value)
                 setSelectedPath('')
               }}
             >
               {value === 'all' ? 'All' : value}
-              {available.some(pending) ? <UploadRing progress={fraction(available)} /> : <span className="route-segment-dot" />}
+              {queued.size && available.some(pending) ? <UploadRing progress={fraction(available)} /> : <span className="route-segment-dot" />}
             </Button>
           )
         })}
@@ -254,8 +288,8 @@ export function RouteFiles({ files: allFiles, cabinRecorded, connected, uploadBl
           )
         })}
       </div>
-      {!connected && uploadable.length ? <p className="route-notice">Connect the device to request missing files.</p> : null}
+      {hasUploadable ? <p className="route-notice">Connect the device to request missing files.</p> : null}
       {selected && isLogFile(selected) ? <LogPreview file={selected} read={read} /> : null}
     </section>
   )
-}
+})

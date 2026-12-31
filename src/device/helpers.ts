@@ -1,16 +1,7 @@
-import { base58ToBytes } from './crypto.ts'
+import { base58ToBytes } from './encoding.ts'
 import { z } from 'zod'
 
-export {
-  base58ToBytes,
-  bytesToBase58,
-  decodeJWT,
-  fromBase64Url,
-  generateKeypair,
-  parseJSON,
-  publicKeyFromPrivateKey,
-  toBase64Url,
-} from './crypto.ts'
+export { base58ToBytes, bytesToBase58, decodeJWT, fromBase64Url, parseJSON, toBase64Url } from './encoding.ts'
 
 export const Address = z.string().refine((value) => {
   try {

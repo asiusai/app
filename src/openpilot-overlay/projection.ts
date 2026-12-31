@@ -10,9 +10,29 @@ const VIEW_FROM_DEVICE: Matrix3 = [
   [1, 0, 0],
 ]
 
-const multiply = (a: Matrix3, b: Matrix3): Matrix3 => a.map((row) => b[0].map((_, column) => row.reduce((sum, value, index) => sum + value * b[index][column], 0))) as Matrix3
+const multiply = (a: Matrix3, b: Matrix3): Matrix3 => [
+  [
+    a[0][0] * b[0][0] + a[0][1] * b[1][0] + a[0][2] * b[2][0],
+    a[0][0] * b[0][1] + a[0][1] * b[1][1] + a[0][2] * b[2][1],
+    a[0][0] * b[0][2] + a[0][1] * b[1][2] + a[0][2] * b[2][2],
+  ],
+  [
+    a[1][0] * b[0][0] + a[1][1] * b[1][0] + a[1][2] * b[2][0],
+    a[1][0] * b[0][1] + a[1][1] * b[1][1] + a[1][2] * b[2][1],
+    a[1][0] * b[0][2] + a[1][1] * b[1][2] + a[1][2] * b[2][2],
+  ],
+  [
+    a[2][0] * b[0][0] + a[2][1] * b[1][0] + a[2][2] * b[2][0],
+    a[2][0] * b[0][1] + a[2][1] * b[1][1] + a[2][2] * b[2][1],
+    a[2][0] * b[0][2] + a[2][1] * b[1][2] + a[2][2] * b[2][2],
+  ],
+]
 
-const multiplyPoint = (matrix: Matrix3, point: [number, number, number]) => matrix.map((row) => row[0] * point[0] + row[1] * point[1] + row[2] * point[2]) as [number, number, number]
+const multiplyPoint = (matrix: Matrix3, point: [number, number, number]): [number, number, number] => [
+  matrix[0][0] * point[0] + matrix[0][1] * point[1] + matrix[0][2] * point[2],
+  matrix[1][0] * point[0] + matrix[1][1] * point[1] + matrix[1][2] * point[2],
+  matrix[2][0] * point[0] + matrix[2][1] * point[1] + matrix[2][2] * point[2],
+]
 
 const rotation = ([roll = 0, pitch = 0, yaw = 0]: number[]): Matrix3 => {
   const cr = Math.cos(roll)
@@ -43,11 +63,12 @@ const projectPoint = (point: [number, number, number], viewFromCalib: Matrix3, c
   return [(config.focal * view[0] * scale + config.width / 2) * (width / config.width), (config.focal * view[1] * scale + config.height / 2) * (height / config.height)]
 }
 
-const projection = (calibration: OverlayCalibration, camera: OverlayCamera) => {
+export const projection = (calibration: OverlayCalibration, camera: OverlayCamera) => {
   const deviceFromCalib = rotation(calibration.rpyCalib)
   const viewFromCalib = camera === 'wideRoad' ? multiply(multiply(VIEW_FROM_DEVICE, rotation(calibration.wideFromDeviceEuler)), deviceFromCalib) : multiply(VIEW_FROM_DEVICE, deviceFromCalib)
   return { config: cameraConfig(calibration.sensor, camera, calibration.deviceType), viewFromCalib }
 }
+export type Projection = ReturnType<typeof projection>
 
 export const projectPath = (path: Point3, calibration: OverlayCalibration, camera: OverlayCamera, width: number, height: number, zOffset = 0) => {
   const { config, viewFromCalib } = projection(calibration, camera)
@@ -93,8 +114,9 @@ export const projectPolygon = (
   maxDistance?: number,
   allowInvert = true,
   minDistance = 0,
+  projected?: Projection,
 ) => {
-  const { config, viewFromCalib } = projection(calibration, camera)
+  const { config, viewFromCalib } = projected ?? projection(calibration, camera)
   const source: [number, number, number][] = []
   const minIndex = pathIndex(path, minDistance)
   const interpolatedStart = minDistance > 0 ? interpolateAtDistance(path, minIndex, minDistance) : null
@@ -114,7 +136,15 @@ export const projectPolygon = (
     const leftPoint = projectPoint([x, y - yOffset, z + zOffset], viewFromCalib, config, width, height)
     const rightPoint = projectPoint([x, y + yOffset, z + zOffset], viewFromCalib, config, width, height)
     if (!leftPoint || !rightPoint) continue
-    const inClip = [...leftPoint, ...rightPoint].every((value, index) => value >= -500 && value <= (index % 2 === 0 ? width : height) + 500)
+    const inClip =
+      leftPoint[0] >= -500 &&
+      leftPoint[0] <= width + 500 &&
+      leftPoint[1] >= -500 &&
+      leftPoint[1] <= height + 500 &&
+      rightPoint[0] >= -500 &&
+      rightPoint[0] <= width + 500 &&
+      rightPoint[1] >= -500 &&
+      rightPoint[1] <= height + 500
     if (inClip) {
       left.push(leftPoint)
       right.push(rightPoint)

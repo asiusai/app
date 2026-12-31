@@ -151,36 +151,3 @@ export function bearingBetween(a: Coordinates, b: Coordinates) {
   const x = Math.cos(a.latitude * radians) * Math.sin(b.latitude * radians) - Math.sin(a.latitude * radians) * Math.cos(b.latitude * radians) * Math.cos(delta)
   return (Math.atan2(y, x) / radians + 360) % 360
 }
-
-// Trim only near the route. An off-route GPS fix must not invent a road segment.
-export function routeAhead(position: Coordinates | undefined, route: [number, number][] | undefined) {
-  if (!position || !route || route.length < 2) return { coordinates: route, heading: undefined }
-  const scaleX = 111320 * Math.cos(position.latitude * radians)
-  const scaleY = 111320
-  let best = Infinity
-  let segment = 0
-  let fraction = 0
-  for (let i = 0; i < route.length - 1; i++) {
-    const [a, b] = [route[i], route[i + 1]]
-    const x = (a[0] - position.longitude) * scaleX
-    const y = (a[1] - position.latitude) * scaleY
-    const dx = (b[0] - a[0]) * scaleX
-    const dy = (b[1] - a[1]) * scaleY
-    const length = dx * dx + dy * dy
-    if (length < 0.01) continue
-    const t = Math.max(0, Math.min(1, -(x * dx + y * dy) / length))
-    const distance = (x + t * dx) ** 2 + (y + t * dy) ** 2
-    if (distance < best) {
-      best = distance
-      segment = i
-      fraction = t
-    }
-  }
-  if (best > 60 ** 2) return { coordinates: route, heading: undefined }
-  const [a, b] = [route[segment], route[segment + 1]]
-  const point: [number, number] = [a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction]
-  return {
-    coordinates: [point, ...route.slice(segment + 1)],
-    heading: bearingBetween({ longitude: a[0], latitude: a[1] }, { longitude: b[0], latitude: b[1] }),
-  }
-}

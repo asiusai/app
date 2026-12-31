@@ -1,5 +1,5 @@
-import { signMLDSA65, verifyMLDSA65 } from '../device/crypto.ts'
-import { fromBase64Url, generateKeypair, publicKeyFromPrivateKey, toBase64Url } from '../device/helpers.ts'
+import { generateKeypair, publicKeyFromPrivateKey, signMLDSA65, verifyMLDSA65 } from '../device/crypto.ts'
+import { fromBase64Url, toBase64Url } from '../device/encoding.ts'
 import { wrapStorageKey, unwrapStorageKey, type StorageIdentity, type StorageReader } from './key-wrap.ts'
 import { signIdentity } from '../device/session.ts'
 import { AccessDocument, AccessDocumentUnsigned, AccessKey, DATA_ENCRYPTION_MAGIC, STORAGE_PROTOCOL, EncryptedObjectHeader, MediaManifest, WrappedAccessKey } from './schema.ts'

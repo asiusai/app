@@ -1,5 +1,5 @@
 import { LoaderCircle } from 'lucide-react'
-import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
+import { memo, useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
 import type { RouteFile } from './storage/schema.ts'
 import { storageVideoFiles, type RouteMediaClient } from './storage-video.ts'
 import { RoutePlayback } from './route-playback.ts'
@@ -15,14 +15,14 @@ type Props = {
   /** A tap on Main: play or pause, or seek on a double tap. */
   onToggle?: (event: MouseEvent<HTMLElement>) => void
   /** Reports the video size. The copy shown as Main sets the frame aspect ratio. */
-  onSize?: (size: { width: number; height: number }) => void
+  onSize?: (size: { width: number; height: number }, camera: string) => void
   video: RefObject<HTMLVideoElement | null>
   camera: { name: string; label: string; kind: string; files: RouteFile[] }
   storage?: { client: RouteMediaClient; owner: string }
   baseSegment: number
 }
 
-export function RouteSecondaryVideo({ slot, onSwap, onToggle, onSize, video, camera, storage, baseSegment }: Props) {
+export const RouteSecondaryVideo = memo(function RouteSecondaryVideo({ slot, onSwap, onToggle, onSize, video, camera, storage, baseSegment }: Props) {
   const secondary = useRef<HTMLVideoElement>(null)
   const [error, setError] = useState('')
   const [available, setAvailable] = useState(false)
@@ -116,8 +116,8 @@ export function RouteSecondaryVideo({ slot, onSwap, onToggle, onSize, video, cam
         muted
         poster={blankPoster}
         aria-label={`${slotNames[slot]}: ${camera.label}`}
-        onLoadedMetadata={(event) => onSize?.({ width: event.currentTarget.videoWidth || 16, height: event.currentTarget.videoHeight || 9 })}
-        onResize={(event) => onSize?.({ width: event.currentTarget.videoWidth || 16, height: event.currentTarget.videoHeight || 9 })}
+        onLoadedMetadata={(event) => onSize?.({ width: event.currentTarget.videoWidth || 16, height: event.currentTarget.videoHeight || 9 }, camera.name)}
+        onResize={(event) => onSize?.({ width: event.currentTarget.videoWidth || 16, height: event.currentTarget.videoHeight || 9 }, camera.name)}
         onError={() => setError(`Could not load ${camera.label} video`)}
       />
       {error ? (
@@ -129,4 +129,4 @@ export function RouteSecondaryVideo({ slot, onSwap, onToggle, onSize, video, cam
       ) : null}
     </div>
   )
-}
+})

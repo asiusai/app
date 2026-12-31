@@ -1,22 +1,24 @@
 import { Settings } from 'lucide-react'
 import { ViewSwitch } from './driving-hud.tsx'
-import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
 import { DeviceHome, type DeviceHomeInfo } from './device-home.tsx'
-import { DeviceView } from './device-view.tsx'
 import NavigationHome from './navigation.tsx'
 import { Button } from './ui.tsx'
 import type { CameraName } from './webrtc.ts'
 import './device-workspace.css'
-import { ProgramSetup } from './onboarding.tsx'
-import { ServiceRegistration } from './service-registration.tsx'
 import { OnboardingStatus, StackBranches } from './device-methods.ts'
-import { ChooseSoftware } from './software-install.tsx'
 import { deviceErrorMessage } from './device-errors.ts'
 import type { DeviceRegistrationState } from './use-device-registration.ts'
 import { serverUrls, usesHostedServices } from './server-urls.ts'
 
 export type DeviceTab = 'home' | 'routes' | 'settings'
+
+// Live video, setup, and sign-up load on first use, not with the shell.
+const DeviceView = lazy(() => import('./device-view.tsx').then((module) => ({ default: module.DeviceView })))
+const ProgramSetup = lazy(() => import('./onboarding.tsx').then((module) => ({ default: module.ProgramSetup })))
+const ServiceRegistration = lazy(() => import('./service-registration.tsx').then((module) => ({ default: module.ServiceRegistration })))
+const ChooseSoftware = lazy(() => import('./software-install.tsx').then((module) => ({ default: module.ChooseSoftware })))
 
 const CAMERAS = ['road', 'wideRoad', 'driver'] as const
 
@@ -41,7 +43,9 @@ type Props = {
   busy?: string
   networkConnected: boolean
   home: DeviceHomeInfo
-  routePreview: ReactNode
+  /** Receives the element that shows the selected route. */
+  routePreviewRef: (element: HTMLDivElement | null) => void
+  /** Selected route and focus revision. Empty without a selected route. */
   routeSelection: string
   onRoute: (route?: string) => void
   onSettings: (section?: 'software' | 'network') => void
@@ -55,7 +59,7 @@ type Props = {
   onTab: (tab: DeviceTab) => void
 }
 
-export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, device, registration, networkConnected, busy, home, routePreview, routeSelection, onRoute, onSettings, onShare, onSoftwareChange, capabilitiesError, personality, activeTab, onTab }: Props) {
+export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, device, registration, networkConnected, busy, home, routePreviewRef, routeSelection, onRoute, onSettings, onShare, onSoftwareChange, capabilitiesError, personality, activeTab, onTab }: Props) {
   const features = home.features
   // The program reports terms and training in its live state. A reply to a setup action applies until a newer snapshot arrives.
   const [setupReply, setSetupReply] = useState<{ status: OnboardingStatus; at: number }>()
@@ -108,6 +112,12 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
   const area = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLElement>(null)
   const previewRef = useRef<HTMLDivElement>(null)
+  const previewTarget = useRef(routePreviewRef)
+  previewTarget.current = routePreviewRef
+  const previewElement = useCallback((element: HTMLDivElement | null) => {
+    previewRef.current = element
+    previewTarget.current(element)
+  }, [])
   const storageKey = `asius:home-view:${device}`
   const [preferences, setPreferences] = useState(() => {
     let saved: { view?: unknown; camera?: unknown; roadCamera?: unknown } | null = null
@@ -148,7 +158,7 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
   const drivingHome = !softwareMissing
   const liveVisible = drivingHome && (features ? features.show.live : true)
   const showLive = !setupRequired && showHome && view === 'camera' && liveVisible
-  const showRoute = activeTab === 'routes' && !!routePreview
+  const showRoute = activeTab === 'routes' && !!routeSelection
   const [landscape, setLandscape] = useState(() => matchMedia('(orientation: landscape) and (pointer: coarse)').matches)
   useEffect(() => {
     const orientation = matchMedia('(orientation: landscape) and (pointer: coarse)')
@@ -232,11 +242,14 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
           {header(headerRight)}
         </header>
         {registrationRequired && showHome ? (
-          <ServiceRegistration key={device} client={client} device={device} connected={home.connected} onRegistered={registration.complete} />
+          <Suspense fallback={null}>
+            <ServiceRegistration key={device} client={client} device={device} connected={home.connected} onRegistered={registration.complete} />
+          </Suspense>
         ) : softwareMissing && showHome && setupStep === 'wifi' && !installing ? (
           // Without a program, Home is the full-screen setup: Wi-Fi first, then the software, as on the comma four.
           wifiSetup(() => setSetupStep('software'))
         ) : softwareMissing && showHome ? (
+          <Suspense fallback={null}>
           <ChooseSoftware
             key={device}
             connected={home.connected}
@@ -247,6 +260,7 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
             onInstalled={onSoftwareChange}
             onNetwork={() => setSetupStep('wifi')}
           />
+          </Suspense>
         ) : null}
         {drivingHome && !setupRequired && !registrationRequired && homeOpened ? (
           <NavigationHome
@@ -274,7 +288,13 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
             onNavigate={() => {
               if (activeTab !== 'home') onTab('home')
             }}
-            liveView={showLive ? <DeviceView client={client} device={device} networkConnected={networkConnected} home={home} camera={liveCamera} onControls={onSettings} /> : undefined}
+            liveView={
+              showLive ? (
+                <Suspense fallback={null}>
+                  <DeviceView client={client} device={device} networkConnected={networkConnected} home={home} camera={liveCamera} onControls={onSettings} />
+                </Suspense>
+              ) : undefined
+            }
           >
             <DeviceHome info={home} onControls={onSettings} onRoutes={onRoute} onShare={onShare} personality={personality} />
           </NavigationHome>
@@ -291,7 +311,9 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
         ) : null}
         {setupRequired && !registrationRequired && showHome && setup ? (
           <>
-            <ProgramSetup key={device} client={client} device={device} status={setup} home={home} connected={home.connected} networkConnected={networkConnected} onChange={applySetup} />
+            <Suspense fallback={null}>
+              <ProgramSetup key={device} client={client} device={device} status={setup} home={home} connected={home.connected} networkConnected={networkConnected} onChange={applySetup} />
+            </Suspense>
             {setupError ? (
               <p className="px-5 pb-4" role="alert">
                 {setupError}
@@ -300,9 +322,7 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
           </>
         ) : showHome ? null : showRoute ? (
           <section className="device-visual" aria-label="Route viewer">
-            <div ref={previewRef} className="device-route-preview" tabIndex={-1}>
-              {routePreview}
-            </div>
+            <div ref={previewElement} className="device-route-preview" tabIndex={-1} />
           </section>
         ) : (
           <div className="device-page" role="region" aria-label={`${activeTab === 'routes' ? 'Routes' : 'Settings'} page`}>

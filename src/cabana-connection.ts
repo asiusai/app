@@ -3,6 +3,8 @@ import type { LocalVideoConnection } from './local-video.ts'
 import { getIceServers } from './turn.ts'
 import { stripMdnsCandidates, waitForIceGathering } from './webrtc.ts'
 
+const textDecoder = new TextDecoder()
+
 // Cabana observes CAN. It never requests media tracks or publishes vehicle messages.
 export class CabanaConnection {
   private peer?: RTCPeerConnection
@@ -44,7 +46,7 @@ export class CabanaConnection {
       channel.onmessage = ({ data }) => {
         if (this.closed) return
         try {
-          const value = JSON.parse(typeof data === 'string' ? data : new TextDecoder().decode(data))
+          const value = JSON.parse(typeof data === 'string' ? data : textDecoder.decode(data))
           if (value.type === 'can') {
             this.onPacket(value)
             if (!this.closed) channel.send(JSON.stringify({ type: 'canAck', sequence: value.sequence }))

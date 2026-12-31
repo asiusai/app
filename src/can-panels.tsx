@@ -19,8 +19,10 @@ export function CanPanels({
   emptyAction,
   notice,
   onRetry,
+  catalogVersion,
 }: {
   messages?: RouteCanMessage[]
+  catalogVersion?: number
   dbc?: RouteDbc
   time: number
   ready: boolean
@@ -63,7 +65,7 @@ export function CanPanels({
               {emptyAction}
             </div>
           ) : messages ? (
-            <RouteCanTable messages={messages} dbc={dbc} selected={selected} onSelect={setSelected} time={time} ready={ready} />
+            <RouteCanTable messages={messages} dbc={dbc} selected={selected} onSelect={setSelected} time={time} ready={ready} catalogVersion={catalogVersion} />
           ) : null}
         </div>
       </section>

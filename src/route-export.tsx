@@ -1,5 +1,5 @@
 import { Download, Video, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { RouteFile, RouteSummary } from './storage/schema.ts'
 import type { RouteMediaClient } from './storage-video.ts'
 import type { RouteLog } from './route-log.ts'
@@ -28,7 +28,7 @@ export type RouteExportProps = {
   /** Called with true when an export starts and false when it ends. */
   onRunning?: (running: boolean) => void
 }
-export function RouteExport(props: RouteExportProps) {
+export const RouteExport = memo(function RouteExport(props: RouteExportProps) {
   const request = useRef<AbortController | undefined>(undefined)
   const result = useRef<string | undefined>(undefined)
   const [progress, setProgress] = useState<number>()
@@ -107,4 +107,4 @@ export function RouteExport(props: RouteExportProps) {
       ) : null}
     </div>
   )
-}
+})

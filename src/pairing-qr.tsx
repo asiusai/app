@@ -1,4 +1,3 @@
-import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
 import scannerWasm from 'zxing-wasm/reader/zxing_reader.wasm?url'
 import QRCode from 'qrcode'
 import { Check, Copy } from 'lucide-react'
@@ -26,6 +25,8 @@ export const QRScanner = ({ onUrl, caption = 'Scan the QR code' }: { onUrl: (url
     const start = async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser cannot use a camera. Open this page on your paired phone.')
+        const { prepareZXingModule, readBarcodes } = await import('zxing-wasm/reader')
+        if (disposed) return
         await prepareZXingModule({ overrides: { locateFile: () => scannerWasm }, fireImmediately: true })
         if (disposed) return
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })

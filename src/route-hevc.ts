@@ -11,8 +11,10 @@ export const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length
 export class HevcPlayback {
   private workers: PoolWorker[] = []
   private readonly pending = new Set<(error: Error) => void>()
+  private poolAbort = new AbortController()
   private sequence = 0
   private generation = 0
+  private targetWorkers = 1
 
   private source?: { init: Uint8Array; bytes: Uint8Array; codec: string }
 
@@ -22,6 +24,7 @@ export class HevcPlayback {
   async prepare(bytes: Uint8Array, media: Uint8Array, signal: AbortSignal) {
     // Segments of one camera share their HEVC setup. Keep the pool and its H.264 init segment.
     if (this.workers.length && this.source && sameBytes(this.source.init, bytes)) {
+      this.topUp(bytes, media, this.source.bytes)
       const { bytes: init, codec } = this.source
       return { bytes: init, codec, media: await this.transcode(media, signal) }
     }
@@ -37,17 +40,28 @@ export class HevcPlayback {
     // Leave one core for the page and the video decoder. Firefox stalls with more than one
     // transcoder at a time (tested with 2 and 4), so only Chromium browsers use the pool.
     const chromium = 'userAgentData' in navigator
-    const extra = chromium ? Math.min(3, (this.options.workers ?? 4) - 1, Math.max(0, Math.floor((navigator.hardwareConcurrency ?? 2) / 2) - 1)) : 0
-    for (let index = 0; index < extra; index++) {
-      const candidate = this.spawn()
-      void this.request(candidate, 'init', bytes, signal, media)
-        .then((other) => {
-          if (generation === this.generation && other.bytes && sameBytes(other.bytes, result.bytes)) this.workers.push(candidate)
-          else candidate.worker.terminate()
-        })
-        .catch(() => candidate.worker.terminate())
-    }
+    const extra = Math.max(0, Math.min(3, (this.options.workers ?? 4) - 1, Math.max(0, Math.floor((navigator.hardwareConcurrency ?? 2) / 2) - 1)))
+    this.targetWorkers = chromium ? 1 + extra : 1
+    this.topUp(bytes, media, result.bytes, generation)
     return { ...result, codec: result.codec, media: result.media }
+  }
+
+  private topUp(bytes: Uint8Array, media: Uint8Array, expected?: Uint8Array, generation = this.generation) {
+    while (this.workers.length < this.targetWorkers) {
+      const candidate = this.spawn()
+      this.workers.push(candidate)
+      void this.request(candidate, 'init', bytes, this.poolAbort.signal, media)
+        .then((other) => {
+          if (generation !== this.generation || !other.bytes || (expected && !sameBytes(other.bytes, expected))) {
+            this.workers = this.workers.filter((worker) => worker !== candidate)
+            candidate.worker.terminate()
+          }
+        })
+        .catch(() => {
+          this.workers = this.workers.filter((worker) => worker !== candidate)
+          candidate.worker.terminate()
+        })
+    }
   }
 
   /** Transcodes one fragment on the least busy worker. Callers may run several at once. */
@@ -117,6 +131,8 @@ export class HevcPlayback {
   destroy() {
     this.source = undefined
     this.generation++
+    this.poolAbort.abort(new DOMException('Playback stopped', 'AbortError'))
+    this.poolAbort = new AbortController()
     for (const fail of [...this.pending]) fail(new DOMException('Playback stopped', 'AbortError'))
     for (const { worker } of this.workers) worker.terminate()
     this.workers = []

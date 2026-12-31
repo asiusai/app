@@ -94,12 +94,16 @@ export default defineConfig(({ mode }) => ({
           'assets/route-log-*.js',
           'assets/route-can-data-*.js',
           'assets/storage-client-*.js',
+          'assets/storage-*.js',
+          'assets/pqc-*.js',
           'assets/mediabunny-*.js',
           'assets/route-render-*.js',
           'assets/output-*.js',
           'assets/route-log-worker-*.js',
+          'assets/worker-*.js',
           'assets/route-hevc*.js',
           'assets/hevc-decode-*.wasm',
+          'assets/zxing-reader-*.js',
           'assets/zxing_reader-*.wasm',
           'assets/browser-ssh-*.js',
           'assets/browser-ssh-*.css',
@@ -166,8 +170,11 @@ export default defineConfig(({ mode }) => ({
             ? 'assets/dbc/[name]-[hash].js'
             : chunk.facadeModuleId?.includes('/src/demo/')
               ? 'assets/demo-[name]-[hash].js'
-              : 'assets/[name]-[hash].js',
+              : chunk.facadeModuleId?.includes('/zxing-wasm/') && chunk.facadeModuleId.includes('/reader/')
+                ? 'assets/zxing-reader-[hash].js'
+                : 'assets/[name]-[hash].js',
       },
     },
   },
+  worker: { format: 'es', rollupOptions: { output: { chunkFileNames: 'assets/worker-[name]-[hash].js' } } },
 }))

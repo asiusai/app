@@ -1,5 +1,5 @@
 import { deviceModelName } from './core/device-model.ts'
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { LoaderCircle, Minus } from 'lucide-react'
 import type { RouteSummary } from './storage/schema.ts'
 import { routeRepository } from './route-repository.ts'
@@ -108,6 +108,56 @@ export function RouteDetails({
   )
 }
 
+type GraphRow = { signal: SignalDefinition; points: SignalPoint[]; min: number; max: number; path: string; available: boolean }
+const graphLeft = 40
+/** The grid, axes, and traces. They change only with the data, signals, clip, or width, not with playback time. */
+const GraphTraces = memo(function GraphTraces({ rows, width, height, start, end }: { rows: GraphRow[]; width: number; height: number; start: number; end: number }) {
+  const plotLeft = graphLeft
+  const plotRight = width - 12
+  const x = (seconds: number) => plotLeft + Math.max(0, Math.min(1, (seconds - start) / (end - start))) * (plotRight - plotLeft)
+  const tickCount = width < 500 ? 3 : 6
+  return (
+    <>
+      {Array.from({ length: tickCount }, (_, i) => {
+        const t = start + ((end - start) * i) / (tickCount - 1)
+        return (
+          <g key={i}>
+            <line x1={x(t)} x2={x(t)} y1={25} y2={height - 25} className="route-graph-grid" />
+            <text x={x(t)} y={height - 7} textAnchor={i === 0 ? 'start' : i === tickCount - 1 ? 'end' : 'middle'} className="route-graph-axis">
+              {stamp(t)}
+            </text>
+          </g>
+        )
+      })}
+      {rows.map(({ signal, min, max, path, available }, index) => (
+        <g key={signal.id} transform={`translate(0,${index * 120})`}>
+          <text x={plotLeft} y={18} fill={signal.color} className="route-graph-name">
+            {signal.label}
+          </text>
+          <line x1={plotLeft} x2={plotRight} y1={103} y2={103} className="route-graph-grid" />
+          {!signal.states ? (
+            <>
+              <text x={plotLeft - 7} y={40} textAnchor="end" className="route-graph-axis">
+                {Number(max.toFixed(1))}
+              </text>
+              <text x={plotLeft - 7} y={103} textAnchor="end" className="route-graph-axis">
+                {Number(min.toFixed(1))}
+              </text>
+            </>
+          ) : null}
+          {available ? (
+            <path d={path} stroke={signal.color} fill="none" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
+          ) : (
+            <text x={(plotLeft + plotRight) / 2} y={70} textAnchor="middle" className="route-graph-axis">
+              No recorded data
+            </text>
+          )}
+        </g>
+      ))}
+    </>
+  )
+})
+
 function RouteGraphs({ results, time, duration, clip, onSeek, hasRlogs, useRlog }: { results: RouteInsights[]; time: number; duration: number; clip: RouteClip; onSeek: (time: number) => void; hasRlogs: boolean; useRlog: boolean }) {
   const fullLogs = hasRlogs && useRlog
   const [selected, setSelected] = useState(readSelectedSignals)
@@ -131,11 +181,11 @@ function RouteGraphs({ results, time, duration, clip, onSeek, hasRlogs, useRlog 
   const series = useMemo(() => Object.fromEntries(routeSignals.map((signal) => [signal.id, results.flatMap((result) => result.series[signal.id] ?? [])])), [results])
   const start = Math.max(0, clip.start ?? 0)
   const end = Math.max(start + 1, Math.min(duration, clip.end ?? duration))
-  const plotLeft = 40,
+  const plotLeft = graphLeft,
     plotRight = width - 12,
     plotWidth = plotRight - plotLeft
   const x = (seconds: number) => plotLeft + Math.max(0, Math.min(1, (seconds - start) / (end - start))) * plotWidth
-  const rows = useMemo(
+  const rows = useMemo<GraphRow[]>(
     () =>
       routeSignals
         .filter((signal) => selected.includes(signal.group) && (!signal.rlogOnly || fullLogs))
@@ -175,10 +225,9 @@ function RouteGraphs({ results, time, duration, clip, onSeek, hasRlogs, useRlog 
           }
           return { signal, points, min, max, path, available: values.length > 0 }
         }),
-    [series, selected, start, end, plotWidth, fullLogs],
+    [series, selected, start, end, plotWidth, fullLogs, plotLeft],
   )
   const height = Math.max(1, rows.length) * 120 + 28
-  const tickCount = width < 500 ? 3 : 6
   const at = Math.max(start, Math.min(end, hover ?? time))
   const pointerTime = (event: React.PointerEvent<SVGSVGElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect()
@@ -250,44 +299,11 @@ function RouteGraphs({ results, time, duration, clip, onSeek, hasRlogs, useRlog 
               if (!dragging.current) setHover(undefined)
             }}
           >
-            {Array.from({ length: tickCount }, (_, i) => {
-              const t = start + ((end - start) * i) / (tickCount - 1)
-              return (
-                <g key={i}>
-                  <line x1={x(t)} x2={x(t)} y1={25} y2={height - 25} className="route-graph-grid" />
-                  <text x={x(t)} y={height - 7} textAnchor={i === 0 ? 'start' : i === tickCount - 1 ? 'end' : 'middle'} className="route-graph-axis">
-                    {stamp(t)}
-                  </text>
-                </g>
-              )
-            })}
-            {rows.map(({ signal, points, min, max, path, available }, index) => (
-              <g key={signal.id} transform={`translate(0,${index * 120})`}>
-                <text x={plotLeft} y={18} fill={signal.color} className="route-graph-name">
-                  {signal.label}
-                </text>
-                <text x={plotRight} y={18} textAnchor="end" className="route-graph-value">
-                  {valueText(signal, signalAt(points, at))}
-                </text>
-                <line x1={plotLeft} x2={plotRight} y1={103} y2={103} className="route-graph-grid" />
-                {!signal.states ? (
-                  <>
-                    <text x={plotLeft - 7} y={40} textAnchor="end" className="route-graph-axis">
-                      {Number(max.toFixed(1))}
-                    </text>
-                    <text x={plotLeft - 7} y={103} textAnchor="end" className="route-graph-axis">
-                      {Number(min.toFixed(1))}
-                    </text>
-                  </>
-                ) : null}
-                {available ? (
-                  <path d={path} stroke={signal.color} fill="none" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
-                ) : (
-                  <text x={(plotLeft + plotRight) / 2} y={70} textAnchor="middle" className="route-graph-axis">
-                    No recorded data
-                  </text>
-                )}
-              </g>
+            <GraphTraces rows={rows} width={width} height={height} start={start} end={end} />
+            {rows.map(({ signal, points }, index) => (
+              <text key={signal.id} x={plotRight} y={18 + index * 120} textAnchor="end" className="route-graph-value">
+                {valueText(signal, signalAt(points, at))}
+              </text>
             ))}
             {time >= start && time <= end ? (
               <g className="route-graph-playhead">
@@ -303,7 +319,7 @@ function RouteGraphs({ results, time, duration, clip, onSeek, hasRlogs, useRlog 
   )
 }
 
-export function RouteInfo({ info, loading }: { info?: RouteSummary['info']; loading: boolean }) {
+export const RouteInfo = memo(function RouteInfo({ info, loading }: { info?: RouteSummary['info']; loading: boolean }) {
   const repository = routeRepository(info)
   const fields: [string, string | undefined, string?][] = [
     ['Car', info?.carFingerprint],
@@ -338,4 +354,4 @@ export function RouteInfo({ info, loading }: { info?: RouteSummary['info']; load
       ))}
     </dl>
   )
-}
+})

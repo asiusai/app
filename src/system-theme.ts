@@ -18,7 +18,10 @@ const update = (next: boolean) => {
 
 // Android WebView media queries can disagree with the OS theme. Listen to
 // native configuration changes instead; CSS and browser chrome are outputs.
-export const systemThemeReady = android ? Appearance.addListener('change', ({ dark }) => update(dark)).then(async () => update((await Appearance.getSystemTheme()).dark)) : Promise.resolve()
+// The bridge runs calls in order, so the listener exists before the first read. Both start at once.
+export const systemThemeReady = android
+  ? Promise.all([Appearance.addListener('change', ({ dark }) => update(dark)), Appearance.getSystemTheme().then(({ dark }) => update(dark))]).then(() => undefined)
+  : Promise.resolve()
 if (!android) media.addEventListener('change', (event) => update(event.matches))
 
 export const systemIsDark = () => dark

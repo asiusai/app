@@ -249,7 +249,17 @@ export function RouteViewer({
     }
   }
 
+  // Stable callbacks keep the memoized file list still while playback time changes.
+  const fileActions = useRef({ upload, download })
+  fileActions.current = { upload, download }
+  const onUpload = useCallback((requested: RouteBrowserFile[]) => void fileActions.current.upload(requested), [])
+  const onDownload = useCallback((file: RouteBrowserFile, group?: RouteBrowserFile[]) => void fileActions.current.download(file, group), [])
+  const onPreview = useCallback((file: RouteBrowserFile) => setVideoSelection((previous) => ({ name: file.name, segment: file.segment, revision: (previous?.revision ?? 0) + 1 })), [])
+  const storageFiles = inventory?.routeId === selectedId ? inventory.files : undefined
+  const storage = useMemo(() => (client && owner ? { client, owner, files: storageFiles ?? [] } : undefined), [client, owner, storageFiles])
+
   const canFiles = useMemo(() => uploadedCanLogs(files), [files])
+  const cabanaSource = useMemo(() => (cabana ? { files: canFiles, cache: logs.cache, loading: !client || filesLoading } : undefined), [cabana, canFiles, logs.cache, client, filesLoading])
   const deleteRoute = async () => {
     if (!client || !hostedRoute || !window.confirm('Delete this route and its recordings?')) return
     try {
@@ -307,9 +317,9 @@ export function RouteViewer({
           <RoutePlayer
             routeId={selectedId}
             onDbc={setDbcName}
-            cabana={cabana ? { files: canFiles, cache: logs.cache, loading: !client || filesLoading } : undefined}
+            cabana={cabanaSource}
             key={selectedId}
-            storage={client && owner ? { client, owner, files: inventory?.routeId === selectedId ? inventory.files : [] } : undefined}
+            storage={storage}
             summary={summary}
             filesLoading={!client || filesLoading}
             summaryLoading={!summary && (!client || summaryLoading)}
@@ -335,11 +345,9 @@ export function RouteViewer({
                     busy={busy}
                     uploading={uploading}
                     read={read}
-                    onUpload={(files) => void upload(files)}
-                    onDownload={(file, group) => void download(file, group)}
-                    onPreview={(file) => {
-                      setVideoSelection((previous) => ({ name: file.name, segment: file.segment, revision: (previous?.revision ?? 0) + 1 }))
-                    }}
+                    onUpload={onUpload}
+                    onDownload={onDownload}
+                    onPreview={onPreview}
                   />
                 </RouteDetails>
               ) : null

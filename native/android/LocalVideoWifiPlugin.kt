@@ -190,23 +190,32 @@ private class VideoDatagrams(network: Network, remotePort: Int) {
             remote.connect(InetAddress.getByName("192.168.43.1"), remotePort)
             thread(name = "Asius video upload", isDaemon = true) {
                 val packet = DatagramPacket(ByteArray(65535), 65535)
+                val forwarding = DatagramPacket(packet.data, 0)
                 try {
                     while (!local.isClosed) {
                         packet.length = packet.data.size
                         local.receive(packet)
                         // The first ICE packet selects this session's WebView endpoint.
                         if (peer == null) peer = packet.socketAddress
-                        if (peer == packet.socketAddress) remote.send(DatagramPacket(packet.data, packet.length))
+                        if (peer == packet.socketAddress) {
+                            forwarding.setData(packet.data, 0, packet.length)
+                            remote.send(forwarding)
+                        }
                     }
                 } catch (_: Exception) { close() }
             }
             thread(name = "Asius video download", isDaemon = true) {
                 val packet = DatagramPacket(ByteArray(65535), 65535)
+                val forwarding = DatagramPacket(packet.data, 0)
                 try {
                     while (!remote.isClosed) {
                         packet.length = packet.data.size
                         remote.receive(packet)
-                        peer?.let { local.send(DatagramPacket(packet.data, packet.length, it)) }
+                        peer?.let {
+                            forwarding.setSocketAddress(it)
+                            forwarding.setData(packet.data, 0, packet.length)
+                            local.send(forwarding)
+                        }
                     }
                 } catch (_: Exception) { close() }
             }

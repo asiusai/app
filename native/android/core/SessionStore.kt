@@ -15,15 +15,19 @@ import org.json.JSONObject
 class SessionStore(context: Context) {
     private val preferences = context.getSharedPreferences("asius-native-session", Context.MODE_PRIVATE)
     fun exists() = preferences.contains("state")
-    private fun key(): SecretKey {
+    // The Keystore key never leaves secure hardware. Keep only the handle, so each write skips the Keystore lookup.
+    @Volatile private var cachedKey: SecretKey? = null
+    @Synchronized private fun key(): SecretKey {
+        cachedKey?.let { return it }
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey("asius-session-storage", null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+        val key = (store.getKey("asius-session-storage", null) as? SecretKey) ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
             init(KeyGenParameterSpec.Builder("asius-session-storage", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setKeySize(256)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
             generateKey()
         }
+        cachedKey = key
+        return key
     }
     fun read(): JSONObject? {
         val encoded = preferences.getString("state", null) ?: return null
