@@ -166,11 +166,14 @@ export function createRouteInsights(segment: number, clipOffset = 0, full = true
     const time = seconds(event.LogMonoTime)
     if (!finite(time) || time < 0) return
     first ??= time
-    const index = event.RoadEncodeIdx ?? event.QRoadEncodeIdx ?? event.NarrowRoadEncodeIdx ?? event.QNarrowRoadEncodeIdx
-    if (index && origin === undefined) {
-      const candidate = seconds(index.TimestampEof) - Number(index.SegmentId ?? 0) / 20
-      if (finite(candidate) && candidate > 0) origin = candidate
+    if (origin === undefined) {
+      const index = event.RoadEncodeIdx ?? event.QRoadEncodeIdx ?? event.NarrowRoadEncodeIdx ?? event.QNarrowRoadEncodeIdx
+      if (index) {
+        const candidate = seconds(index.TimestampEof) - Number(index.SegmentId ?? 0) / 20
+        if (finite(candidate) && candidate > 0) origin = candidate
+      }
     }
+    if (event.Can) return
     const valid = event.Valid !== false
     if (event.CarState) {
       const car = event.CarState
@@ -275,7 +278,10 @@ export function createRouteInsights(segment: number, clipOffset = 0, full = true
     }
     return result
   }
-  return { add, finish }
+  const noteTime = (time: number) => {
+    if (finite(time) && time >= 0) first ??= time
+  }
+  return { add, noteTime, finish }
 }
 
 export async function readRouteInsights(events: AsyncIterable<any>, segment: number, clipOffset = 0): Promise<RouteInsights> {

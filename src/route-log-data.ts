@@ -2,6 +2,7 @@ import { createRouteInsights, type RouteInsights } from './route-insights.ts'
 import { createRouteLogCollector, type RouteLog } from './route-log.ts'
 import { createRouteCan, type RouteCanLog } from './route-can-data.ts'
 import { forEachRouteLogEvent } from './route-log-events.ts'
+import { Event } from './log-reader/capnp/log.capnp.ts'
 
 export type RouteLogData = { log: RouteLog; insights: RouteInsights; can?: RouteCanLog }
 
@@ -48,11 +49,24 @@ export async function readRouteLogBuffer(bytes: Uint8Array, segment: number, ful
   const logCollector = createRouteLogCollector(false, false, full)
   let collectionError: unknown
   try {
-    await forEachRouteLogEvent(bytes, (event) => {
-      collector.add(event)
-      canCollector?.add(event)
-      logCollector.add(event)
-    })
+    await forEachRouteLogEvent(
+      bytes,
+      (event) => {
+        collector.add(event)
+        canCollector?.add(event)
+        logCollector.add(event)
+      },
+      full,
+      (which) => {
+        if (which === Event.CAN) logCollector.countKind('Can')
+      },
+      canCollector?.addRawFrame,
+      (timeSec, valid) => {
+        collector.noteTime(timeSec)
+        canCollector?.noteTime(timeSec)
+        logCollector.noteEvent('Can', timeSec, valid)
+      },
+    )
   } catch (error) {
     collectionError = error
   }

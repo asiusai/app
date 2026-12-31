@@ -1,4 +1,5 @@
-import { forEachLogEvent, LogReader, toJSON } from './log-reader/index.ts'
+import * as capnp from 'capnp-ts'
+import { forEachLogMessage, LogReader, toJSON } from './log-reader/index.ts'
 import { Event, type XYZTData } from './log-reader/capnp/log.capnp.ts'
 
 // Read high-frequency services directly with typed getters and project only
@@ -6,6 +7,7 @@ import { Event, type XYZTData } from './log-reader/capnp/log.capnp.ts'
 // still uses toJSON so route inspector samples stay complete.
 const playbackEvents = new Set<number>([
   Event.INIT_DATA,
+  Event.CAR_PARAMS,
   Event.CAR_STATE,
   Event.CAR_OUTPUT,
   Event.DEVICE_STATE,
@@ -27,7 +29,91 @@ const playbackEvents = new Set<number>([
   Event.DRIVER_ENCODE_IDX,
 ])
 
-const wantedEvents = new Set<number>([...playbackEvents, Event.CAN, Event.CAR_PARAMS])
+const wantedEvents = new Set<number>([...playbackEvents, Event.CAN])
+
+const readU32LE = (buf: Uint8Array, off: number) => (buf[off] | (buf[off + 1] << 8) | (buf[off + 2] << 16) | (buf[off + 3] << 24)) >>> 0
+
+export type FastCanConsumer = (timeSec: number, valid: boolean, address: number, bus: number, buf: Uint8Array, datStart: number, datLen: number) => void
+
+// Fast single-segment wire decoder for Event.CAN (CanData list). Falls back to
+// capnp-ts for multi-segment messages or non-composite/far pointers.
+function visitCanEventFast(buf: Uint8Array, onFrame: FastCanConsumer): { timeSec: number; valid: boolean } | null {
+  if (buf.length < 16) return null
+  if (readU32LE(buf, 0) !== 0) return null // multi-segment
+  const seg0End = 8 + readU32LE(buf, 4) * 8
+  if (seg0End > buf.length || seg0End < 16) return null
+
+  const rootLo = readU32LE(buf, 8)
+  const rootHi = readU32LE(buf, 12)
+  if ((rootLo & 3) !== 0 || (rootLo === 0 && rootHi === 0)) return null
+  const evData = 16 + (rootLo >> 2) * 8
+  const evDataWords = rootHi & 0xffff
+  const evPtrCount = rootHi >>> 16
+  const evPtrStart = evData + evDataWords * 8
+  if (evData < 8 || evPtrStart + evPtrCount * 8 > seg0End || evDataWords < 2) return null
+
+  const which = buf[evData + 8] | (buf[evData + 9] << 8)
+  if (which !== Event.CAN) return null
+  const timeSec = (readU32LE(buf, evData) + readU32LE(buf, evData + 4) * 4294967296) / 1e9
+  // Event.valid has default=true, so wire bit 0 at byte 10 is XORed with 1.
+  const valid = (buf[evData + 10] & 1) === 0
+
+  if (evPtrCount < 1) return { timeSec, valid }
+  const lpLo = readU32LE(buf, evPtrStart)
+  const lpHi = readU32LE(buf, evPtrStart + 4)
+  if (lpLo === 0 && lpHi === 0) return { timeSec, valid }
+  if ((lpLo & 3) !== 1 || (lpHi & 7) !== 7) return null
+
+  const listStart = evPtrStart + 8 + (lpLo >> 2) * 8
+  const totalWords = lpHi >>> 3
+  if (listStart < 8 || listStart + 8 + totalWords * 8 > seg0End) return null
+
+  const tagLo = readU32LE(buf, listStart)
+  const tagHi = readU32LE(buf, listStart + 4)
+  if ((tagLo & 3) !== 0) return null
+  const elemCount = tagLo >>> 2
+  const eDataWords = tagHi & 0xffff
+  const ePtrCount = tagHi >>> 16
+  const elemWords = eDataWords + ePtrCount
+  if (elemCount * elemWords > totalWords) return null
+  const eStride = elemWords * 8
+  const eDataBytes = eDataWords * 8
+
+  // Validate all element pointers before emitting so fallback stays exact on malformed wires.
+  let elemOff = listStart + 8
+  for (let i = 0; i < elemCount; i++, elemOff += eStride) {
+    if (ePtrCount >= 1) {
+      const dpOff = elemOff + eDataBytes
+      const dpLo = readU32LE(buf, dpOff)
+      const dpHi = readU32LE(buf, dpOff + 4)
+      if (dpLo !== 0 || dpHi !== 0) {
+        if ((dpLo & 3) !== 1 || (dpHi & 7) !== 2) return null
+        const datLen = dpHi >>> 3
+        const datStart = dpOff + 8 + (dpLo >> 2) * 8
+        if (datStart < 8 || datStart + datLen > seg0End) return null
+      }
+    }
+  }
+
+  elemOff = listStart + 8
+  for (let i = 0; i < elemCount; i++, elemOff += eStride) {
+    const address = eDataWords >= 1 ? readU32LE(buf, elemOff) : 0
+    const src = eDataWords >= 1 ? buf[elemOff + 6] : 0
+    let datStart = 0
+    let datLen = 0
+    if (ePtrCount >= 1) {
+      const dpOff = elemOff + eDataBytes
+      const dpLo = readU32LE(buf, dpOff)
+      const dpHi = readU32LE(buf, dpOff + 4)
+      if (dpLo !== 0 || dpHi !== 0) {
+        datLen = dpHi >>> 3
+        datStart = dpOff + 8 + (dpLo >> 2) * 8
+      }
+    }
+    onFrame(timeSec, valid, address, src, buf, datStart, datLen)
+  }
+  return { timeSec, valid }
+}
 
 const readU64 = (value: { toDataView(): DataView }) => value.toDataView().getBigUint64(0, true)
 
@@ -49,11 +135,15 @@ const readXT = (data: XYZTData) => ({
   T: data.hasT() ? readNumberList(data.getT()) : [],
 })
 
-function createRouteEventProjector() {
+function createRouteEventProjector(includeCan = true) {
   let first = true
   const sampled = new Set<number>()
 
-  const shouldRead = (which: number) => first || wantedEvents.has(which)
+  const shouldRead = (which: number) => first || (includeCan ? wantedEvents.has(which) : playbackEvents.has(which))
+
+  const noteFirst = (valid: boolean) => {
+    if (first && valid) first = false
+  }
 
   const project = (event: Event) => {
       const which = event.which()
@@ -309,22 +399,39 @@ function createRouteEventProjector() {
       return toJSON(event)
   }
 
-  return { project, shouldRead }
+  return { project, shouldRead, noteFirst }
 }
 
-export function routeLogEvents(stream: ReadableStream<Uint8Array>) {
-  const { project, shouldRead } = createRouteEventProjector()
+export function routeLogEvents(stream: ReadableStream<Uint8Array>, includeCan = true) {
+  const { project, shouldRead } = createRouteEventProjector(includeCan)
   return LogReader(stream, project, shouldRead)
 }
 
-export async function forEachRouteLogEvent(bytes: Uint8Array, onEvent: (event: any) => void) {
-  const { project, shouldRead } = createRouteEventProjector()
-  await forEachLogEvent(
+export async function forEachRouteLogEvent(
+  bytes: Uint8Array,
+  onEvent: (event: any) => void,
+  includeCan = true,
+  onSkip?: (which: number) => void,
+  onFastCanFrame?: FastCanConsumer,
+  onFastCanEvent?: (timeSec: number, valid: boolean) => void,
+) {
+  const { project, shouldRead, noteFirst } = createRouteEventProjector(includeCan)
+  await forEachLogMessage(
     bytes,
-    (event) => {
-      const projected = project(event)
+    (msgBytes, which) => {
+      if (which === Event.CAN && onFastCanFrame) {
+        const fast = visitCanEventFast(msgBytes, onFastCanFrame)
+        if (fast) {
+          noteFirst(fast.valid)
+          onFastCanEvent?.(fast.timeSec, fast.valid)
+          return
+        }
+      }
+      const message = new capnp.Message(msgBytes, false)
+      const projected = project(message.getRoot(Event))
       if (projected !== undefined) onEvent(projected)
     },
     shouldRead,
+    onSkip,
   )
 }

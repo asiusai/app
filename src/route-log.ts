@@ -61,6 +61,9 @@ const seconds = (value: unknown) => {
 const SENSORS: Record<number, string> = { 1: 'ar0231', 2: 'ox03c10', 3: 'os04c10' }
 const sensor = (value: number) => SENSORS[value]
 const ALERT_LEVELS = ['none', 'one', 'two', 'three'] as const
+const SUMMARY_ONLY_KINDS = new Set(['GpsLocationExternal', 'GpsLocation', 'InitData', 'CarState', 'SelfdriveState'])
+const PLAYBACK_EXTRA_KINDS = new Set(['DeviceState', 'RoadCameraState', 'WideRoadCameraState', 'LiveCalibration', 'DriverMonitoringState', 'CarOutput'])
+const FULL_ONLY_KINDS = new Set(['ModelV2', 'DrivingModelData'])
 const SKIP_SAMPLE_KINDS = new Set(['Can', 'Sendcan', 'RoadCameraState', 'WideRoadCameraState', 'DriverCameraState', 'ModelV2'])
 const ENCODE_INDEX_CAMERA: Record<string, 'road' | 'wideRoad' | 'driver'> = {
   RoadEncodeIdx: 'road',
@@ -282,7 +285,37 @@ export function createRouteLogCollector(summaryOnly = false, inspect = false, fu
     return result
   }
 
-  return { add, finish, hasEvents: () => hasCounts }
+  const countKind = (kind: string) => {
+    hasCounts = true
+    result.counts[kind] = (result.counts[kind] ?? 0) + 1
+  }
+
+  const noteEvent = (kind: string, time: number, valid: boolean) => {
+    countKind(kind)
+    if (valid && time > 0) result.startTime ??= time
+  }
+
+  const needsKind = (kind: string): boolean => {
+    // Wait until startTime is captured from the first valid timestamped event.
+    if (result.startTime === undefined) return true
+    if (SUMMARY_ONLY_KINDS.has(kind)) return true
+    if (indexed.size < 3) {
+      const camera = ENCODE_INDEX_CAMERA[kind]
+      if (camera && !indexed.has(camera)) return true
+    }
+    if (summaryOnly) {
+      if (kind === 'RoadCameraState' && result.origins.road === undefined) return true
+      if (kind === 'WideRoadCameraState' && result.origins.wideRoad === undefined) return true
+      return false
+    }
+    if (PLAYBACK_EXTRA_KINDS.has(kind)) return true
+    if (full && FULL_ONLY_KINDS.has(kind)) return true
+    if (!SKIP_SAMPLE_KINDS.has(kind) && !(kind in result.samples)) return true
+    if (inspect && inspectedBytes < 2 * 1024 * 1024 && (result.messages![kind]?.length ?? 0) < 120) return true
+    return false
+  }
+
+  return { add, countKind, noteEvent, needsKind, finish, hasEvents: () => hasCounts }
 }
 
 export async function inspectRouteLog(events: AsyncIterable<any>, signal?: AbortSignal, summaryOnly = false, inspect = false, full = true): Promise<RouteLog> {

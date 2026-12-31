@@ -68,6 +68,26 @@ export function createRouteCan(segment: number, clipOffset = 0) {
       message.samples.push({ time, hex, valid })
     }
   }
+  const addRawFrame = (time: number, valid: boolean, address: number, bus: number, buf: Uint8Array, datStart: number, datLen: number) => {
+    if (!Number.isFinite(time) || time < 0) return
+    first ??= time
+    if (address < 0 || address > 0x1fffffff || bus < 0 || bus > 255) throw new Error('Invalid CAN message identifier')
+    if (datLen > 64) throw new Error('Invalid CAN payload length')
+    if (++count > 500000) throw new Error('This log segment exceeds the CAN viewer memory limit.')
+    const id = bus * 0x20000000 + address
+    let message = messages.get(id)
+    if (!message) {
+      if (messages.size >= 4096) throw new Error('This log contains too many CAN message identifiers.')
+      message = { key: `${bus}:${address}`, address, bus, samples: [] }
+      messages.set(id, message)
+    }
+    let hex = ''
+    for (let j = 0; j < datLen; j++) hex += hexBytes[buf[datStart + j]]
+    message.samples.push({ time, hex, valid })
+  }
+  const noteTime = (time: number) => {
+    if (Number.isFinite(time) && time >= 0) first ??= time
+  }
   const finish = (truncated: boolean): RouteCanLog => {
     const origin = (cameraOrigin ?? first ?? 0) + clipOffset - segment * 60
     for (const message of messages.values()) {
@@ -85,5 +105,5 @@ export function createRouteCan(segment: number, clipOffset = 0) {
     }
     return { count, fingerprint, truncated, messages: [...messages.values()].sort((a, b) => a.bus - b.bus || a.address - b.address) }
   }
-  return { add, finish }
+  return { add, addRawFrame, noteTime, finish }
 }
