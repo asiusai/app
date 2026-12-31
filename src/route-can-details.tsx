@@ -1,84 +1,134 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { canBytes, canSampleIndex, type RouteCanMessage } from './route-can-data.ts'
 import { decodeSignals, type DbcMessage } from './route-dbc.ts'
 import { CanSignalTimeline } from './route-can-signals.ts'
-import { activityFill, byteFill, messageActivity, cssColor, signalBits, signalColor, signalFill, signalHighlight, signalOutline } from './route-can-style.ts'
+import { activityFill, byteFill, CanActivityTracker, cssColor, signalBits, signalColor, signalFill, signalHighlight, signalOutline } from './route-can-style.ts'
 
+const BITS_MSB_FIRST = [7, 6, 5, 4, 3, 2, 1, 0] as const
 const timestamp = (time: number) => `${Math.floor(Math.max(0, time) / 60)}:${(Math.max(0, time) % 60).toFixed(3).padStart(6, '0')}`
+const signalStyles = (color: [number, number, number], intensity = 25) =>
+  ({
+    '--signal-color': cssColor(color),
+    '--signal-fill': signalFill(color, Math.max(25, intensity), true),
+    '--signal-fill-light': signalFill(color, Math.max(25, intensity), false),
+    '--signal-highlight': signalHighlight(color),
+    '--signal-edge': signalOutline(color, true),
+    '--signal-edge-light': signalOutline(color, false),
+  }) as CSSProperties
+
 export function RouteCanDetails({ message, definition, time, ready, view, onSeek }: { message: RouteCanMessage; definition?: DbcMessage; time: number; ready: boolean; view: 'messages' | 'logs'; onSeek: (time: number) => void }) {
   const [filter, setFilter] = useState('')
   const [hover, setHover] = useState('')
+  const signalTimelineRef = useRef<CanSignalTimeline | undefined>(undefined)
+  const activityTrackerRef = useRef<CanActivityTracker | undefined>(undefined)
   const cursor = ready ? canSampleIndex(message.samples, time) : -1
   const sample = message.samples[cursor]
   const bytes = canBytes(sample?.hex ?? '')
-  const current = useMemo(() => new Set(definition && sample ? decodeSignals(definition, sample.hex).map((signal) => signal.name) : []), [definition, sample])
-  const history = useMemo(() => (definition ? new CanSignalTimeline(message.samples, definition) : undefined), [message.samples, definition])
-  const values = history?.at(ready ? time : -Infinity)
   const fields = useMemo(() => {
     const type = (mux: number | 'M' | undefined) => (mux === 'M' ? 2 : mux === undefined ? 0 : 1)
     return (definition?.signals ?? [])
-      .map((signal) => ({ signal, color: signalColor(signal), bits: signalBits(signal) }))
+      .map((signal) => {
+        const bits = signalBits(signal)
+        return { signal, color: signalColor(signal), bits, bitSet: new Set(bits) }
+      })
       .sort(({ signal: a }, { signal: b }) => type(b.mux) - type(a.mux) || (typeof a.mux === 'number' && typeof b.mux === 'number' ? a.mux - b.mux : 0) || a.start - b.start || a.name.localeCompare(b.name))
   }, [definition])
+  const hasMuxedSignals = useMemo(() => fields.some(({ signal }) => signal.mux !== undefined && signal.mux !== 'M'), [fields])
+  const activeMuxKey = useMemo(() => {
+    if (!hasMuxedSignals || !definition || !sample) return ''
+    return decodeSignals(definition, sample.hex)
+      .map((signal) => signal.name)
+      .join('\0')
+  }, [hasMuxedSignals, definition, sample])
+  const active = useMemo(() => {
+    if (!hasMuxedSignals) return fields
+    const current = new Set(activeMuxKey ? activeMuxKey.split('\0') : [])
+    return fields.filter(({ signal }) => signal.mux === undefined || signal.mux === 'M' || current.has(signal.name))
+  }, [fields, hasMuxedSignals, activeMuxKey])
+  const history = useMemo(() => {
+    if (!definition) {
+      signalTimelineRef.current = undefined
+      return undefined
+    }
+    if (!signalTimelineRef.current) signalTimelineRef.current = new CanSignalTimeline(message.samples, definition, message.pruned ?? 0)
+    else signalTimelineRef.current.sync(message.samples, definition, message.pruned ?? 0)
+    return signalTimelineRef.current
+  }, [message.samples, message.pruned, definition])
+  const values = history?.at(ready ? time : -Infinity)
   const size = sample ? bytes.length : (definition?.size ?? 8)
   // Live samples append between UI updates; replay samples remain immutable.
   const sampleCount = message.samples.length
-  const activity = useMemo(() => messageActivity(message.samples.slice(0, sampleCount), size), [message.samples, sampleCount, size])
-  const active = fields.filter(({ signal }) => signal.mux === undefined || signal.mux === 'M' || current.has(signal.name))
+  const activity = useMemo(() => {
+    activityTrackerRef.current ??= new CanActivityTracker()
+    return activityTrackerRef.current.update(message.samples, size, message.pruned ?? 0, sampleCount)
+  }, [message.samples, message.pruned, sampleCount, size])
+  const bitRows = useMemo(
+    () =>
+      Array.from({ length: size }, (_, row) =>
+        BITS_MSB_FIRST.map((bit) => {
+          const position = row * 8 + bit
+          // Native Cabana draws shorter overlapping definitions last.
+          const owners = active.filter((field) => field.bitSet.has(position)).sort((a, b) => b.signal.size - a.signal.size)
+          const field = owners.at(-1)
+          const edge = (neighbor: number) => Boolean(field && !field.bitSet.has(neighbor))
+          const style = field
+            ? signalStyles(field.color, activity.bits[position])
+            : ({ '--signal-fill': activityFill(activity.bits[position] ?? 0, true), '--signal-fill-light': activityFill(activity.bits[position] ?? 0, false) } as CSSProperties)
+          const marker = field && (field.bits[0] === position || field.bits.at(-1) === position) ? ((field.signal.little ? field.bits.at(-1) : field.bits[0]) === position ? 'M' : 'L') : undefined
+          return {
+            bit,
+            fieldName: field?.signal.name,
+            ownerNames: new Set(owners.map(({ signal }) => signal.name)),
+            overlap: owners.length > 1,
+            style,
+            label: `${row}:${bit}${field ? ` ${field.signal.name}` : ''}`,
+            left: bit === 7 || edge(position + 1),
+            right: bit === 0 || edge(position - 1),
+            top: edge(position - 8),
+            bottom: edge(position + 8),
+            marker,
+          }
+        }),
+      ),
+    [active, activity, size],
+  )
   const matching = fields.filter(({ signal }) => signal.name.toLowerCase().includes(filter.toLowerCase()))
-  const signalStyles = (field: (typeof fields)[number], intensity = 25) =>
-    ({
-      '--signal-color': cssColor(field.color),
-      '--signal-fill': signalFill(field.color, Math.max(25, intensity), true),
-      '--signal-fill-light': signalFill(field.color, Math.max(25, intensity), false),
-      '--signal-highlight': signalHighlight(field.color),
-      '--signal-edge': signalOutline(field.color, true),
-      '--signal-edge-light': signalOutline(field.color, false),
-    }) as CSSProperties
   return (
     <>
       {view === 'messages' ? (
         <div role="region" aria-label="Messages" className="route-can-detail-body">
           {sample && !sample.valid ? <p className="route-error">This frame was marked invalid by the device.</p> : null}
           <div className="route-can-bits" aria-label="Payload bits, most significant bit first">
-            {Array.from({ length: size }, (_, row) => (
-              <div className="route-can-bit-row" key={row}>
-                <span className="route-can-byte-index">{row}</span>
-                {[7, 6, 5, 4, 3, 2, 1, 0].map((bit) => {
-                  const position = row * 8 + bit
-                  // Native Cabana draws shorter overlapping definitions last.
-                  const owners = active.filter((field) => field.bits.includes(position)).sort((a, b) => b.signal.size - a.signal.size)
-                  const field = owners.at(-1)
-                  const edge = (neighbor: number) => field && !field.bits.includes(neighbor)
-                  const style = field
-                    ? signalStyles(field, activity.bits[position])
-                    : ({ '--signal-fill': activityFill(activity.bits[position] ?? 0, true), '--signal-fill-light': activityFill(activity.bits[position] ?? 0, false) } as CSSProperties)
-                  const label = `${row}:${bit}${field ? ` ${field.signal.name}` : ''}`
-                  return (
+            {bitRows.map((cells, row) => {
+              const byteValue = sample ? parseInt(bytes[row]!, 16) : 0
+              return (
+                <div className="route-can-bit-row" key={row}>
+                  <span className="route-can-byte-index">{row}</span>
+                  {cells.map((cell) => (
                     <span
-                      key={bit}
-                      className={`route-can-bit${field ? ' defined' : ''}${hover && owners.some(({ signal }) => signal.name === hover) ? ' highlighted' : ''}${owners.length > 1 ? ' overlap' : ''}`}
-                      style={style}
-                      title={label}
-                      data-signal={field?.signal.name}
-                      data-left={bit === 7 || edge(position + 1)}
-                      data-right={bit === 0 || edge(position - 1)}
-                      data-top={edge(position - 8)}
-                      data-bottom={edge(position + 8)}
-                      onPointerEnter={() => setHover(field?.signal.name ?? '')}
+                      key={cell.bit}
+                      className={`route-can-bit${cell.fieldName ? ' defined' : ''}${hover && cell.ownerNames.has(hover) ? ' highlighted' : ''}${cell.overlap ? ' overlap' : ''}`}
+                      style={cell.style}
+                      title={cell.label}
+                      data-signal={cell.fieldName}
+                      data-left={cell.left}
+                      data-right={cell.right}
+                      data-top={cell.top}
+                      data-bottom={cell.bottom}
+                      onPointerEnter={() => setHover(cell.fieldName ?? '')}
                       onPointerLeave={() => setHover('')}
                     >
-                      {sample ? (parseInt(bytes[row]!, 16) >> bit) & 1 : '-'}
-                      {field && (field.bits[0] === position || field.bits.at(-1) === position) ? <small>{(field.signal.little ? field.bits.at(-1) : field.bits[0]) === position ? 'M' : 'L'}</small> : null}
+                      {sample ? (byteValue >> cell.bit) & 1 : '-'}
+                      {cell.marker ? <small>{cell.marker}</small> : null}
                     </span>
-                  )
-                })}
-                <strong className="route-can-byte-hex" style={{ '--byte-fill': byteFill(activity.bytes[row] ?? 0, true), '--byte-fill-light': byteFill(activity.bytes[row] ?? 0, false) } as CSSProperties}>
-                  {bytes[row] ?? '-'}
-                </strong>
-              </div>
-            ))}
+                  ))}
+                  <strong className="route-can-byte-hex" style={{ '--byte-fill': byteFill(activity.bytes[row] ?? 0, true), '--byte-fill-light': byteFill(activity.bytes[row] ?? 0, false) } as CSSProperties}>
+                    {bytes[row] ?? '-'}
+                  </strong>
+                </div>
+              )
+            })}
           </div>
           <div className="route-can-signals">
             <div className="route-can-signal-toolbar">
@@ -91,7 +141,7 @@ export function RouteCanDetails({ message, definition, time, ready, view, onSeek
                 const { signal } = field,
                   value = values?.get(signal.name)
                 return (
-                  <details key={signal.name} className={`route-can-signal${hover === signal.name ? ' highlighted' : ''}`} style={signalStyles(field)} onPointerEnter={() => setHover(signal.name)} onPointerLeave={() => setHover('')}>
+                  <details key={signal.name} className={`route-can-signal${hover === signal.name ? ' highlighted' : ''}`} style={signalStyles(field.color)} onPointerEnter={() => setHover(signal.name)} onPointerLeave={() => setHover('')}>
                     <summary>
                       <ChevronRight size={12} />
                       <span className="route-can-swatch" />

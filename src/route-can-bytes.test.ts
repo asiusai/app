@@ -51,3 +51,15 @@ test('message frequency follows playback time and excludes stale frames', () => 
   expect(canFrequency(data, 1.5)).toBeCloseTo(10)
   expect(canFrequency(data, 100)).toBe(0)
 })
+
+test('byte timeline continues incrementally across pruned live slices without replay', () => {
+  const data = samples(Array.from({ length: 30 }, (_, i) => i))
+  const timeline = new CanByteTimeline(data, 0)
+  timeline.at(1.9)
+  const pruned = data.slice(10)
+  pruned.push({ time: 3.0, hex: '1E', valid: true })
+  timeline.sync(pruned, 10)
+  const result = timeline.at(3.0)
+  expect(result[0]?.hex).toBe('1E')
+  expect(result[0]?.active).toBe(true)
+})

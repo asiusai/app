@@ -101,6 +101,10 @@ export default defineConfig(({ mode }) => ({
           'assets/route-hevc*.js',
           'assets/hevc-decode-*.wasm',
           'assets/zxing_reader-*.wasm',
+          'assets/browser-ssh-*.js',
+          'assets/browser-ssh-*.css',
+          'assets/pairing-qr-*.js',
+          'assets/demo-*.js',
         ],
         globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,webp,woff,woff2,wasm}'],
         runtimeCaching: [
@@ -147,6 +151,9 @@ export default defineConfig(({ mode }) => ({
     dedupe: ['react', 'react-dom'],
     alias: {
       '@hevcjs/hevc-decode.js': resolve(import.meta.dirname, 'node_modules/@hevcjs/core/dist/wasm/hevc-decode.js'),
+      '@mediabunny/aac-encoder': resolve(import.meta.dirname, 'src/empty-audio-encoder.ts'),
+      '@mediabunny/mp3-encoder': resolve(import.meta.dirname, 'src/empty-audio-encoder.ts'),
+      '@mediabunny/flac-encoder': resolve(import.meta.dirname, 'src/empty-audio-encoder.ts'),
     },
   },
   build: {
@@ -154,7 +161,12 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       output: {
         manualChunks: (id) => (id.includes('/node_modules/mediabunny/') ? 'mediabunny' : undefined),
-        chunkFileNames: (chunk) => (chunk.facadeModuleId?.includes('/src/dbc/') ? 'assets/dbc/[name]-[hash].js' : 'assets/[name]-[hash].js'),
+        chunkFileNames: (chunk) =>
+          chunk.facadeModuleId?.includes('/src/dbc/')
+            ? 'assets/dbc/[name]-[hash].js'
+            : chunk.facadeModuleId?.includes('/src/demo/')
+              ? 'assets/demo-[name]-[hash].js'
+              : 'assets/[name]-[hash].js',
       },
     },
   },

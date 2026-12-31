@@ -162,16 +162,36 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
   const mapPanelRef = useCallback((element: HTMLDivElement | null) => {
     if (!element) setMapHovered(false)
   }, [])
-  const [lastInteraction, setLastInteraction] = useState(() => performance.now())
-  const showControls = () => {
-    setControlsIdle(false)
-    setLastInteraction(performance.now())
-  }
+  const idleTimer = useRef<number | undefined>(undefined)
+  const playingRef = useRef(playing)
+  playingRef.current = playing
+  const settingsOpenRef = useRef(settingsOpen)
+  settingsOpenRef.current = settingsOpen
+  const scheduleIdle = useCallback(() => {
+    window.clearTimeout(idleTimer.current)
+    idleTimer.current = undefined
+    if (!playingRef.current || settingsOpenRef.current) return
+    idleTimer.current = window.setTimeout(() => {
+      idleTimer.current = undefined
+      setControlsIdle(true)
+    }, 2500)
+  }, [])
+  const showControls = useCallback(() => {
+    setControlsIdle((idle) => (idle ? false : idle))
+    scheduleIdle()
+  }, [scheduleIdle])
   useEffect(() => {
-    if (!playing || settingsOpen) return
-    const timer = window.setTimeout(() => setControlsIdle(true), Math.max(0, lastInteraction + 2500 - performance.now()))
-    return () => window.clearTimeout(timer)
-  }, [playing, settingsOpen, lastInteraction])
+    if (!playing || settingsOpen) {
+      window.clearTimeout(idleTimer.current)
+      idleTimer.current = undefined
+      return
+    }
+    scheduleIdle()
+    return () => {
+      window.clearTimeout(idleTimer.current)
+      idleTimer.current = undefined
+    }
+  }, [playing, settingsOpen, scheduleIdle])
   const [size, setSize] = useState({ width: 16, height: 9 })
   const [error, setError] = useState('')
   const [overlayLog, setOverlayLog] = useState(savedSettings.overlayLog)
@@ -717,7 +737,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
                     <Button aria-label={playing ? 'Pause recording' : 'Play recording'} onClick={togglePlaying}>
                       {playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
                     </Button>
-                    <RouteAudio video={video} storage={storage} baseSegment={baseSegment} />
+                    <RouteAudio video={video} storage={storage} baseSegment={baseSegment} clockIsPreview={camera?.name === 'qcamera.mp4'} />
                     <span className="route-video-time">
                       {videoTime(time)} <span>/ {videoTime(duration)}</span>
                     </span>

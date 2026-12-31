@@ -69,7 +69,7 @@ export class LiveCanData {
       if (!end) continue
       this.count -= end
       if (end === message.samples.length) this.messages.delete(key)
-      else this.messages.set(key, { ...message, samples: message.samples.slice(end) })
+      else this.messages.set(key, { ...message, samples: message.samples.slice(end), pruned: (message.pruned ?? 0) + end })
     }
   }
 

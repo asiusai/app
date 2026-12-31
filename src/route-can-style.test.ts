@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { signalBits, signalColor, messageActivity } from './route-can-style.ts'
+import { signalBits, signalColor, messageActivity, CanActivityTracker } from './route-can-style.ts'
 import { compareCanMessages, filterCanMessage, type CanFilters } from './route-can-table.tsx'
 import { parseDbc, type DbcSignal } from './route-dbc.ts'
 
@@ -18,6 +18,16 @@ test('bit ownership respects Intel and Motorola byte boundaries', () => {
 test('heatmap counts real transitions without treating new bytes as changes', () => {
   const samples = ['00', '00FF', '01FF'].map((hex, time) => ({ hex, time, valid: true }))
   expect(messageActivity(samples, 2)).toEqual({ bits: [255, ...Array(15).fill(0)], bytes: [255, 0] })
+})
+test('incremental activity tracker matches full scan across live appends and front prunes', () => {
+  const tracker = new CanActivityTracker()
+  const samples = ['0000', '0100', '0300', '0301', '0303', '0203', '0202', '0002'].map((hex, time) => ({ hex, time, valid: true }))
+  expect(tracker.update(samples, 2, 0, 4)).toEqual(messageActivity(samples.slice(0, 4), 2))
+  expect(tracker.update(samples, 2, 0, 8)).toEqual(messageActivity(samples, 2))
+  const pruned = samples.slice(3)
+  expect(tracker.update(pruned, 2, 3, pruned.length)).toEqual(messageActivity(pruned, 2))
+  pruned.push({ hex: 'FF02', time: 8, valid: true })
+  expect(tracker.update(pruned, 2, 3, pruned.length)).toEqual(messageActivity(pruned, 2))
 })
 test('Cabana filters combine names, signals, bus ranges, hex IDs, frequency and bytes', () => {
   const dbc = parseDbc(

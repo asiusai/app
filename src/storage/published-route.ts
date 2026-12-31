@@ -4,13 +4,22 @@ import { assertRouteEncryption, isPlain, parseSummary, plainSummaryText, type St
 import { canonicalJSON, decodeEncryptedObject, sha256Base64Url, verifyMediaManifest } from './crypto.ts'
 import { DownloadUrls, NO_ENCRYPTION, Recording, RecordingFileList, type MediaManifest, type PublishedRoute, routeFile, summaryPath } from './schema.ts'
 
+const textEncoder = new TextEncoder()
+const textDecoder = new TextDecoder()
+
 // This client has no app identity or folder key. It can read only files explicitly
 // published by the device, using an independent encryption key for each file.
 export class PublishedRouteClient {
+  private readonly filesByPath: Map<string, PublishedRoute['files'][number]>
+  private readonly keysByPath: Map<string, PublishedRoute['keys'][number]>
+
   constructor(
     private readonly baseUrl: string,
     readonly route: PublishedRoute,
-  ) {}
+  ) {
+    this.filesByPath = new Map(route.files.map((file) => [file.path, file]))
+    this.keysByPath = new Map(route.keys.map((key) => [key.path, key]))
+  }
 
   static async load(baseUrl: string, owner: string, routeId: string, signal?: AbortSignal) {
     const encoded = encodeURIComponent(routeId)
@@ -33,7 +42,7 @@ export class PublishedRouteClient {
       // Plain recordings publish files without keys. The summary still matches its checksum.
       if (!published.summary || published.encryptedSummary !== undefined) throw new Error('Published summary is missing')
       const text = plainSummaryText(published.summary)
-      if (!key || key.key !== undefined || (await sha256Base64Url(new TextEncoder().encode(text))) !== key.checksumSha256) throw new Error('Published summary is missing')
+      if (!key || key.key !== undefined || (await sha256Base64Url(textEncoder.encode(text))) !== key.checksumSha256) throw new Error('Published summary is missing')
       route.summary = parseSummary(published.summary, routeId)
       route.plainSummary = text
     } else {
@@ -43,17 +52,17 @@ export class PublishedRouteClient {
       const { header, ciphertext } = decodeEncryptedObject(encrypted)
       if (header.owner !== owner || header.path !== summaryPath(routeId)) throw new Error('Summary identity mismatch')
       const secret = await crypto.subtle.importKey('raw', fromBase64Url(key.key) as Uint8Array<ArrayBuffer>, 'AES-GCM', false, ['decrypt'])
-      const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(header.iv) as Uint8Array<ArrayBuffer>, additionalData: new TextEncoder().encode(canonicalJSON(header)) }, secret, ciphertext as Uint8Array<ArrayBuffer>)
-      route.summary = parseSummary(JSON.parse(new TextDecoder().decode(clear)), routeId)
+      const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(header.iv) as Uint8Array<ArrayBuffer>, additionalData: textEncoder.encode(canonicalJSON(header)) }, secret, ciphertext as Uint8Array<ArrayBuffer>)
+      route.summary = parseSummary(JSON.parse(textDecoder.decode(clear)), routeId)
     }
     route.createdAt = route.summary.startTime ?? 0
     return new PublishedRouteClient(baseUrl, route)
   }
 
   private file(path: string) {
-    const file = this.route.files.find((file) => file.path === path)
-    const key = this.route.keys.find((key) => key.path === path && key.checksumSha256 === file?.checksumSha256)
-    if (!file || !key) throw new Error('This file is not public.')
+    const file = this.filesByPath.get(path)
+    const key = this.keysByPath.get(path)
+    if (!file || !key || key.checksumSha256 !== file.checksumSha256) throw new Error('This file is not public.')
     // A file uses the route mode. Plain entries have no key; encrypted entries require one.
     if (isPlain(file) !== isPlain(this.route) || isPlain(file) !== (key.key === undefined)) throw new Error('This file is not public.')
     return { file, key: key.key === undefined ? undefined : fromBase64Url(key.key) }
@@ -106,13 +115,15 @@ export class PublishedRouteClient {
       if ((await sha256Base64Url(bytes)) !== file.checksumSha256) throw new Error('File checksum mismatch')
       return bytes
     }
-    const encrypted = /\/[qr]log(?:\.|$)/.test(path) ? await encryptedLogCache.read(`${this.baseUrl}:${this.route.owner}:${path}`, file.checksumSha256, fetchBytes, signal) : await fetchBytes()
-    if ((await sha256Base64Url(encrypted)) !== file.checksumSha256) throw new Error('File checksum mismatch')
+    const isCachedLog = /\/[qr]log(?:\.|$)/.test(path)
+    const encrypted = isCachedLog ? await encryptedLogCache.read(`${this.baseUrl}:${this.route.owner}:${path}`, file.checksumSha256, fetchBytes, signal) : await fetchBytes()
+    // encryptedLogCache.read verifies file.checksumSha256 on both cache hits and misses.
+    if (!isCachedLog && (await sha256Base64Url(encrypted)) !== file.checksumSha256) throw new Error('File checksum mismatch')
     const { header, ciphertext } = decodeEncryptedObject(encrypted)
     if (header.owner !== this.route.owner || header.path !== path) throw new Error('File identity mismatch')
     const imported = await crypto.subtle.importKey('raw', key as Uint8Array<ArrayBuffer>, 'AES-GCM', false, ['decrypt'])
     return new Uint8Array(
-      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(header.iv) as Uint8Array<ArrayBuffer>, additionalData: new TextEncoder().encode(canonicalJSON(header)) }, imported, ciphertext as Uint8Array<ArrayBuffer>),
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64Url(header.iv) as Uint8Array<ArrayBuffer>, additionalData: textEncoder.encode(canonicalJSON(header)) }, imported, ciphertext as Uint8Array<ArrayBuffer>),
     )
   }
 }

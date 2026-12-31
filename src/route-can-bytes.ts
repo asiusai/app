@@ -35,6 +35,8 @@ const fill = (color: Color, dark: boolean) => byteChangeFill([color[0], color[1]
 
 // Keep only the current byte state. Playback processes new frames; backward seeks replay this bounded log segment.
 export class CanByteTimeline {
+  private samples: RouteCanSample[]
+  private base = 0
   private index = -1
   private first = 0
   private previous = new Uint8Array(64)
@@ -43,28 +45,54 @@ export class CanByteTimeline {
   private changes: Change[] = []
   private cells: CanByte[] = []
 
-  constructor(private readonly samples: RouteCanSample[]) {}
+  constructor(samples: RouteCanSample[], pruned = 0) {
+    this.samples = samples
+    this.base = pruned
+    this.index = pruned - 1
+    this.first = pruned
+  }
+
+  sync(samples: RouteCanSample[], pruned = 0) {
+    if (samples === this.samples && pruned === this.base) return
+    const delta = pruned - this.base
+    // Pointer identity on the first retained sample confirms a pruned or frozen continuation of the same stream.
+    if (delta >= 0 && delta < this.samples.length && samples.length > 0 && samples[0] === this.samples[delta]) {
+      this.samples = samples
+      this.base = pruned
+      if (this.first < pruned) this.first = pruned
+      if (this.index < pruned - 1) this.index = pruned - 1
+      return
+    }
+    this.samples = samples
+    this.base = pruned
+    this.index = pruned - 1
+    this.first = pruned
+    this.previousLength = 0
+    this.changes = []
+    this.cells = []
+  }
 
   at(time: number): CanByte[] {
-    const target = canSampleIndex(this.samples, time)
+    const localTarget = canSampleIndex(this.samples, time)
+    const target = localTarget < 0 ? this.base - 1 : this.base + localTarget
     if (target === this.index) return this.cells
     if (target < this.index) {
-      this.index = -1
-      this.first = 0
+      this.index = this.base - 1
+      this.first = this.base
       this.previousLength = 0
       this.changes = []
       this.cells = []
     }
     while (this.index < target) {
-      const sample = this.samples[++this.index]!
+      const sample = this.samples[++this.index - this.base]!
       const byteLen = sample.hex.length >> 1
       if (byteLen > this.scratch.length) {
         this.scratch = new Uint8Array(byteLen)
         this.previous = new Uint8Array(byteLen)
       }
       const bytes = decodeHexBytes(sample.hex, this.scratch)
-      while (this.first < this.index && this.samples[this.first]!.time < sample.time - 59) this.first++
-      const duration = sample.time - this.samples[this.first]!.time
+      while (this.first < this.index && this.samples[this.first - this.base]!.time < sample.time - 59) this.first++
+      const duration = sample.time - this.samples[this.first - this.base]!.time
       const frequency = duration > 0 ? (this.index - this.first) / duration : 0
       if (byteLen !== this.previousLength) {
         this.changes = Array.from({ length: byteLen }, () => ({ time: sample.time, delta: 0, same: 0, light: [0, 0, 0, 0], dark: [0, 0, 0, 0] }))

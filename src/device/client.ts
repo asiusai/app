@@ -1,7 +1,7 @@
 import { toBase64Url } from './helpers.ts'
 import { admissionHash, relayChallenge } from './relay-auth.ts'
 import { createIdentity, signIdentity, type Identity } from './session.ts'
-import { TransportClient } from './transport.ts'
+import { TransportClient, type PeerEnvelope } from './transport.ts'
 
 type Room = {
   ws: WebSocket
@@ -86,7 +86,8 @@ export class RelayClient extends TransportClient {
           if (this.rooms.get(peer) !== room) return
           const admission = await admissionReady
           if (this.rooms.get(peer) !== room) return
-          const message = JSON.parse(String(event.data))
+          const raw = String(event.data)
+          const message = JSON.parse(raw)
           if (!room.ready) {
             if (message.type === 'challenge' && typeof message.challenge === 'string' && !signing) {
               signing = true
@@ -115,7 +116,7 @@ export class RelayClient extends TransportClient {
           }
           if (message.type === 'peer') {
             if (peer === this.publicKey ? room.members.get(message.from) !== message.connection : message.from !== peer) throw new Error('Unexpected room sender')
-            await this.receive(JSON.stringify(message))
+            await this.receive(raw, message)
           } else if (message.type === 'error') this.onerror?.(message.error)
           else throw new Error('Invalid room message')
           if (Number.isSafeInteger(message.delivery) && this.rooms.get(peer) === room) ws.send(JSON.stringify({ type: 'ack', delivery: message.delivery }))
@@ -130,8 +131,7 @@ export class RelayClient extends TransportClient {
     return opening
   }
 
-  protected sendRaw = async (text: string) => {
-    const message = JSON.parse(text)
+  protected override sendEnvelope = async (message: PeerEnvelope) => {
     const room = this.rooms.get(message.to) ?? this.rooms.get(this.publicKey)
     if (!room?.ready || room.ws.readyState !== 1 || room.ws.bufferedAmount > 1024 * 1024) return false
     const connection = room.members.get(message.to)
@@ -139,6 +139,8 @@ export class RelayClient extends TransportClient {
     room.ws.send(JSON.stringify({ ...message, connection, sequence: ++room.sequence }))
     return true
   }
+
+  protected sendRaw = async (text: string) => this.sendEnvelope(JSON.parse(text) as PeerEnvelope)
   closeRoom = (peer: string, reason?: string) => {
     const room = this.rooms.get(peer)
     if (!room) return

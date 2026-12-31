@@ -1,7 +1,7 @@
 import type { RouteBrowserFile } from './route-files.tsx'
 
 export type RouteCanSample = { time: number; hex: string; valid: boolean }
-export type RouteCanMessage = { key: string; address: number; bus: number; samples: RouteCanSample[] }
+export type RouteCanMessage = { key: string; address: number; bus: number; samples: RouteCanSample[]; pruned?: number }
 export type RouteCanLog = { messages: RouteCanMessage[]; count: number; fingerprint?: string; truncated?: boolean }
 export const uploadedCanLogs = (files: RouteBrowserFile[]) => files.filter((file) => /^rlog(?:\.|$)/.test(file.name) && !!file.storage?.uploadedAt).sort((a, b) => a.segment - b.segment)
 export const canAddress = (address: number) => `0x${address.toString(16).toUpperCase().padStart(3, '0')}`

@@ -1,6 +1,8 @@
 import { Message, parseJSON } from './helpers.ts'
 import { SecureSession, type Identity } from './session.ts'
 
+export type PeerEnvelope = { type: 'peer'; from: string; to: string; payload: string }
+
 export abstract class TransportClient {
   onmessage?: (message: string, from: string) => void
   onactivity?: (peer: string) => void
@@ -22,6 +24,9 @@ export abstract class TransportClient {
     return this.identity.publicKey
   }
   protected abstract sendRaw(message: string): Promise<boolean>
+  protected sendEnvelope(envelope: PeerEnvelope): Promise<boolean> {
+    return this.sendRaw(JSON.stringify(envelope))
+  }
   abstract close(): void | Promise<void>
 
   protected delivered(text: string, peer: string): void | Promise<void> {
@@ -52,7 +57,7 @@ export abstract class TransportClient {
   }
 
   private sendWire(wire: Record<string, unknown>) {
-    return this.sendRaw(JSON.stringify({ type: 'peer', from: this.publicKey, to: wire.to, payload: JSON.stringify(wire) }))
+    return this.sendEnvelope({ type: 'peer', from: this.publicKey, to: String(wire.to), payload: JSON.stringify(wire) })
   }
 
   /** Open the authenticated session with `to`. sendText also does this. */
@@ -101,20 +106,21 @@ export abstract class TransportClient {
     return send
   }
 
-  protected receive = (data: string) => {
+  protected receive = (data: string, preParsed?: Record<string, unknown>) => {
     const generation = this.generation
-    const sender = parseJSON(data)?.from
-    const revision = this.revisions.get(sender)
+    const parsed = preParsed ?? parseJSON(data)
+    const sender = typeof parsed?.from === 'string' ? parsed.from : undefined
+    const revision = sender ? this.revisions.get(sender) : undefined
     const delivery = this.receiving
       .catch(() => {})
       .then(async () => {
-        if (generation !== this.generation || revision !== this.revisions.get(sender)) return
-        const message = Message.parse(parseJSON(data))
+        if (generation !== this.generation || (sender !== undefined && revision !== this.revisions.get(sender))) return
+        const message = Message.parse(parsed)
         if (message.type === 'error') return this.onerror?.(message.error)
         const wire = parseJSON(message.payload)
         if (!wire || wire.from !== message.from || (wire.type !== 'status' && wire.to !== this.publicKey) || message.to !== this.publicKey) throw new Error('Invalid session envelope')
         const result = await this.session.receive(wire)
-        if (generation !== this.generation || revision !== this.revisions.get(sender)) return
+        if (generation !== this.generation || (sender !== undefined && revision !== this.revisions.get(sender))) return
         if (result.reply) await this.sendWire(result.reply)
         if (result.ready) this.waiting.get(result.peer)?.resolve()
         if (result.text !== undefined) {

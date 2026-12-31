@@ -52,21 +52,24 @@ export const RouteCanTable = memo(function RouteCanTable({ messages, dbc, select
   // Narrow screens show one search field instead of the five column filters.
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<{ column: Exclude<Column, 'Bytes'>; descending: boolean }>({ column: 'Name', descending: false })
-  const timelines = useRef(new WeakMap<RouteCanMessage['samples'], CanByteTimeline>()).current
+  const timelines = useRef(new Map<string, CanByteTimeline>()).current
   const timeline = (message: RouteCanMessage) => {
-    let value = timelines.get(message.samples)
+    let value = timelines.get(message.key)
     if (!value) {
-      value = new CanByteTimeline(message.samples)
-      timelines.set(message.samples, value)
+      if (timelines.size > 4096) timelines.clear()
+      value = new CanByteTimeline(message.samples, message.pruned ?? 0)
+      timelines.set(message.key, value)
+    } else {
+      value.sync(message.samples, message.pruned ?? 0)
     }
     return value
   }
   const { Bytes, Freq, ...staticFilters } = filters
   const { Name, Bus, ID } = staticFilters
-  const rows = useMemo(
-    () => messages.filter((message) => filterCanMessage(message, dbc, { Name, Bus, ID, Freq: '', Bytes: '' })).sort((a, b) => compareCanMessages(a, b, dbc, sort.column, sort.descending)),
-    [messages, dbc, Name, Bus, ID, sort],
-  )
+  const rows = useMemo(() => {
+    const matched = messages.filter((message) => filterCanMessage(message, dbc, { Name, Bus, ID, Freq: '', Bytes: '' }))
+    return sort.column === 'Freq' ? matched : matched.sort((a, b) => compareCanMessages(a, b, dbc, sort.column, sort.descending))
+  }, [messages, dbc, Name, Bus, ID, sort.column, sort.descending])
   const filtered =
     Bytes || Freq
       ? rows.filter((message) => filterCanMessage(message, dbc, { Name: '', Bus: '', ID: '', Freq, Bytes }, ready ? (message.samples[canSampleIndex(message.samples, time)]?.hex ?? '') : '', ready ? canFrequency(message.samples, time) : 0))

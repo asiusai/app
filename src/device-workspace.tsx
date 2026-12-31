@@ -1,6 +1,6 @@
 import { Settings } from 'lucide-react'
 import { ViewSwitch } from './driving-hud.tsx'
-import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AppClient } from './app-client.ts'
 import { DeviceHome, type DeviceHomeInfo } from './device-home.tsx'
 import { DeviceView } from './device-view.tsx'
@@ -59,7 +59,7 @@ export function DeviceWorkspace({ enabled, children, header, wifiSetup, client, 
   const features = home.features
   // The program reports terms and training in its live state. A reply to a setup action applies until a newer snapshot arrives.
   const [setupReply, setSetupReply] = useState<{ status: OnboardingStatus; at: number }>()
-  const reportedSetup = OnboardingStatus.safeParse(home.liveState?.onboarding)
+  const reportedSetup = useMemo(() => OnboardingStatus.safeParse(home.liveState?.onboarding), [home.liveState?.onboarding])
   const setupSettled =
     !!setupReply &&
     reportedSetup.success &&

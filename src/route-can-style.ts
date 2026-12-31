@@ -101,38 +101,134 @@ export function byteChangeFill(color: Color, alpha: number, dark: boolean) {
   return cssColor(dark ? fill : composite([255, 255, 255], fill, 40))
 }
 
-// Cabana's full-range heatmap: count adjacent samples, excluding newly appearing bytes.
-export function messageActivity(samples: RouteCanSample[], size: number) {
-  const counts = new Uint32Array(size * 8)
-  const byteCounts = new Uint32Array(size)
-  let previous = new Uint8Array(Math.max(size, 64))
-  let current = new Uint8Array(Math.max(size, 64))
-  let previousLength = 0
-  for (let s = 0; s < samples.length; s++) {
-    const hex = samples[s]!.hex
-    const len = hex.length >> 1
-    if (len > current.length) {
-      current = new Uint8Array(len)
-      previous = new Uint8Array(len)
+export type MessageActivity = { bits: number[]; bytes: number[] }
+
+// Incremental full-range heatmap: counts adjacent sample transitions without rescanning
+// already processed frames on live appends or front-pruned 60 s windows.
+export class CanActivityTracker {
+  private samples: RouteCanSample[] = []
+  private pruned = 0
+  private count = 0
+  private size = 0
+  private counts = new Uint32Array(0)
+  private byteCounts = new Uint32Array(0)
+  private previous = new Uint8Array(64)
+  private current = new Uint8Array(64)
+  private previousLength = 0
+  private cached?: MessageActivity
+
+  private ensureScratch(len: number) {
+    if (len > this.current.length) {
+      const nextPrev = new Uint8Array(len)
+      nextPrev.set(this.previous)
+      this.previous = nextPrev
+      this.current = new Uint8Array(len)
     }
-    const bytes = decodeHexBytes(hex, current)
-    const compareLen = Math.min(size, previousLength, len)
+  }
+
+  private applyTransition(leftHex: string, rightHex: string, delta: 1 | -1) {
+    const leftLen = leftHex.length >> 1
+    const rightLen = rightHex.length >> 1
+    const compareLen = Math.min(this.size, leftLen, rightLen)
+    if (!compareLen) return
+    this.ensureScratch(Math.max(leftLen, rightLen))
+    const left = decodeHexBytes(leftHex, this.previous)
+    const right = decodeHexBytes(rightHex, this.current)
     for (let i = 0; i < compareLen; i++) {
-      const diff = bytes[i]! ^ previous[i]!
+      const diff = right[i]! ^ left[i]!
       if (!diff) continue
-      byteCounts[i]!++
+      this.byteCounts[i] = (this.byteCounts[i]! + delta) >>> 0
       const base = i * 8
-      for (let bit = 0; bit < 8; bit++) if (diff & (1 << bit)) counts[base + bit]!++
+      for (let bit = 0; bit < 8; bit++) {
+        if (diff & (1 << bit)) this.counts[base + bit] = (this.counts[base + bit]! + delta) >>> 0
+      }
     }
-    const swap = previous
-    previous = current
-    current = swap
-    previousLength = len
   }
-  const scale = 255 / Math.log2(1 + 1.2 * Math.max(1, ...counts))
-  const byteMax = Math.log2(1 + 1.2 * Math.max(1, ...byteCounts))
-  return {
-    bits: Array.from(counts, (count) => (count ? Math.floor(Math.min(255, Math.max(10, Math.log2(1 + count * 1.2) * scale))) : 0)),
-    bytes: Array.from(byteCounts, (count) => Math.floor(255 * (Math.log2(1 + count * 1.2) / byteMax))),
+
+  private format(): MessageActivity {
+    let maxBit = 1
+    for (let i = 0; i < this.counts.length; i++) if (this.counts[i]! > maxBit) maxBit = this.counts[i]!
+    let maxByte = 1
+    for (let i = 0; i < this.byteCounts.length; i++) if (this.byteCounts[i]! > maxByte) maxByte = this.byteCounts[i]!
+    const scale = 255 / Math.log2(1 + 1.2 * maxBit)
+    const byteMax = Math.log2(1 + 1.2 * maxByte)
+    return {
+      bits: Array.from(this.counts, (count) => (count ? Math.floor(Math.min(255, Math.max(10, Math.log2(1 + count * 1.2) * scale))) : 0)),
+      bytes: Array.from(this.byteCounts, (count) => Math.floor(255 * (Math.log2(1 + count * 1.2) / byteMax))),
+    }
   }
+
+  update(samples: RouteCanSample[], size: number, pruned = 0, limit = samples.length): MessageActivity {
+    const targetCount = Math.min(limit, samples.length)
+    let start = 0
+    if (size === this.size && this.cached) {
+      if (samples === this.samples && pruned === this.pruned && targetCount === this.count) return this.cached
+      if (samples === this.samples && pruned === this.pruned && targetCount > this.count) {
+        start = this.count
+      } else {
+        const delta = pruned - this.pruned
+        if (delta >= 0 && delta < this.count && targetCount > 0 && samples[0] === this.samples[delta] && this.count - delta <= targetCount) {
+          // Subtract transitions dropped off the front of the live rolling window.
+          const oldSamples = this.samples
+          for (let s = 1; s <= delta; s++) this.applyTransition(oldSamples[s - 1]!.hex, oldSamples[s]!.hex, -1)
+          const retained = this.count - delta
+          this.samples = samples
+          this.pruned = pruned
+          this.count = retained
+          if (retained > 0) {
+            const lastHex = samples[retained - 1]!.hex
+            const lastLen = lastHex.length >> 1
+            this.ensureScratch(lastLen)
+            decodeHexBytes(lastHex, this.previous)
+            this.previousLength = lastLen
+          } else {
+            this.previousLength = 0
+          }
+          start = retained
+        } else {
+          this.reset(samples, size, pruned)
+        }
+      }
+    } else {
+      this.reset(samples, size, pruned)
+    }
+
+    for (let s = start; s < targetCount; s++) {
+      const hex = samples[s]!.hex
+      const len = hex.length >> 1
+      this.ensureScratch(len)
+      const bytes = decodeHexBytes(hex, this.current)
+      const compareLen = Math.min(this.size, this.previousLength, len)
+      for (let i = 0; i < compareLen; i++) {
+        const diff = bytes[i]! ^ this.previous[i]!
+        if (!diff) continue
+        this.byteCounts[i]!++
+        const base = i * 8
+        for (let bit = 0; bit < 8; bit++) if (diff & (1 << bit)) this.counts[base + bit]!++
+      }
+      const swap = this.previous
+      this.previous = this.current
+      this.current = swap
+      this.previousLength = len
+    }
+    this.count = targetCount
+    this.cached = this.format()
+    return this.cached
+  }
+
+  private reset(samples: RouteCanSample[], size: number, pruned: number) {
+    this.samples = samples
+    this.size = size
+    this.pruned = pruned
+    this.count = 0
+    this.counts = new Uint32Array(size * 8)
+    this.byteCounts = new Uint32Array(size)
+    this.previousLength = 0
+    this.cached = undefined
+  }
+}
+
+// Cabana's full-range heatmap: count adjacent samples, excluding newly appearing bytes.
+export function messageActivity(samples: RouteCanSample[], size: number): MessageActivity {
+  return new CanActivityTracker().update(samples, size)
 }

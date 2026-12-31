@@ -67,11 +67,18 @@ export function carDisplayName(car?: DeviceCar) {
 export const brandLogo = (brand: string | undefined) => (brand && BRANDS.has(brand) ? `/car-brands/${brand}.svg` : undefined)
 
 const cacheKey = (device: string) => `asius:car:${device}`
+const savedCarCache = new Map<string, { raw: string | null; parsed: DeviceCar | undefined }>()
 
 export function savedCar(device: string): DeviceCar | undefined {
   try {
-    const value = JSON.parse(localStorage.getItem(cacheKey(device)) ?? 'null')
-    return identifiedCar(value?.brand, value?.fingerprint)
+    const key = cacheKey(device)
+    const raw = localStorage.getItem(key)
+    const cached = savedCarCache.get(key)
+    if (cached && cached.raw === raw) return cached.parsed
+    const value = JSON.parse(raw ?? 'null')
+    const parsed = identifiedCar(value?.brand, value?.fingerprint)
+    savedCarCache.set(key, { raw, parsed })
+    return parsed
   } catch {
     return undefined
   }
@@ -82,6 +89,7 @@ export function saveCar(device: string, car: DeviceCar) {
     const key = cacheKey(device)
     const value = JSON.stringify(car)
     if (localStorage.getItem(key) !== value) localStorage.setItem(key, value)
+    savedCarCache.set(key, { raw: value, parsed: identifiedCar(car.brand, car.fingerprint) })
   } catch {
     // The live report still supplies the identity when storage is unavailable.
   }

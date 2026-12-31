@@ -68,12 +68,31 @@ const signAccessDocument = async (unsigned: Omit<AccessDocumentUnsigned, 'signin
   signature: await signStorage({ ...unsigned, signingKey: identity.signingPublicKey }, identity),
 })
 
+const verifiedAccessSignatures = new Map<string, string>()
+const verifiedManifestSignatures = new Map<string, string>()
+
+const verifyCanonicalCached = async (cache: Map<string, string>, maxEntries: number, value: unknown, signature: string, publicKey: string, signingKey: string) => {
+  const canonical = canonicalJSON(value)
+  const expected = `${publicKey}\0${signingKey}\0${canonical}`
+  if (cache.get(signature) === expected) return true
+  try {
+    const valid = await verifyMLDSA65(fromBase64Url(signature), textEncoder.encode(canonical), publicKey, signingKey)
+    if (valid) {
+      if (cache.size >= maxEntries) cache.delete(cache.keys().next().value!)
+      cache.set(signature, expected)
+    }
+    return valid
+  } catch {
+    return false
+  }
+}
+
 export const verifyAccessDocument = async (document: AccessDocument) => {
   const parsed = AccessDocument.safeParse(document)
   if (!parsed.success) return false
 
   const { signature, ...unsigned } = parsed.data
-  if (!(await verifyCanonical(unsigned, signature, parsed.data.owner, unsigned.signingKey))) return false
+  if (!(await verifyCanonicalCached(verifiedAccessSignatures, 128, unsigned, signature, parsed.data.owner, unsigned.signingKey))) return false
   if (!parsed.data.keys.some((key) => key.id === parsed.data.activeKey)) return false
   if (parsed.data.authorizedApps?.some((app) => !accessAllowsReader(parsed.data, app))) return false
 
@@ -98,7 +117,7 @@ export const verifyMediaManifest = async (manifest: MediaManifest) => {
   const parsed = MediaManifest.safeParse(manifest)
   if (!parsed.success) return false
   const { signature, ...unsigned } = parsed.data
-  if (!(await verifyCanonical(unsigned, signature, unsigned.owner, unsigned.signingKey))) return false
+  if (!(await verifyCanonicalCached(verifiedManifestSignatures, 256, unsigned, signature, unsigned.owner, unsigned.signingKey))) return false
   if (unsigned.fragments[0].kind !== 'init' || unsigned.fragments.slice(1).some((fragment) => fragment.kind !== 'media')) return false
   if (unsigned.contentType !== `video/mp4; codecs="${unsigned.codec}"`) return false
   let offset = 65536

@@ -15,7 +15,10 @@ export const canonical = (value: unknown): string => {
   return JSON.stringify(value)
 }
 const bytes = (value: unknown) => encoder.encode(canonical(value))
-const buffer = (value: Uint8Array) => new Uint8Array(value).buffer
+const buffer = (value: Uint8Array): ArrayBuffer =>
+  value.byteOffset === 0 && value.byteLength === value.buffer.byteLength && value.buffer instanceof ArrayBuffer
+    ? value.buffer
+    : (value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) as ArrayBuffer)
 const digest = async (value: unknown) => new Uint8Array(await crypto.subtle.digest('SHA-384', buffer(bytes(value))))
 const unsigned = (value: Record<string, unknown>) => Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'sig'))
 export type Identity = { publicKey: string; signingPublicKey: string; signingKey: Uint8Array }
@@ -57,14 +60,17 @@ function messageNonce(counter: unknown) {
   return nonce
 }
 /** One AES-GCM envelope for private calls and signed shared status. Callers validate audience and replay state. */
-export async function encryptData(key: CryptoKey, header: Wire, text: string): Promise<Wire> {
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: messageNonce(header.n), additionalData: buffer(bytes(dataHeader(header))) }, key, encoder.encode(text))
+export async function encryptData(key: CryptoKey, header: Wire, text: string | Uint8Array): Promise<Wire> {
+  const payload = typeof text === 'string' ? encoder.encode(text) : text
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: messageNonce(header.n), additionalData: buffer(bytes(dataHeader(header))) }, key, payload as Uint8Array<ArrayBuffer>)
   return { ...header, ciphertext: toBase64Url(new Uint8Array(ciphertext)) }
 }
-export async function decryptData(key: CryptoKey, message: Record<string, unknown>): Promise<string> {
+async function decryptDataBytes(key: CryptoKey, message: Record<string, unknown>): Promise<ArrayBuffer> {
   if (message.v !== SESSION_PROTOCOL || message.type !== 'data') throw new Error('Invalid encrypted message')
-  const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: messageNonce(message.n), additionalData: buffer(bytes(dataHeader(message))) }, key, buffer(fromBase64Url(String(message.ciphertext))))
-  return decoder.decode(plaintext)
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv: messageNonce(message.n), additionalData: buffer(bytes(dataHeader(message))) }, key, buffer(fromBase64Url(String(message.ciphertext))))
+}
+export async function decryptData(key: CryptoKey, message: Record<string, unknown>): Promise<string> {
+  return decoder.decode(await decryptDataBytes(key, message))
 }
 type Pending = { hello: Wire; key: Uint8Array; created: number }
 type Channel = { sid: string; peer: string; send: CryptoKey; receive: CryptoKey; tx: number; rx: number; created: number; started: number; bytesUsed: number; status?: StatusStream }
@@ -151,12 +157,13 @@ export class SecureSession {
   }
   async encrypt(peer: string, text: string): Promise<Wire> {
     const channel = this.active.get(peer)
-    if (!channel || !this.usable(channel, encoder.encode(text).length)) throw new Error('Session is not ready or its key usage limit was reached')
-    channel.bytesUsed += encoder.encode(text).length
+    const encoded = encoder.encode(text)
+    if (!channel || !this.usable(channel, encoded.byteLength)) throw new Error('Session is not ready or its key usage limit was reached')
+    channel.bytesUsed += encoded.byteLength
     channel.created = this.now()
     const n = ++channel.tx // Reserve synchronously before WebCrypto yields.
     const header: Wire = { v: SESSION_PROTOCOL, type: 'data', from: this.identity.publicKey, to: peer, transport: this.transport, sid: channel.sid, n }
-    return encryptData(channel.send, header, text)
+    return encryptData(channel.send, header, encoded)
   }
   async receive(input: unknown): Promise<{ peer: string; reply?: Wire; ready?: boolean; text?: string }> {
     const generation = this.generation
@@ -185,12 +192,13 @@ export class SecureSession {
     if (message.type === 'data') {
       const channel = this.active.get(peer)?.sid === message.sid ? this.active.get(peer)! : this.candidates.get(String(message.sid))
       if (!channel || !this.usable(channel) || channel.peer !== peer || !Number.isInteger(message.n) || Number(message.n) <= channel.rx) throw new Error('Replayed or unknown session')
-      const text = await decryptData(channel.receive, message)
+      const plaintext = await decryptDataBytes(channel.receive, message)
+      const text = decoder.decode(plaintext)
       stillConnected()
       // receive() must be serialized by the transport; recheck for concurrent callers.
       if (Number(message.n) <= channel.rx) throw new Error('Replayed session counter')
-      if (!this.usable(channel, encoder.encode(text).length)) throw new Error('Session key usage limit reached')
-      channel.bytesUsed += encoder.encode(text).length
+      if (!this.usable(channel, plaintext.byteLength)) throw new Error('Session key usage limit reached')
+      channel.bytesUsed += plaintext.byteLength
       channel.rx = Number(message.n)
       this.activate(channel)
       for (const [sid, candidate] of this.candidates) if (candidate.peer === peer) this.candidates.delete(sid)

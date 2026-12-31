@@ -1,6 +1,7 @@
 import { sha256Base64Url } from './crypto.ts'
 
 const cacheName = 'asius-encrypted-logs-v1'
+const textEncoder = new TextEncoder()
 
 // Store ciphertext only. Callers must authorize each read before consulting this
 // cache and must decrypt/authenticate its result with their current access keys.
@@ -17,7 +18,7 @@ export class EncryptedLogCache {
 
   async read(scope: string, checksum: string, download: () => Promise<Uint8Array>, signal?: AbortSignal) {
     signal?.throwIfAborted()
-    const key = `https://asius.invalid/encrypted-log/${await sha256Base64Url(new TextEncoder().encode(`${scope}:${checksum}`))}`
+    const key = `https://asius.invalid/encrypted-log/${await sha256Base64Url(textEncoder.encode(`${scope}:${checksum}`))}`
     // Some native WebViews and private browser modes do not provide CacheStorage.
     const cache = await Promise.resolve()
       .then(() => this.storage()?.open(cacheName))

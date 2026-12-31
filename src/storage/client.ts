@@ -57,6 +57,9 @@ export type PutAccessOptions = {
 type FetchLike = (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => ReturnType<typeof fetch>
 
 const jsonHeaders = { 'content-type': 'application/json' }
+const textEncoder = new TextEncoder()
+const textDecoder = new TextDecoder()
+const ACCESS_CACHE_TTL_MS = 15_000
 
 const boundFetch = (fetchImpl: FetchLike = fetch): FetchLike => {
   return (input, init) => fetchImpl(input, init)
@@ -108,6 +111,7 @@ export class StorageClient {
   protected readonly fetchImpl: FetchLike
   private readonly summaries = new Map<string, { etag: string; route: RouteState }>()
   private readonly verifiedAccess = new WeakSet<AccessDocument>()
+  private readonly accessCache = new Map<string, { promise: Promise<AccessDocument>; expiresAt: number }>()
   private readonly folderKeys = new Map<string, Promise<Uint8Array>>()
 
   static create = async (options: CreateStorageClientOptions) => new StorageClient(options)
@@ -117,13 +121,13 @@ export class StorageClient {
     this.fetchImpl = boundFetch(options.fetch)
   }
 
-  private verifyAccessOnce = async (access: AccessDocument) => {
+  protected verifyAccessOnce = async (access: AccessDocument) => {
     if (this.verifiedAccess.has(access)) return
     if (!(await verifyAccessDocument(access))) throw new Error('invalid access document')
     this.verifiedAccess.add(access)
   }
 
-  private cachedUnwrapKey: UnwrapKey = (document, keyId) => {
+  protected cachedUnwrapKey: UnwrapKey = (document, keyId) => {
     const cacheKey = `${document.owner}:${document.version}:${document.signature}:${keyId}`
     let pending = this.folderKeys.get(cacheKey)
     if (!pending) {
@@ -151,9 +155,27 @@ export class StorageClient {
 
   private recordingPath = (owner: string, routeId: string, suffix = '') => `/v1/${owner}/recordings/${encodeURIComponent(routeId)}${suffix}`
 
-  getAccess = async (owner = this.publicKey) => AccessDocument.parse(await this.request('GET', `/v1/${owner}/access`))
+  getAccess = (owner = this.publicKey) => {
+    const now = Date.now()
+    const cached = this.accessCache.get(owner)
+    if (cached && cached.expiresAt > now) return cached.promise
+    const pending = this.request('GET', `/v1/${owner}/access`)
+      .then((value) => AccessDocument.parse(value))
+      .catch((error) => {
+        if (this.accessCache.get(owner)?.promise === pending) this.accessCache.delete(owner)
+        throw error
+      })
+    if (this.accessCache.size >= 32) this.accessCache.delete(this.accessCache.keys().next().value!)
+    this.accessCache.set(owner, { promise: pending, expiresAt: now + ACCESS_CACHE_TTL_MS })
+    return pending
+  }
 
-  putAccess = async (access: AccessDocument) => AccessDocument.parse(await this.request('PUT', `/v1/${access.owner}/access`, access))
+  putAccess = async (access: AccessDocument) => {
+    this.accessCache.delete(access.owner)
+    const saved = AccessDocument.parse(await this.request('PUT', `/v1/${access.owner}/access`, access))
+    this.accessCache.set(access.owner, { promise: Promise.resolve(saved), expiresAt: Date.now() + ACCESS_CACHE_TTL_MS })
+    return saved
+  }
 
   getStorageStatus = async (owner = this.publicKey) => StorageStatus.parse(await this.request('GET', `/v1/${owner}/storage`))
 
@@ -188,7 +210,7 @@ export class StorageClient {
           route = { ...base, summary: parseSummary(JSON.parse(text), entry.recordingId), plainSummary: text }
         } else {
           const plaintext = await this.downloadBytes({ owner, path, access, download })
-          route = { ...base, summary: parseSummary(JSON.parse(new TextDecoder().decode(plaintext)), entry.recordingId) }
+          route = { ...base, summary: parseSummary(JSON.parse(textDecoder.decode(plaintext)), entry.recordingId) }
         }
         if (entry.deleted) route.summary = deletedSummary(entry.recordingId, route.summary?.startTime ?? null)
         this.summaries.delete(key)
@@ -226,7 +248,7 @@ export class StorageClient {
     } else {
       const decrypted = await decryptObjectBytes({ encrypted: fromBase64Url(recording.encryptedSummary!), access: await this.getAccess(owner), unwrapKey: this.cachedUnwrapKey })
       if (decrypted.header.path !== summaryPath(routeId)) throw new Error('Summary path mismatch')
-      route = { ...base, summary: parseSummary(JSON.parse(new TextDecoder().decode(decrypted.plaintext)), routeId), encryptedSummary: recording.encryptedSummary }
+      route = { ...base, summary: parseSummary(JSON.parse(textDecoder.decode(decrypted.plaintext)), routeId), encryptedSummary: recording.encryptedSummary }
     }
     if (recording.deleted) route.summary = deletedSummary(routeId, route.summary?.startTime ?? null)
     return route
@@ -245,9 +267,9 @@ export class StorageClient {
     const encrypted = await encryptObjectBytes({
       owner: this.publicKey,
       path: summaryPath(summary.recordingId),
-      plaintext: new TextEncoder().encode(JSON.stringify(summary)),
+      plaintext: textEncoder.encode(JSON.stringify(summary)),
       access: await this.getAccess(),
-      unwrapKey: this.options.security.unwrapKey,
+      unwrapKey: this.cachedUnwrapKey,
     })
     return this.request<{ etag: string }>('PUT', this.recordingPath(this.publicKey, summary.recordingId), { encrypted: toBase64Url(encrypted), etag })
   }
@@ -261,9 +283,9 @@ export class StorageClient {
     const encrypted = await encryptObjectBytes({
       owner: route.owner,
       path: summaryPath(route.routeId),
-      plaintext: new TextEncoder().encode(JSON.stringify(summary)),
+      plaintext: textEncoder.encode(JSON.stringify(summary)),
       access: await this.getAccess(route.owner),
-      unwrapKey: this.options.security.unwrapKey,
+      unwrapKey: this.cachedUnwrapKey,
     })
     return { encrypted: toBase64Url(encrypted), etag: route.etag }
   }
@@ -283,19 +305,11 @@ export class StorageClient {
     assertRouteEncryption(route, route.files)
     if (isPlain(route)) {
       // Plain files need no keys. Publication still binds each path to its current checksum.
-      const summaryFile = { path: summaryPath(route.routeId), checksumSha256: await sha256Base64Url(new TextEncoder().encode(route.plainSummary!)), uploadedAt: 1 }
+      const summaryFile = { path: summaryPath(route.routeId), checksumSha256: await sha256Base64Url(textEncoder.encode(route.plainSummary!)), uploadedAt: 1 }
       return [...route.files, summaryFile].filter((file) => file.uploadedAt).map((file) => ({ path: file.path, checksumSha256: file.checksumSha256 }))
     }
     const access = await this.getAccess(owner)
-    const folderKeys = new Map<string, Promise<Uint8Array>>()
-    const unwrapKey: typeof this.options.security.unwrapKey = (document, keyId) => {
-      let key = folderKeys.get(keyId)
-      if (!key) {
-        key = this.options.security.unwrapKey(document, keyId)
-        folderKeys.set(keyId, key)
-      }
-      return key
-    }
+    const unwrapKey = this.cachedUnwrapKey
     const summaryBytes = fromBase64Url(route.encryptedSummary!)
     const summaryFile = { path: summaryPath(route.routeId), storedLength: summaryBytes.length, checksumSha256: await sha256Base64Url(summaryBytes), uploadedAt: 1, name: 'summary.json' }
     const files = [...route.files, summaryFile].filter((file) => file.uploadedAt)
@@ -318,7 +332,7 @@ export class StorageClient {
       const { header } = decodeEncryptedObject(bytes)
       if (header.owner !== owner || header.path !== file.path) throw new Error('route file identity mismatch')
       const imported = await crypto.subtle.importKey('raw', (await unwrapKey(access, header.keyId)) as Uint8Array<ArrayBuffer>, 'HKDF', false, ['deriveBits'])
-      return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode(`asius-data-object-v1:${owner}:${header.keyId}`), info: new TextEncoder().encode(file.path) }, imported, 256))
+      return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: textEncoder.encode(`asius-data-object-v1:${owner}:${header.keyId}`), info: textEncoder.encode(file.path) }, imported, 256))
     }
     const keys: RouteFileKey[] = new Array(files.length)
     let next = 0
@@ -461,9 +475,9 @@ export class StorageOwnerClient extends StorageClient {
   }) => {
     const owner = this.publicKey
     const accessDocument = access ?? (await this.ensureAccess())
-    if (!(await verifyAccessDocument(accessDocument))) throw new Error('invalid access document')
+    await this.verifyAccessOnce(accessDocument)
 
-    const encrypted = plain ? bytes : await encryptObjectBytes({ owner, path, plaintext: bytes, access: accessDocument, unwrapKey: this.options.security.unwrapKey })
+    const encrypted = plain ? bytes : await encryptObjectBytes({ owner, path, plaintext: bytes, access: accessDocument, unwrapKey: this.cachedUnwrapKey })
     const checksumSha256 = await sha256Base64Url(encrypted)
     const upload = await this.presignUpload(owner, {
       path,

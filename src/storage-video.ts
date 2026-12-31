@@ -8,6 +8,32 @@ import type { PlaybackFile } from './route-playback.ts'
 
 export type RouteMediaClient = Pick<StorageClient, 'downloadRange' | 'cencKey'>
 
+const audioTracks = new WeakMap<RouteMediaClient, Map<string, boolean>>()
+const audioListeners = new Set<() => void>()
+
+export function cachedAudioTrack(client: RouteMediaClient, owner: string, path: string): boolean | undefined {
+  return audioTracks.get(client)?.get(`${owner}:${path}`)
+}
+
+export function subscribeAudioTracks(listener: () => void) {
+  audioListeners.add(listener)
+  return () => {
+    audioListeners.delete(listener)
+  }
+}
+
+function rememberAudioTrack(client: RouteMediaClient, owner: string, path: string, hasAudio: boolean) {
+  let byPath = audioTracks.get(client)
+  if (!byPath) {
+    byPath = new Map()
+    audioTracks.set(client, byPath)
+  }
+  const key = `${owner}:${path}`
+  if (byPath.get(key) === hasAudio) return
+  byPath.set(key, hasAudio)
+  for (const listener of audioListeners) listener()
+}
+
 // Download only the fragments needed for playback. The same verified client-side
 // decryption also supplies original-file downloads and canvas clip rendering.
 // Plain recordings use the same signed index and fragment hashes without decryption.
@@ -62,7 +88,17 @@ export function storageVideoFiles(client: RouteMediaClient, owner: string, files
         },
       }
     }),
-  )
+  ).map((source, index) => {
+    const path = files[index].path
+    return {
+      ...source,
+      manifest: async (signal, timingOnly) => {
+        const result = await source.manifest(signal, timingOnly)
+        if (!timingOnly) rememberAudioTrack(client, owner, path, /mp4a/.test(result.contentType))
+        return result
+      },
+    }
+  })
 }
 
 export async function downloadStorageVideo(client: RouteMediaClient, owner: string, file: RouteFile, signal: AbortSignal) {
