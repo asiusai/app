@@ -77,4 +77,16 @@ class CarDemoTest {
         try { demo.navigate(destination().put("longitude", 25)); fail("Accepted a missing route") } catch (_: IllegalStateException) { }
         assertEquals(before, demo.state().destination)
     }
+    @Test fun distantDestinationStartsSimulatedDriveNearby() = runBlocking {
+        val paths = mutableListOf<String>()
+        val demo = CarDemo { path, _ ->
+            paths.add(path)
+            JSONObject("{\"routes\":[$route]}")
+        }
+        demo.navigate(NavPoint(37.422, -122.084).json().put("name", "Googleplex").put("address", "Mountain View"))
+        assertEquals(1, paths.size)
+        // Must start near California, not from Tartu (26.74, 58.36).
+        assertTrue("Expected nearby California start, got ${paths[0]}", paths[0].contains("-122.") && paths[0].contains("37.40"))
+        assertTrue(demo.active)
+    }
 }

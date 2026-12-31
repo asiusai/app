@@ -1,5 +1,7 @@
 package ai.asius.app.car
 
+import ai.asius.app.core.CarNavigateIntent
+import ai.asius.app.core.NavPoint
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
@@ -54,7 +56,10 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(map)
         val navigation = carContext.getCarService(NavigationManager::class.java)
         if (!cluster) navigation.setNavigationManagerCallback(object : NavigationManagerCallback {
-            override fun onAutoDriveEnabled() { controller.startDemo(); carContext.getCarService(ScreenManager::class.java).popToRoot() }
+            override fun onAutoDriveEnabled() {
+                controller.startDemo(autoDrive = true)
+                carContext.getCarService(ScreenManager::class.java).popToRoot()
+            }
             override fun onStopNavigation() {
                 hostStopped = true; stoppedDestination = destinationKey(); controller.stopNavigation(); endGuidance()
             }
@@ -89,12 +94,27 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
         screens.toList().forEach { it.invalidate() }
     }
     private fun handleIntent(intent: Intent) {
-        if (!controller.initialized) return
-        val data = intent.data ?: return
-        // Android Auto forwards navigation intents. Treat address text as a search, never as device code.
-        val query = if (data.isHierarchical) data.getQueryParameter("q") else android.net.Uri.parse("https://navigation.invalid/?" + data.schemeSpecificPart).getQueryParameter("q")
-        if (query.isNullOrBlank()) return
-        carContext.getCarService(ScreenManager::class.java).push(SearchScreen(query))
+        val target = CarNavigateIntent.parse(intent.action, intent.dataString) ?: return
+        // Enter demo simulation automatically when a navigation intent arrives without a paired device.
+        if (!controller.initialized) controller.startDemo()
+        val manager = carContext.getCarService(ScreenManager::class.java)
+        when (target) {
+            is CarNavigateIntent.Target.Coordinates -> {
+                manager.popToRoot()
+                val destination = target.point.json().put("name", target.label).put("address", target.label)
+                controller.scope.launch {
+                    runCatching {
+                        hostStopped = false
+                        controller.navigate(destination)
+                        map.follow()
+                    }
+                }
+            }
+            is CarNavigateIntent.Target.Query -> {
+                manager.popToRoot()
+                manager.push(SearchScreen(target.query, initialShowMap = true, proximity = target.proximity))
+            }
+        }
     }
     private fun header(title: String, back: Boolean = false) = Header.Builder().setTitle(title).setStartHeaderAction(if (back) Action.BACK else Action.APP_ICON).build()
     private fun icon(resource: Int, tint: CarColor = CarColor.DEFAULT) = CarIcon.Builder(IconCompat.createWithResource(carContext, resource)).setTint(tint).build()
@@ -301,7 +321,7 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
                 .apply { if (controller.demoMode) setNavigationInfo(MessageInfo.Builder("Demo - choose a destination").build()) }.build()
         }
     }
-    private inner class SearchScreen(private val initial: String = "") : ObservedScreen() {
+    private inner class SearchScreen(private val initial: String = "", initialShowMap: Boolean = false, private val proximity: NavPoint? = null) : ObservedScreen() {
         override fun stateKey() = ""
         private val searchSession = UUID.randomUUID().toString()
         private var query = initial
@@ -309,7 +329,7 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
         private var loading = false
         private var results = emptyList<JSONObject>()
         private var failure = ""
-        private var showMap = false
+        private var showMap = initialShowMap
         private var generation = 0
         private var selecting = false
         private var seedText: String? = initial.ifBlank { null }
@@ -330,7 +350,7 @@ private class AsiusCarSession(private val cluster: Boolean = false) : Session() 
             loading = true
             if (showMap) invalidate()
             task = controller.scope.launch {
-                try { delay(350); val found = controller.search(value.trim(), searchSession); if (request == generation) results = found }
+                try { delay(350); val found = controller.search(value.trim(), searchSession, proximity); if (request == generation) results = found }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { if (request == generation) failure = e.message ?: "Search failed" }
                 finally { if (request == generation) { loading = false; invalidate() } }

@@ -36,7 +36,7 @@ for (const [variable, attribute] of [
   if (expected && !badging.includes(`${attribute}='${expected}'`)) throw new Error(`Unexpected ${attribute}`)
 }
 const manifest = await run('aapt', ['dump', 'xmltree', apk, 'AndroidManifest.xml'])
-for (const declaration of ['AsiusCarAppService', 'androidx.car.app.CarAppService', 'androidx.car.app.category.NAVIGATION', 'androidx.car.app.category.FEATURE_CLUSTER', 'com.google.android.gms.car.application']) {
+for (const declaration of ['AsiusCarAppService', 'androidx.car.app.CarAppService', 'androidx.car.app.category.NAVIGATION', 'androidx.car.app.category.FEATURE_CLUSTER', 'androidx.car.app.action.NAVIGATE', 'com.google.android.gms.car.application']) {
   if (!manifest.includes(declaration)) throw new Error(`Android Auto declaration missing: ${declaration}`)
 }
 // Release resource optimization shortens file paths. Resolve the compiled resource.

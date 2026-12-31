@@ -23,11 +23,14 @@ class CarDemo(private val request: suspend (String, Map<String, String>) -> JSON
     val active get() = destination != null
     val destinationName get() = destination?.optString("name") ?: "Demo destination"
 
-    suspend fun search(query: String, session: String): List<JSONObject> {
+    fun defaultDestination(): JSONObject = JSONObject(recent.first().toString())
+
+    suspend fun search(query: String, session: String, proximity: NavPoint? = null): List<JSONObject> {
         if (query.isBlank()) return recent.map { JSONObject(it.toString()) }
         require(query.trim().length in 3..256)
+        val near = proximity ?: position
         val rows = request("search/searchbox/v1/suggest", mapOf("q" to query.trim(), "session_token" to session,
-            "limit" to "6", "language" to "en", "proximity" to "${position.longitude},${position.latitude}")).getJSONArray("suggestions")
+            "limit" to "6", "language" to "en", "proximity" to "${near.longitude},${near.latitude}")).getJSONArray("suggestions")
         return (0 until min(6, rows.length())).map { rows.getJSONObject(it) }
     }
     suspend fun retrieve(suggestion: JSONObject, session: String): JSONObject {
@@ -42,9 +45,25 @@ class CarDemo(private val request: suspend (String, Map<String, String>) -> JSON
         val target = NavPoint.parse(value) ?: error("Invalid demo destination")
         require(value.optString("name").trim().length in 1..256 && value.optString("address").length <= 1024) { "Invalid destination description" }
         val current = ++generation
-        val result = request("directions/v5/mapbox/driving-traffic/${position.longitude},${position.latitude};${target.longitude},${target.latitude}",
-            mapOf("geometries" to "geojson", "overview" to "full", "steps" to "true", "banner_instructions" to "true", "annotations" to "maxspeed"))
-        val candidate = result.optJSONArray("routes")?.optJSONObject(0) ?: error("No driving route found")
+        val params = mapOf("geometries" to "geojson", "overview" to "full", "steps" to "true", "banner_instructions" to "true", "annotations" to "maxspeed")
+        val distanceMeters = hypot(target.latitude - position.latitude, (target.longitude - position.longitude) * cos(Math.toRadians((position.latitude + target.latitude) / 2))) * 111320
+        val starts = buildList {
+            if (distanceMeters <= 100_000) add(position)
+            // For distant destinations (e.g., another continent during review), start a ~2 km simulated drive nearby.
+            val dLat = 0.014
+            val dLng = 0.014 / max(0.2, cos(Math.toRadians(target.latitude)))
+            add(NavPoint((target.latitude - dLat).coerceIn(-89.9, 89.9), ((target.longitude - dLng + 540.0) % 360.0) - 180.0))
+            add(NavPoint((target.latitude + dLat).coerceIn(-89.9, 89.9), ((target.longitude + dLng + 540.0) % 360.0) - 180.0))
+            add(NavPoint((target.latitude + dLat).coerceIn(-89.9, 89.9), ((target.longitude - dLng + 540.0) % 360.0) - 180.0))
+            add(NavPoint((target.latitude - dLat).coerceIn(-89.9, 89.9), ((target.longitude + dLng + 540.0) % 360.0) - 180.0))
+        }
+        var candidate: JSONObject? = null
+        for (start in starts) {
+            val result = request("directions/v5/mapbox/driving-traffic/${start.longitude},${start.latitude};${target.longitude},${target.latitude}", params)
+            candidate = result.optJSONArray("routes")?.optJSONObject(0)
+            if (candidate != null) break
+        }
+        candidate ?: error("No driving route found")
         val geometry = candidate.getJSONObject("geometry").getJSONArray("coordinates")
         require(geometry.length() in 2..200000) { "Invalid demo route" }
         val points = (0 until geometry.length()).map {

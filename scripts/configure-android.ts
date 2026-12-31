@@ -90,6 +90,23 @@ if (!manifest.includes('android:host="app.asius.ai"')) {
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="app.asius.ai" android:pathPrefix="/pair" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="androidx.car.app.action.NAVIGATE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="geo" />
+            </intent-filter>`,
+  )
+}
+if (!manifest.includes('androidx.car.app.action.NAVIGATE')) {
+  manifest = manifest.replace(
+    /<data android:scheme="https" android:host="app\.asius\.ai" android:pathPrefix="\/pair" \/>\s*<\/intent-filter>/,
+    `<data android:scheme="https" android:host="app.asius.ai" android:pathPrefix="/pair" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="androidx.car.app.action.NAVIGATE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="geo" />
             </intent-filter>`,
   )
 }

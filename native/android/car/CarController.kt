@@ -59,11 +59,16 @@ class CarController private constructor(context: Context) {
             }
         }
     }
-    fun startDemo() {
-        if (demoMode || busy) return
-        routeTask?.cancel(); routeTask = null; routeKey = ""
-        demo = CarDemo(demoMap::request); demoTime = SystemClock.elapsedRealtime()
-        retainCore(false); error = ""; update()
+    fun startDemo(autoDrive: Boolean = false) {
+        if (!demoMode && !busy) {
+            routeTask?.cancel(); routeTask = null; routeKey = ""
+            demo = CarDemo(demoMap::request); demoTime = SystemClock.elapsedRealtime()
+            retainCore(false); error = ""; update()
+        }
+        val activeDemo = demo ?: return
+        if (autoDrive && !activeDemo.active && !busy) {
+            scope.launch { runCatching { navigate(activeDemo.defaultDestination()) } }
+        }
     }
     fun endDemo() {
         if (!demoMode) return
@@ -140,8 +145,8 @@ class CarController private constructor(context: Context) {
             } finally { pendingPersonality = null }
         }
     }
-    suspend fun search(query: String, session: String): List<JSONObject> =
-        demo?.search(query, session) ?: api.search(peer, query, session, state.position)
+    suspend fun search(query: String, session: String, proximity: NavPoint? = null): List<JSONObject> =
+        demo?.search(query, session, proximity) ?: api.search(peer, query, session, proximity ?: state.position)
     suspend fun retrieve(suggestion: JSONObject, session: String): JSONObject =
         demo?.retrieve(suggestion, session) ?: api.retrieve(peer, suggestion, session)
     suspend fun navigate(destination: JSONObject) {
