@@ -198,7 +198,15 @@ class CameraFrames {
 
   /** The frame shown at `time`. Callers ask for the clip's times in order and close each frame. */
   async frame(time: number): Promise<VideoSample | null> {
-    const index = this.source.parts.findIndex((part) => time >= part.start && time < part.end)
+    const parts = this.source.parts
+    let index = -1
+    if (this.index >= 0 && this.index < parts.length && time >= parts[this.index]!.start && time < parts[this.index]!.end) {
+      index = this.index
+    } else if (this.index + 1 >= 0 && this.index + 1 < parts.length && time >= parts[this.index + 1]!.start && time < parts[this.index + 1]!.end) {
+      index = this.index + 1
+    } else {
+      index = parts.findIndex((part) => time >= part.start && time < part.end)
+    }
     if (index < 0) return null
     const part = this.source.parts[index]
     if (index !== this.index) {
@@ -435,14 +443,18 @@ export async function renderRoute(props: RouteExportProps, signal: AbortSignal, 
       return fetchLog(segment)
     }
     await overlayLog(Math.floor(start / 60))
-    const kindAt = (time: number) => {
-      const segment = Math.floor(time / 60)
-      return cameraKind((camera.files.find((file) => file.segment === segment) as RouteFile | undefined)?.name ?? camera.name)
+    const kindBySegment = new Map<number, 'road' | 'wideRoad' | 'driver'>()
+    for (const file of camera.files) {
+      if (!kindBySegment.has(file.segment)) kindBySegment.set(file.segment, cameraKind((file as RouteFile).name))
     }
+    const defaultKind = cameraKind(camera.name)
+    const kindAt = (time: number) => kindBySegment.get(Math.floor(time / 60)) ?? defaultKind
     const Composition = () => {
       const index = useCurrentFrame()
       const baseCanvas = useRef<HTMLCanvasElement>(null)
       const topCanvas = useRef<HTMLCanvasElement>(null)
+      const baseCtxRef = useRef<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; shade: CanvasGradient } | null>(null)
+      const topCtxRef = useRef<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null>(null)
       const { delayRender, continueRender, cancelRender } = useDelayRender()
       const [prepared, setPrepared] = useState<{ index: number; handle: number; telemetry?: RouteLogFrame; camera: 'road' | 'wideRoad' | 'driver' }>()
       useLayoutEffect(() => {
@@ -460,7 +472,17 @@ export async function renderRoute(props: RouteExportProps, signal: AbortSignal, 
             for (const value of insetSamples) value?.close()
             return
           }
-          const context = baseCanvas.current!.getContext('2d')!
+          const baseEl = baseCanvas.current!
+          if (!baseCtxRef.current || baseCtxRef.current.canvas !== baseEl) {
+            const ctx = baseEl.getContext('2d')!
+            const shade = ctx.createLinearGradient(0, 0, 0, height)
+            shade.addColorStop(0, '#00000066')
+            shade.addColorStop(0.26, '#00000000')
+            shade.addColorStop(0.7, '#00000000')
+            shade.addColorStop(1, '#00000059')
+            baseCtxRef.current = { canvas: baseEl, ctx, shade }
+          }
+          const { ctx: context, shade } = baseCtxRef.current
           context.fillStyle = '#000'
           context.fillRect(0, 0, width, height)
           context.save()
@@ -470,15 +492,14 @@ export async function renderRoute(props: RouteExportProps, signal: AbortSignal, 
           else mapMain?.draw(context, 0, 0, width, height, absolute - base)
           sample?.close()
           // Shade at the top and bottom, as in the player, so the HUD stays readable.
-          const shade = context.createLinearGradient(0, 0, 0, height)
-          shade.addColorStop(0, '#00000066')
-          shade.addColorStop(0.26, '#00000000')
-          shade.addColorStop(0.7, '#00000000')
-          shade.addColorStop(1, '#00000059')
           context.fillStyle = shade
           context.fillRect(0, 0, width, height)
           context.restore()
-          const top = topCanvas.current!.getContext('2d')!
+          const topEl = topCanvas.current!
+          if (!topCtxRef.current || topCtxRef.current.canvas !== topEl) {
+            topCtxRef.current = { canvas: topEl, ctx: topEl.getContext('2d')! }
+          }
+          const top = topCtxRef.current.ctx
           top.clearRect(0, 0, width, height)
           for (const [position, inset] of insets.entries()) {
             if (!inset) continue

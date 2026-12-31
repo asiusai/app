@@ -59,6 +59,30 @@ test('preserves 64-bit integers and rejects unsupported float encodings', () => 
   expect(unsupported.messages.get(100)?.unsupported).toBe(true)
 })
 
+test('decodes 1-bit, 31-bit, and 32-bit signed/unsigned Intel and Motorola boundaries', () => {
+  const dbc = parseDbc(
+    'bounds',
+    `BO_ 200 B: 8 ECU
+ SG_ U32_LE : 0|32@1+ (1,0) [0|4294967295] "" ECU
+ SG_ S32_LE : 0|32@1- (1,0) [-2147483648|2147483647] "" ECU
+ SG_ S1 : 32|1@1- (1,0) [-1|0] "" ECU
+ SG_ S31_BE : 39|31@0- (1,0) [-1073741824|1073741823] "" ECU`,
+  )
+  const msg = dbc.messages.get(200)!
+  expect(decodeSignals(msg, 'ffffffff01000000')).toEqual([
+    { name: 'U32_LE', value: '4294967295', unit: '' },
+    { name: 'S32_LE', value: '-1', unit: '' },
+    { name: 'S1', value: '-1', unit: '' },
+    { name: 'S31_BE', value: '8388608', unit: '' },
+  ])
+  expect(decodeSignals(msg, '0000008080000000')).toEqual([
+    { name: 'U32_LE', value: '2147483648', unit: '' },
+    { name: 'S32_LE', value: '-2147483648', unit: '' },
+    { name: 'S1', value: '0', unit: '' },
+    { name: 'S31_BE', value: '-1073741824', unit: '' },
+  ])
+})
+
 test('the pinned inventory includes every mapped DBC and identifies Tesla and the demo car', () => {
   expect(manifest.fingerprints.TESLA_MODEL_3).toBe('tesla_model3_party')
   expect(manifest.fingerprints.FORD_BRONCO_SPORT_MK1).toBe('ford_lincoln_base_pt')

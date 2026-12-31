@@ -1,8 +1,9 @@
 // Native Cabana colors and heatmap calculations. Copyright (c) 2018, Comma.ai, Inc.
 // MIT license: app/public/licenses/openpilot.txt.
-import type { DbcSignal } from './route-dbc.ts'
+import { decodeHexBytes, type DbcSignal } from './route-dbc.ts'
 import type { RouteCanSample } from './route-can-data.ts'
 type Color = [number, number, number]
+const textEncoder = new TextEncoder()
 
 export const signalBits = (signal: DbcSignal) => {
   const bits: number[] = []
@@ -16,7 +17,7 @@ export const signalBits = (signal: DbcSignal) => {
 
 // Same libstdc++ hash as native Cabana and its browser adapter.
 function stringHash(text: string) {
-  const bytes = new TextEncoder().encode(text),
+  const bytes = textEncoder.encode(text),
     m = 0xc6a4a7935bd1e995n
   const uint64 = (n: bigint) => BigInt.asUintN(64, n)
   let hash = 0xc70f6907n ^ uint64(BigInt(bytes.length) * m),
@@ -104,15 +105,29 @@ export function byteChangeFill(color: Color, alpha: number, dark: boolean) {
 export function messageActivity(samples: RouteCanSample[], size: number) {
   const counts = new Uint32Array(size * 8)
   const byteCounts = new Uint32Array(size)
-  let previous: number[] = []
-  for (const sample of samples) {
-    const bytes = (sample.hex.match(/../g) ?? []).map((byte) => parseInt(byte, 16))
-    for (let i = 0; i < Math.min(size, previous.length, bytes.length); i++) {
-      const diff = bytes[i]! ^ previous[i]!
-      if (diff) byteCounts[i]!++
-      for (let bit = 0; bit < 8; bit++) if (diff & (1 << bit)) counts[i * 8 + bit]!++
+  let previous = new Uint8Array(Math.max(size, 64))
+  let current = new Uint8Array(Math.max(size, 64))
+  let previousLength = 0
+  for (let s = 0; s < samples.length; s++) {
+    const hex = samples[s]!.hex
+    const len = hex.length >> 1
+    if (len > current.length) {
+      current = new Uint8Array(len)
+      previous = new Uint8Array(len)
     }
-    previous = bytes
+    const bytes = decodeHexBytes(hex, current)
+    const compareLen = Math.min(size, previousLength, len)
+    for (let i = 0; i < compareLen; i++) {
+      const diff = bytes[i]! ^ previous[i]!
+      if (!diff) continue
+      byteCounts[i]!++
+      const base = i * 8
+      for (let bit = 0; bit < 8; bit++) if (diff & (1 << bit)) counts[base + bit]!++
+    }
+    const swap = previous
+    previous = current
+    current = swap
+    previousLength = len
   }
   const scale = 255 / Math.log2(1 + 1.2 * Math.max(1, ...counts))
   const byteMax = Math.log2(1 + 1.2 * Math.max(1, ...byteCounts))
