@@ -1,14 +1,23 @@
-import { LogReader } from './log-reader/index.ts'
-import { inspectRouteLog } from './route-log.ts'
-import { readRouteLogData } from './route-log-data.ts'
-import { routeLogEvents } from './route-log-events.ts'
+import { forEachLogEvent, toJSON } from './log-reader/index.ts'
+import { createRouteLogCollector } from './route-log.ts'
+import { readRouteLogBuffer } from './route-log-data.ts'
 
 self.onmessage = async ({ data }: MessageEvent<{ buffer: ArrayBuffer; summaryOnly: boolean; inspect: boolean; full: boolean; segment?: number; clipOffset?: number }>) => {
   try {
-    const stream = new Blob([data.buffer]).stream()
-    const events = data.segment !== undefined ? routeLogEvents(stream) : LogReader(stream)
-    if (data.segment !== undefined) self.postMessage({ result: await readRouteLogData(events, data.segment, data.full, data.clipOffset) })
-    else self.postMessage({ log: await inspectRouteLog(events, undefined, data.summaryOnly, data.inspect, data.full) })
+    const bytes = new Uint8Array(data.buffer)
+    if (data.segment !== undefined) {
+      self.postMessage({ result: await readRouteLogBuffer(bytes, data.segment, data.full, data.clipOffset) })
+    } else {
+      const collector = createRouteLogCollector(data.summaryOnly, data.inspect, data.full)
+      let truncated = false
+      try {
+        await forEachLogEvent(bytes, (event) => collector.add(toJSON(event)))
+      } catch (error) {
+        if (!collector.hasEvents()) throw error
+        truncated = true
+      }
+      self.postMessage({ log: collector.finish(truncated) })
+    }
   } catch (error) {
     self.postMessage({ error: error instanceof Error ? error.message : String(error) })
   }

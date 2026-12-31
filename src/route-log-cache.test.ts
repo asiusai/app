@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { LogReader } from './log-reader/index.ts'
 import type { RouteBrowserFile } from './route-files.tsx'
 import { RouteLogCache } from './route-log-cache.ts'
-import { readRouteLogData, type RouteLogData } from './route-log-data.ts'
+import { readRouteLogBuffer, readRouteLogData, type RouteLogData } from './route-log-data.ts'
 import { routeLogEvents } from './route-log-events.ts'
 import { getRouteLogCache } from './route-log-loader.ts'
 import { demoPublicFiles } from './demo/public-files.ts'
@@ -117,6 +117,8 @@ test('playback projection preserves graphs, overlays, GPS and timing from the fu
     const { counts: _counts, samples: _samples, ...playback } = reference.log
     const { counts: _projectedCounts, samples: _projectedSamples, ...filtered } = projected.log
     expect(filtered).toEqual(playback)
+    const buffered = await readRouteLogBuffer(rlog, 0, full)
+    expect(buffered).toEqual(projected)
   }
 }, 120000)
 

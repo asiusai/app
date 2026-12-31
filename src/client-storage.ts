@@ -1,10 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import type { AppClient, AppClientState } from './app-client.ts'
 
-import { NativeClient } from './core/native-client.ts'
-import { WebAppClient } from './core/web-client.ts'
-import { loadWebIdentity } from './core/web-identity.ts'
-
 const CLIENT_STORAGE_KEY = 'asius-client-metadata'
 export const IDENTITY_RESET_STORAGE_KEY = 'asius-identity-reset'
 
@@ -69,7 +65,11 @@ export const loadClient = async (dependencies = defaultDependencies) => {
     clientGenerations.set(client, generation)
     return client
   }
-  if (dependencies.isNativePlatform()) return remember(await NativeClient.load())
+  if (dependencies.isNativePlatform()) {
+    const { NativeClient } = await import('./core/native-client.ts')
+    return remember(await NativeClient.load())
+  }
+  const [{ WebAppClient }, { loadWebIdentity }] = await Promise.all([import('./core/web-client.ts'), import('./core/web-identity.ts')])
   const identity = await loadWebIdentity(false, dependencies.identities)
   const client = remember(WebAppClient.fromIdentity(identity, metadata.publicKey === identity.publicKey ? metadata.peers : {}))
   await saveClientState(client, dependencies)
@@ -80,7 +80,9 @@ export const resetClientIdentity = (dependencies = defaultDependencies): Promise
   const operation = saveChain
     .catch(() => {})
     .then(async () => {
-      const client = dependencies.isNativePlatform() ? await NativeClient.load(true) : WebAppClient.fromIdentity(await loadWebIdentity(true, dependencies.identities))
+      const client = dependencies.isNativePlatform()
+        ? await (await import('./core/native-client.ts')).NativeClient.load(true)
+        : (await import('./core/web-client.ts')).WebAppClient.fromIdentity(await (await import('./core/web-identity.ts')).loadWebIdentity(true, dependencies.identities))
       await writeState(client.exportState(), dependencies)
       for (let index = dependencies.local.length - 1; index >= 0; index--) {
         const key = dependencies.local.key(index)

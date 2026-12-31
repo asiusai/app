@@ -88,7 +88,7 @@ const compactModel = (path: any): OpenpilotModel | undefined => {
 
 // LogReader exposes the generated schema's capitalized field names. Keep only
 // the values needed for playback, rather than retaining whole log messages.
-export async function inspectRouteLog(events: AsyncIterable<any>, signal?: AbortSignal, summaryOnly = false, inspect = false, full = true): Promise<RouteLog> {
+export function createRouteLogCollector(summaryOnly = false, inspect = false, full = true) {
   const result: RouteLog = { source: full ? 'rlog' : 'qlog', gps: [], telemetry: [], frames: [], stateFrames: [], origins: {}, counts: {}, samples: {}, truncated: false }
   let inspectedBytes = 0
   if (inspect) result.messages = {}
@@ -113,9 +113,9 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
   })
   const indexed = new Set<string>()
   let hasFullModel = false
-  try {
-    for await (const event of events) {
-      signal?.throwIfAborted()
+  let hasCounts = false
+
+  const add = (event: any) => {
       let kind: string | undefined
       for (const key in event) {
         if (key !== 'LogMonoTime' && key !== 'Valid') {
@@ -123,7 +123,8 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
           break
         }
       }
-      if (!kind) continue
+      if (!kind) return
+      hasCounts = true
       result.counts[kind] = (result.counts[kind] ?? 0) + 1
       if (!summaryOnly && !SKIP_SAMPLE_KINDS.has(kind) && !(kind in result.samples)) {
         const value = JSON.stringify(event[kind])
@@ -140,7 +141,7 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
           }
         }
       }
-      if (event.Valid === false) continue
+      if (event.Valid === false) return
       const timestamp = seconds(event.LogMonoTime)
       if (timestamp > 0) result.startTime ??= timestamp
       const gps = event.GpsLocationExternal ?? event.GpsLocation
@@ -242,7 +243,7 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
           })
         }
       }
-      if (summaryOnly) continue
+      if (summaryOnly) return
       if ((event.CarState || event.SelfdriveState || event.CarOutput || event.DriverMonitoringState) && (timestamp - lastBasicFrame >= 0.045 || event.SelfdriveState || event.DriverMonitoringState)) {
         lastBasicFrame = timestamp
         const frame = { time: timestamp, ...stateAt(timestamp) }
@@ -253,7 +254,7 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
         hasFullModel = true
         const model = event.ModelV2
         const time = seconds(model.TimestampEof) || timestamp
-        if (time - lastFrame < 0.045) continue
+        if (time - lastFrame < 0.045) return
         lastFrame = time
         const predictions = model.Meta?.DisengagePredictions
         const brake = numbers(predictions?.BrakeDisengageProbs)
@@ -268,19 +269,36 @@ export async function inspectRouteLog(events: AsyncIterable<any>, signal?: Abort
         const model = compactModel(event.DrivingModelData.Path)
         if (model) result.frames.push({ time: timestamp, ...stateAt(timestamp), model, compact: true })
       }
+  }
+
+  const finish = (truncated = false): RouteLog => {
+    result.truncated = truncated
+    if (hasFullModel) result.frames = result.frames.filter((frame) => !frame.compact)
+    sortByTimeIfNeeded(result.gps)
+    sortByTimeIfNeeded(result.telemetry)
+    sortByTimeIfNeeded(result.frames)
+    if (hasFullModel) result.frames = smoothModels(result.frames)
+    sortByTimeIfNeeded(result.stateFrames!)
+    return result
+  }
+
+  return { add, finish, hasEvents: () => hasCounts }
+}
+
+export async function inspectRouteLog(events: AsyncIterable<any>, signal?: AbortSignal, summaryOnly = false, inspect = false, full = true): Promise<RouteLog> {
+  const collector = createRouteLogCollector(summaryOnly, inspect, full)
+  let truncated = false
+  try {
+    for await (const event of events) {
+      signal?.throwIfAborted()
+      collector.add(event)
     }
   } catch (error) {
     signal?.throwIfAborted()
-    if (!Object.keys(result.counts).length) throw error
-    result.truncated = true
+    if (!collector.hasEvents()) throw error
+    truncated = true
   }
-  if (hasFullModel) result.frames = result.frames.filter((frame) => !frame.compact)
-  sortByTimeIfNeeded(result.gps)
-  sortByTimeIfNeeded(result.telemetry)
-  sortByTimeIfNeeded(result.frames)
-  if (hasFullModel) result.frames = smoothModels(result.frames)
-  sortByTimeIfNeeded(result.stateFrames!)
-  return result
+  return collector.finish(truncated)
 }
 
 export function routeLogFrame(log: RouteLog, camera: 'road' | 'wideRoad' | 'driver', time: number) {

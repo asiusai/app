@@ -1,10 +1,13 @@
 import { Capacitor } from '@capacitor/core'
-import { App } from '@capacitor/app'
-import { StatusBar, Style } from '@capacitor/status-bar'
-import { nativeLinkPath } from './native-link.ts'
 
 export const initCapacitor = async () => {
   if (!Capacitor.isNativePlatform()) return
+
+  const [{ App }, { StatusBar, Style }, { nativeLinkPath }] = await Promise.all([
+    import('@capacitor/app'),
+    import('@capacitor/status-bar'),
+    import('./native-link.ts'),
+  ])
 
   // Make status bar transparent and overlay content
   const updateStatusBar = () => StatusBar.setStyle({ style: document.documentElement.dataset.theme === 'light' ? Style.Light : Style.Dark })

@@ -268,6 +268,57 @@ class ChunkBuffer {
     return this.totalLength
   }
 
+  peekHeader(): { size: number; which: number } | null {
+    if (this.totalLength < 8) return null
+    const first = this.chunks[0]
+    const avail = first.length - this.offset
+    if (avail >= 8) {
+      const segmentCount = readUint32LE(first, this.offset) + 1
+      if (segmentCount < 1 || segmentCount > 512) return null
+      const paddedHeaderSize = (4 + segmentCount * 4 + 7) & ~7
+      if (avail >= paddedHeaderSize) {
+        const seg0Bytes = readUint32LE(first, this.offset + 4) * 8
+        let totalBodySize = seg0Bytes
+        for (let i = 1; i < segmentCount; i++) {
+          totalBodySize += readUint32LE(first, this.offset + 4 + i * 4) * 8
+        }
+        const size = paddedHeaderSize + totalBodySize
+        let which = -1
+        if (seg0Bytes >= 8 && avail >= paddedHeaderSize + 8) {
+          const dataStart = this.offset + paddedHeaderSize
+          const ptrLo = readUint32LE(first, dataStart)
+          const ptrHi = readUint32LE(first, dataStart + 4)
+          if ((ptrLo & 3) === 0 && (ptrLo !== 0 || ptrHi !== 0)) {
+            const structData = dataStart + 8 + (ptrLo >> 2) * 8
+            const dataWords = ptrHi & 0xffff
+            if (structData >= dataStart && structData + dataWords * 8 <= dataStart + seg0Bytes && structData + 10 <= first.length) {
+              which = dataWords >= 2 ? first[structData + 8] | (first[structData + 9] << 8) : 0
+            }
+          }
+        }
+        return { size, which }
+      }
+    }
+    const size = this.peekMessageSize()
+    return size === null ? null : { size, which: -1 }
+  }
+
+  skip(size: number): void {
+    let remaining = size
+    this.totalLength -= size
+    while (remaining > 0) {
+      const first = this.chunks[0]
+      const avail = first.length - this.offset
+      if (remaining < avail) {
+        this.offset += remaining
+        return
+      }
+      remaining -= avail
+      this.chunks.shift()
+      this.offset = 0
+    }
+  }
+
   peekMessageSize(): number | null {
     if (this.totalLength < 8) return null
     const first = this.chunks[0]
@@ -370,7 +421,71 @@ class ChunkBuffer {
   }
 }
 
-export async function* LogReader<T = any>(stream: ReadableStream<Uint8Array>, project: (event: Log.Event) => T | undefined = toJSON): AsyncGenerator<T, void, unknown> {
+export async function forEachLogEvent(
+  bytes: Uint8Array,
+  onEvent: (event: Log.Event) => void,
+  shouldRead?: (which: number) => boolean,
+): Promise<void> {
+  if (bytes.byteLength === 0) return
+  const isBz2 = bytes.byteLength >= 3 && bytes[0] === BZ2_MAGIC[0] && bytes[1] === BZ2_MAGIC[1] && bytes[2] === BZ2_MAGIC[2]
+  if (isBz2) {
+    for await (const _ of LogReader(
+      new Blob([bytes as Uint8Array<ArrayBuffer>]).stream(),
+      (event) => {
+        onEvent(event)
+        return undefined
+      },
+      shouldRead,
+    )) {
+      // Consumed synchronously in project callback.
+    }
+    return
+  }
+
+  const buffer = new ChunkBuffer()
+  const drain = () => {
+    while (true) {
+      const header = shouldRead ? buffer.peekHeader() : null
+      const msgSize = header ? header.size : buffer.peekMessageSize()
+      if (!msgSize || buffer.length < msgSize) break
+      if (header && header.which !== -1 && !shouldRead!(header.which)) {
+        buffer.skip(msgSize)
+        continue
+      }
+      const msgBytes = buffer.read(msgSize)
+      if (!msgBytes) throw new Error('Unexpected buffer underflow')
+      const message = new capnp.Message(msgBytes, false)
+      onEvent(message.getRoot(Log.Event))
+    }
+  }
+
+  const isZstd = bytes.byteLength >= 4 && bytes[0] === ZSTD_MAGIC[0] && bytes[1] === ZSTD_MAGIC[1] && bytes[2] === ZSTD_MAGIC[2] && bytes[3] === ZSTD_MAGIC[3]
+  if (isZstd) {
+    let truncated: Error | undefined
+    const decompressor = new Decompress((chunk) => {
+      buffer.add(chunk)
+      drain()
+    })
+    try {
+      decompressor.push(bytes, true)
+    } catch (error) {
+      if (!(error instanceof Error) || (error as Error & { code?: number }).code !== 5) throw error
+      truncated = error
+    }
+    drain()
+    if (truncated) throw truncated
+    return
+  }
+
+  buffer.add(bytes)
+  drain()
+}
+
+export async function* LogReader<T = any>(
+  stream: ReadableStream<Uint8Array>,
+  project: (event: Log.Event) => T | undefined = toJSON,
+  shouldRead?: (which: number) => boolean,
+): AsyncGenerator<T, void, unknown> {
   let truncated: Error | undefined
   stream = await getSmartLogStream(stream, (error) => {
     truncated = error
@@ -386,8 +501,14 @@ export async function* LogReader<T = any>(stream: ReadableStream<Uint8Array>, pr
 
       // Process loop
       while (true) {
-        const msgSize = buffer.peekMessageSize()
+        const header = shouldRead ? buffer.peekHeader() : null
+        const msgSize = header ? header.size : buffer.peekMessageSize()
         if (!msgSize || buffer.length < msgSize) break
+
+        if (header && header.which !== -1 && !shouldRead!(header.which)) {
+          buffer.skip(msgSize)
+          continue
+        }
 
         // We have the full message!
         const msgBytes = buffer.read(msgSize)
