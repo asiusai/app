@@ -13,6 +13,7 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.webrtc.*
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -37,10 +38,59 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** Decoded frames are textures in this context. The renderer shares it. */
     val egl: EglBase = EglBase.create()
-    private var factory: PeerConnectionFactory? = null
-    private var connection: PeerConnection? = null
-    private var channel: DataChannel? = null
-    private var closed = false
+    private class Resources {
+        private val lock = Any()
+        private val disposedSignal = CountDownLatch(1)
+        private var disposed = false
+        private var factoryValue: PeerConnectionFactory? = null
+        private var connectionValue: PeerConnection? = null
+        private var channelValue: DataChannel? = null
+
+        val connection get() = synchronized(lock) { connectionValue }
+        val channel get() = synchronized(lock) { channelValue }
+        fun setFactory(value: PeerConnectionFactory) = synchronized(lock) {
+            if (disposed) false else { factoryValue = value; true }
+        }
+        fun setConnection(value: PeerConnection) = synchronized(lock) {
+            if (disposed) false else { connectionValue = value; true }
+        }
+        fun setChannel(value: DataChannel) = synchronized(lock) {
+            if (disposed) false else { channelValue = value; true }
+        }
+        fun dispose(egl: EglBase? = null) {
+            val owned = synchronized(lock) {
+                if (disposed) null else {
+                    disposed = true
+                    Triple(channelValue, connectionValue, factoryValue).also {
+                        channelValue = null; connectionValue = null; factoryValue = null
+                    }
+                }
+            }
+            if (owned == null) {
+                if (egl != null) Thread {
+                    try { disposedSignal.await() } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+                    finally { egl.release() }
+                }.start()
+                return
+            }
+            Thread {
+                try {
+                    runCatching { owned.first?.unregisterObserver() }
+                    runCatching { owned.first?.dispose() }
+                    runCatching { owned.second?.close() }
+                    runCatching { owned.second?.dispose() }
+                    runCatching { owned.third?.dispose() }
+                } finally {
+                    disposedSignal.countDown()
+                    egl?.release()
+                }
+            }.start()
+        }
+    }
+    @Volatile private var generation = 0L
+    private var startJob: Job? = null
+    private var resources: Resources? = null
+    @Volatile private var closed = false
     @Volatile private var receiving = false
     /** The renderer for the current car surface, if any. */
     @Volatile var sink: VideoSink? = null
@@ -57,13 +107,20 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
     private var switchedAt = 0L
     private var retryAttempts = 0
     private val retry = Runnable { if (!closed) restart() }
-    private val forward = VideoSink { frame ->
+    private val forward = videoSink(null, null)
+
+    private fun isCurrent(currentGen: Long) = !closed && generation == currentGen
+
+    private fun videoSink(currentGen: Long?, owner: Resources?) = VideoSink { frame ->
+        if (currentGen != null && !isCurrent(currentGen)) { owner?.dispose(); return@VideoSink }
         lastFrameAt = SystemClock.elapsedRealtime()
-        if (!receiving) { receiving = true; retryAttempts = 0; report(null) }
+        if (!receiving) { receiving = true; retryAttempts = 0; report(null, currentGen) }
         sink?.onFrame(frame)
     }
 
-    private fun report(message: String?) = main.post { if (!closed) { status = message; onChange() } }
+    private fun report(message: String?, currentGen: Long? = null) = main.post {
+        if (!closed && (currentGen == null || generation == currentGen)) { status = message; onChange() }
+    }
 
     private fun scheduleRetry() {
         if (closed) return
@@ -72,17 +129,22 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
     }
 
     fun start() {
+        if (closed) return
         testSource?.let { it(this); return }
         main.removeCallbacks(retry)
-        scope.launch {
+        val currentGen = generation
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val created = Resources()
+            var promoted = false
             try {
                 val network = context.getSystemService(ConnectivityManager::class.java)
                 val online = network.getNetworkCapabilities(network.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
                 val servers = LiveVideoSignal.iceServers(session.call(peer, "prepareLive", JSONObject().put("phoneOnline", online), CarLiveVideoPolicy.PREPARE_LIVE_TIMEOUT_MS))
-                if (closed) return@launch
+                if (!isCurrent(currentGen)) return@launch
                 initialize(context)
                 val factory = PeerConnectionFactory.builder().setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
-                this@CarLiveVideo.factory = factory
+                if (!created.setFactory(factory)) { factory.dispose(); return@launch }
+                if (!isCurrent(currentGen)) return@launch
                 val config = PeerConnection.RTCConfiguration(servers.map { server ->
                     PeerConnection.IceServer.builder(server.urls).apply { server.username?.let { setUsername(it) }; server.credential?.let { setPassword(it) } }.createIceServer()
                 }).apply {
@@ -91,33 +153,47 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
                 }
                 val relay = servers.any { server -> server.urls.any { it.startsWith("turn:") || it.startsWith("turns:") } }
                 val gathered = CompletableDeferred<Unit>()
-                val pc = factory.createPeerConnection(config, observer(gathered, relay)) ?: error("Could not create the camera connection")
-                connection = pc
-                channel = pc.createDataChannel("data", DataChannel.Init().apply { ordered = true }).also { it.registerObserver(channelObserver(it)) }
+                val pc = factory.createPeerConnection(config, observer(gathered, relay, currentGen, created)) ?: error("Could not create the camera connection")
+                if (!created.setConnection(pc)) { pc.close(); pc.dispose(); return@launch }
+                if (!isCurrent(currentGen)) return@launch
+                val dataChannel = pc.createDataChannel("data", DataChannel.Init().apply { ordered = true })
+                if (!created.setChannel(dataChannel)) { dataChannel.dispose(); return@launch }
+                dataChannel.registerObserver(channelObserver(dataChannel, currentGen, created))
                 val transceiver = pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY))
                 factory.getRtpReceiverCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO).codecs
                     .filter { it.mimeType.equals("video/H264", ignoreCase = true) }.takeIf { it.isNotEmpty() }?.let { transceiver.setCodecPreferences(it) }
-                val offer = createDescription { pc.createOffer(it, MediaConstraints()) }
-                setDescription { pc.setLocalDescription(it, offer) }
+                if (!isCurrent(currentGen)) return@launch
+                resources = created
+                promoted = true
+                val offer = createDescription(currentGen, created) { pc.createOffer(it, MediaConstraints()) }
+                if (!isCurrent(currentGen)) return@launch
+                setDescription(currentGen, created) { pc.setLocalDescription(it, offer) }
                 // Offers go out once, without trickle ICE. Slow cellular TURN allocations must finish first.
                 withTimeoutOrNull(if (relay) 8000 else 1500) { gathered.await() }
-                if (closed) return@launch
+                if (!isCurrent(currentGen)) return@launch
                 val local = pc.localDescription?.description ?: error("Missing video offer")
                 val answer = LiveVideoSignal.answer(session.call(peer, "startStream", LiveVideoSignal.offer(local, CAMERAS[camera]), 40000))
-                if (closed) return@launch
-                setDescription { pc.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer)) }
+                if (!isCurrent(currentGen)) return@launch
+                setDescription(currentGen, created) { pc.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer)) }
+                if (!isCurrent(currentGen)) return@launch
                 answeredAt = SystemClock.elapsedRealtime()
                 main.removeCallbacks(watchdog); main.postDelayed(watchdog, 1000)
-                if (!receiving) report("Waiting for camera video")
+                if (!receiving) report("Waiting for camera video", currentGen)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (!isCurrent(currentGen)) { created.dispose(); return@launch }
                 val message = e.message ?: "Camera unavailable"
-                report(message)
+                report(message, currentGen)
                 disconnect(clearFrame = true)
                 if (CarLiveVideoPolicy.isRetryableError(message)) scheduleRetry()
+            } finally {
+                if (!promoted) created.dispose()
+                if (startJob === currentCoroutineContext()[Job]) startJob = null
             }
         }
+        startJob = job
+        job.start()
     }
 
     fun selectCamera(index: Int) {
@@ -133,7 +209,7 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
      * again after 2.5 s and asks for the new camera directly.
      */
     private val watchdog: Runnable = Runnable {
-        if (closed || connection == null || answeredAt == 0L) return@Runnable
+        if (closed || resources?.connection == null || answeredAt == 0L) return@Runnable
         val now = SystemClock.elapsedRealtime()
         val switching = switchedAt > answeredAt && lastFrameAt < switchedAt + 500
         val since = maxOf(lastFrameAt, answeredAt, switchedAt)
@@ -146,64 +222,89 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
 
     private fun restart() {
         disconnect()
-        report("Connecting camera")
+        report("Connecting camera", generation)
         start()
     }
 
     private fun sendCamera() {
-        val channel = channel?.takeIf { it.state() == DataChannel.State.OPEN } ?: return
+        val channel = resources?.channel?.takeIf { it.state() == DataChannel.State.OPEN } ?: return
         channel.send(DataChannel.Buffer(ByteBuffer.wrap(LiveVideoSignal.cameraSwitch(CAMERAS[camera]).toByteArray()), false))
     }
 
     /** The lane overlay needs the device's model and calibration, sent on request over the data channel. */
     private fun requestState() {
         main.removeCallbacks(requestState); main.removeCallbacks(stateTimeout)
-        val channel = channel?.takeIf { it.state() == DataChannel.State.OPEN } ?: return
+        val channel = resources?.channel?.takeIf { it.state() == DataChannel.State.OPEN } ?: return
         if (closed) return
         stateRequest++
         channel.send(DataChannel.Buffer(ByteBuffer.wrap(JSONObject().put("type", "inCarState").put("id", stateRequest).toString().toByteArray()), false))
         main.postDelayed(stateTimeout, 2000)
     }
 
-    private fun observer(gathered: CompletableDeferred<Unit>, relay: Boolean) = object : PeerConnection.Observer {
-        override fun onSignalingChange(state: PeerConnection.SignalingState) {}
-        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {}
-        override fun onIceConnectionReceivingChange(receiving: Boolean) {}
-        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) { if (state == PeerConnection.IceGatheringState.COMPLETE) gathered.complete(Unit) }
+    private fun observer(gathered: CompletableDeferred<Unit>, relay: Boolean, currentGen: Long, owner: Resources) = object : PeerConnection.Observer {
+        override fun onSignalingChange(state: PeerConnection.SignalingState) { if (!isCurrent(currentGen)) owner.dispose() }
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) { if (!isCurrent(currentGen)) owner.dispose() }
+        override fun onIceConnectionReceivingChange(receiving: Boolean) { if (!isCurrent(currentGen)) owner.dispose() }
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
+            if (!isCurrent(currentGen)) { owner.dispose(); return }
+            if (state == PeerConnection.IceGatheringState.COMPLETE) gathered.complete(Unit)
+        }
         override fun onIceCandidate(candidate: IceCandidate) {
+            if (!isCurrent(currentGen)) { owner.dispose(); return }
             if (candidate.sdp.contains(" typ relay") || (!relay && candidate.sdp.contains(" typ srflx"))) gathered.complete(Unit)
         }
-        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
-        override fun onAddStream(stream: MediaStream) {}
-        override fun onRemoveStream(stream: MediaStream) {}
-        override fun onDataChannel(channel: DataChannel) {}
-        override fun onRenegotiationNeeded() {}
-        override fun onTrack(transceiver: RtpTransceiver) { (transceiver.receiver.track() as? VideoTrack)?.addSink(forward) }
+        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) { if (!isCurrent(currentGen)) owner.dispose() }
+        override fun onAddStream(stream: MediaStream) { if (!isCurrent(currentGen)) owner.dispose() }
+        override fun onRemoveStream(stream: MediaStream) { if (!isCurrent(currentGen)) owner.dispose() }
+        override fun onDataChannel(channel: DataChannel) { if (!isCurrent(currentGen)) owner.dispose() }
+        override fun onRenegotiationNeeded() { if (!isCurrent(currentGen)) owner.dispose() }
+        override fun onTrack(transceiver: RtpTransceiver) {
+            if (!isCurrent(currentGen)) { owner.dispose(); return }
+            (transceiver.receiver.track() as? VideoTrack)?.addSink(videoSink(currentGen, owner))
+        }
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
+            if (!isCurrent(currentGen)) { owner.dispose(); return }
             when (state) {
-                PeerConnection.PeerConnectionState.DISCONNECTED -> report("Reconnecting camera")
+                PeerConnection.PeerConnectionState.DISCONNECTED -> report("Reconnecting camera", currentGen)
                 PeerConnection.PeerConnectionState.FAILED -> {
-                    report("Camera connection failed")
-                    main.post { disconnect(clearFrame = true); scheduleRetry() }
+                    report("Camera connection failed", currentGen)
+                    main.post {
+                        if (!isCurrent(currentGen)) { owner.dispose(); return@post }
+                        disconnect(clearFrame = true); scheduleRetry()
+                    }
                 }
-                PeerConnection.PeerConnectionState.CONNECTED -> if (receiving) report(null)
+                PeerConnection.PeerConnectionState.CONNECTED -> if (receiving) report(null, currentGen)
                 else -> {}
             }
         }
     }
 
-    private fun channelObserver(channel: DataChannel) = object : DataChannel.Observer {
-        override fun onBufferedAmountChange(previous: Long) {}
-        override fun onStateChange() { if (channel.state() == DataChannel.State.OPEN) main.post { sendCamera(); requestState() } }
+    private fun channelObserver(channel: DataChannel, currentGen: Long, owner: Resources) = object : DataChannel.Observer {
+        override fun onBufferedAmountChange(previous: Long) { if (!isCurrent(currentGen)) owner.dispose() }
+        override fun onStateChange() {
+            if (!isCurrent(currentGen)) { owner.dispose(); return }
+            if (channel.state() == DataChannel.State.OPEN) main.post {
+                if (!isCurrent(currentGen)) { owner.dispose(); return@post }
+                sendCamera(); requestState()
+            }
+        }
         override fun onMessage(buffer: DataChannel.Buffer) {
+            if (!isCurrent(currentGen)) { owner.dispose(); return }
             if (buffer.binary) return
             val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
             val message = runCatching { JSONObject(String(bytes)) }.getOrNull() ?: return
             when (message.optString("type")) {
-                "disconnect" -> { report(message.optString("data").ifBlank { "Camera stopped" }); main.post { disconnect() } }
+                "disconnect" -> {
+                    report(message.optString("data").ifBlank { "Camera stopped" }, currentGen)
+                    main.post {
+                        if (!isCurrent(currentGen)) { owner.dispose(); return@post }
+                        disconnect()
+                    }
+                }
                 // As in the app: ask again 100 ms after each answer; an answer older than 2 s does not count.
                 "inCarState" -> main.post {
-                    if (closed || message.optInt("id") != stateRequest) return@post
+                    if (!isCurrent(currentGen)) { owner.dispose(); return@post }
+                    if (message.optInt("id") != stateRequest) return@post
                     state = message.optJSONObject("state")
                     main.removeCallbacks(stateTimeout); main.removeCallbacks(requestState); main.postDelayed(requestState, 100)
                     onChange()
@@ -212,36 +313,45 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
         }
     }
 
-    private suspend fun createDescription(start: (SdpObserver) -> Unit): SessionDescription = suspendCancellableCoroutine { continuation ->
+    private suspend fun createDescription(currentGen: Long, owner: Resources, start: (SdpObserver) -> Unit): SessionDescription = suspendCancellableCoroutine { continuation ->
         start(object : SdpObserver {
-            override fun onCreateSuccess(description: SessionDescription) { if (continuation.isActive) continuation.resume(description) }
-            override fun onCreateFailure(error: String?) { if (continuation.isActive) continuation.resumeWithException(IllegalStateException(error ?: "Could not create the video offer")) }
-            override fun onSetSuccess() {}
-            override fun onSetFailure(error: String?) {}
+            override fun onCreateSuccess(description: SessionDescription) {
+                if (!isCurrent(currentGen)) { owner.dispose(); return }
+                if (continuation.isActive) continuation.resume(description)
+            }
+            override fun onCreateFailure(error: String?) {
+                if (!isCurrent(currentGen)) { owner.dispose(); return }
+                if (continuation.isActive) continuation.resumeWithException(IllegalStateException(error ?: "Could not create the video offer"))
+            }
+            override fun onSetSuccess() { if (!isCurrent(currentGen)) owner.dispose() }
+            override fun onSetFailure(error: String?) { if (!isCurrent(currentGen)) owner.dispose() }
         })
     }
-    private suspend fun setDescription(start: (SdpObserver) -> Unit): Unit = suspendCancellableCoroutine { continuation ->
+    private suspend fun setDescription(currentGen: Long, owner: Resources, start: (SdpObserver) -> Unit): Unit = suspendCancellableCoroutine { continuation ->
         start(object : SdpObserver {
-            override fun onCreateSuccess(description: SessionDescription) {}
-            override fun onCreateFailure(error: String?) {}
-            override fun onSetSuccess() { if (continuation.isActive) continuation.resume(Unit) }
-            override fun onSetFailure(error: String?) { if (continuation.isActive) continuation.resumeWithException(IllegalStateException(error ?: "Invalid video description")) }
+            override fun onCreateSuccess(description: SessionDescription) { if (!isCurrent(currentGen)) owner.dispose() }
+            override fun onCreateFailure(error: String?) { if (!isCurrent(currentGen)) owner.dispose() }
+            override fun onSetSuccess() {
+                if (!isCurrent(currentGen)) { owner.dispose(); return }
+                if (continuation.isActive) continuation.resume(Unit)
+            }
+            override fun onSetFailure(error: String?) {
+                if (!isCurrent(currentGen)) { owner.dispose(); return }
+                if (continuation.isActive) continuation.resumeWithException(IllegalStateException(error ?: "Invalid video description"))
+            }
         })
     }
 
     /** Stop the stream. The status stays for the driving display. */
     private fun disconnect(releaseEgl: Boolean = false, clearFrame: Boolean = false) {
-        val pc = connection; val channel = channel; val factory = factory
-        connection = null; this.channel = null; this.factory = null; receiving = false; state = null; answeredAt = 0L
+        generation++
+        startJob?.cancel(); startJob = null
+        val old = resources; resources = null
+        receiving = false; state = null; answeredAt = 0L
         main.removeCallbacks(requestState); main.removeCallbacks(stateTimeout); main.removeCallbacks(watchdog)
         if (clearFrame) (sink as? CarVideoRenderer)?.clearFrame()
-        // Closing waits for WebRTC threads. Keep it off the main thread.
-        Thread {
-            channel?.unregisterObserver(); channel?.dispose()
-            pc?.close(); pc?.dispose()
-            factory?.dispose()
-            if (releaseEgl) egl.release()
-        }.start()
+        old?.dispose(if (releaseEgl) egl else null)
+        if (releaseEgl && old == null) Thread { egl.release() }.start()
     }
 
     /** End the stream. Release the renderer that shares [egl] first. */

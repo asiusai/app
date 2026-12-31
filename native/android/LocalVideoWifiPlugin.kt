@@ -56,8 +56,14 @@ class LocalVideoWifiPlugin : Plugin() {
     } }
 
     @PermissionCallback private fun wifiPermission(call: PluginCall) {
-        if (getPermissionState("nearbyWifi") != PermissionState.GRANTED) { handler.post { if (pending === call) release("Allow Nearby Wi-Fi permission to view local video.") }; return }
+        if (getPermissionState("nearbyWifi") != PermissionState.GRANTED) {
+            handler.post {
+                if (pending === call && call.getString("session") == session) release("Allow Nearby Wi-Fi permission to view local video.")
+            }
+            return
+        }
         handler.post {
+            if (pending !== call || call.getString("session") != session) return@post
             try {
                 check(call.getString("session") !in cancelled) { "Local video closed" }
                 check(callback == null) { "A local video Wi-Fi connection is already open" }
@@ -68,8 +74,6 @@ class LocalVideoWifiPlugin : Plugin() {
                 val specifier = WifiNetworkSpecifier.Builder().setSsid(ssid).setWpa2Passphrase(password).build()
                 val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                     .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).setNetworkSpecifier(specifier).build()
-                session = id
-                pending = call
                 val listener = object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
                         context.getSystemService(ConnectivityManager::class.java)?.getLinkProperties(network)?.let { onLinkPropertiesChanged(network, it) }

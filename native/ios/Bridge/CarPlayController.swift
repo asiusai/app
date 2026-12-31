@@ -48,6 +48,7 @@ import MapKit
     private var settingsSignature = ""
     private var panTranslation = CGPoint.zero
     private var lastUpdateSnapshot: UpdateSnapshot?
+    private var lifecycleGeneration: UInt64 = 0
 
     func connect(scene: String, controller: CPInterfaceController, window: CPWindow) {
         self.controller = controller
@@ -132,8 +133,19 @@ import MapKit
             operationTask?.cancel()
         }
         if maps.isEmpty {
+            lifecycleGeneration += 1
             loop?.cancel(); loop = nil; routeTask?.cancel(); routeTask = nil
-            route = []; routeKey = ""; lastAlert = ""
+            searchTask?.cancel(); searchTask = nil
+            operationTask?.cancel(); operationTask = nil
+            stopTask?.cancel(); stopTask = nil
+            stopGuidance()
+            controller = nil; mapTemplate = nil; settingsTemplate = nil; settingsSignature = ""
+            startupAlert = nil
+            cancellation = CarNavigationCancellation()
+            busy = false
+            state = CarNavigationState(event: nil)
+            peer = ""
+            route = []; routeKey = ""; routeError = ""; lastAlert = ""
             lastUpdateSnapshot = nil
         }
     }
@@ -371,10 +383,15 @@ import MapKit
         let selected = peer
         cancellation.cancel(peer: selected, destination: state.destination)
         operationTask?.cancel()
+        let generation = lifecycleGeneration
         // Cancellation must not wait for a search or settings request.
         stopTask = Task { [weak self] in
             guard let self else { return }
-            defer { stopTask = nil; settingsSignature = ""; update() }
+            defer {
+                if lifecycleGeneration == generation {
+                    stopTask = nil; settingsSignature = ""; update()
+                }
+            }
             do { try await search.stop(peer: selected) }
             catch {
                 if peer == selected { showMessage("Route cancellation failed", "Guidance stopped here. The device could not confirm cancellation. Try again.") }
@@ -397,8 +414,13 @@ import MapKit
     private func operation(_ body: @escaping () async throws -> Void) {
         guard !busy, stopTask == nil else { return }
         busy = true
+        let generation = lifecycleGeneration
         operationTask = Task {
-            defer { operationTask = nil; busy = false; update() }
+            defer {
+                if lifecycleGeneration == generation {
+                    operationTask = nil; busy = false; update()
+                }
+            }
             do { try await body() }
             catch is CancellationError {}
             catch { showMessage("Asius", error.localizedDescription) }
