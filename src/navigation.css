@@ -629,6 +629,7 @@
   z-index: 5;
   pointer-events: none;
 }
+.navigation-live .home-stage,
 .navigation-home .device-camera-pane {
-  touch-action: pan-x pinch-zoom;
+  touch-action: none;
 }

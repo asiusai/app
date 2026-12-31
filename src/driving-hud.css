@@ -82,7 +82,7 @@
   color: #fff;
   font-size: 13px;
   font-weight: 650;
-  touch-action: pan-x pinch-zoom;
+  touch-action: none;
 }
 .home-camera-pill > span {
   position: relative;
