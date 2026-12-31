@@ -90,7 +90,7 @@ public struct CarNotice: Equatable {
 }
 
 /// Device data is authoritative. Never replace a device route with a phone-calculated route.
-public struct CarNavigationState {
+public struct CarNavigationState: Equatable {
     public let fresh: Bool
     public let started: Bool?
     public let position: NavigationPoint?

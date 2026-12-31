@@ -58,6 +58,8 @@ class CarMap(
     private var video: CarLiveVideo? = null
     private var modelState: org.json.JSONObject? = null
     private var modelCamera = -1
+    private var previewCoordinates: List<NavPoint>? = null
+    private var previewPoints: List<Point> = emptyList()
     private var zoomOffset = 0.0
     private var videoRenderer: CarVideoRenderer? = null
     private var ready = false
@@ -116,6 +118,7 @@ class CarMap(
         val uri = CarTheme.mapStyle(darkMode)
         styleUri = uri; ready = false
         routePoints = null; routePreview = null; routeProgress = -1.0; destinationKey = ""
+        previewCoordinates = null; previewPoints = emptyList()
         mapSurface.mapboxMap.loadStyle(uri) { style ->
             if (renderer !== mapSurface || released || styleUri != uri) return@loadStyle
             // These styles default to the globe, and Mapbox cannot fit a route preview on the globe.
@@ -221,7 +224,7 @@ class CarMap(
                 val left = area.left.toDouble(); val right = (width - area.right).toDouble(); val bottom = (height - area.bottom).toDouble()
                 // The whole route in the visible area. The callback waits until the map knows its size.
                 // Mapbox adds the camera padding to the fit padding, so the follow padding must not stay.
-                if (preview) map.cameraForCoordinates(route.map { Point.fromLngLat(it.longitude, it.latitude) }, CameraOptions.Builder().bearing(0.0).pitch(0.0).padding(EdgeInsets(0.0, 0.0, 0.0, 0.0)).build(),
+                if (preview) map.cameraForCoordinates(mapPoints(route), CameraOptions.Builder().bearing(0.0).pitch(0.0).padding(EdgeInsets(0.0, 0.0, 0.0, 0.0)).build(),
                     EdgeInsets(area.top + 48.0, left + 48.0, bottom + 48.0, right + 48.0), 16.5, null) { camera -> if (renderer === mapSurface && following) move(camera) }
                 // As in Google Maps: the car in the middle of the free map right of the host's cards, and while guiding, low in it to show more road ahead.
                 else move(CameraOptions.Builder().center(Point.fromLngLat(position.longitude, position.latitude)).bearing(position.heading ?: 0.0)
@@ -263,6 +266,14 @@ class CarMap(
             map.setStyleLayerProperty("asius-route-ahead", "line-trim-offset", value("[0,${progress.coerceIn(0.0, 1.0)}]"))
         }
     }
+    /** Keep Mapbox Point allocations stable across camera-only updates for this route. */
+    private fun mapPoints(coordinates: List<NavPoint>): List<Point> {
+        if (coordinates !== previewCoordinates) {
+            previewCoordinates = coordinates
+            previewPoints = coordinates.map { Point.fromLngLat(it.longitude, it.latitude) }
+        }
+        return previewPoints
+    }
     private fun point(position: NavPoint, properties: JSONObject) = JSONObject().put("type", "Feature").put("properties", properties)
         .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray(listOf(position.longitude, position.latitude))))
     /** Lane lines over the road and wide video, as in the app's live view, from the stream's latest inCarState. */
@@ -293,6 +304,8 @@ class CarMap(
         val key = "$state:$width:$height:$density:$area"
         if (key == hudKey) return
         hudKey = key
+        // Keep this bitmap fresh. CarVideoRenderer.setOverlay queues it to the GL thread,
+        // which reads it later during texture upload, so mutating a reused bitmap can race.
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         hudPainter.draw(Canvas(bitmap), state, width, height, area, density)
         videoRenderer?.let { it.setOverlay(bitmap); return }
@@ -341,6 +354,7 @@ class CarMap(
         ready = false; positionAnimation?.cancel(); followTask?.cancel()
         renderer?.apply { camera.cancelAllAnimators(emptyList()); onStop(); surfaceDestroyed(); onDestroy() }; renderer = null
         hud = null; hudKey = ""; routePoints = null; routePreview = null; route = null; routeProgress = -1.0; destinationKey = ""
+        previewCoordinates = null; previewPoints = emptyList()
         cameraUpdates.reset(); cameraInitialized = false; styleUri = null
     }
     private fun destroySurface() {

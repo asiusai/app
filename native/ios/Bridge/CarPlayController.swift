@@ -3,6 +3,17 @@ import CarPlay
 import MapKit
 
 @MainActor final class CarPlayController: NSObject, CPMapTemplateDelegate, CPSearchTemplateDelegate {
+    private struct UpdateSnapshot: Equatable {
+        let peer: String
+        let state: CarNavigationState
+        let route: [NavigationPoint]
+        let routeKey: String
+        let routeError: String
+        let label: String
+        let busy: Bool
+        let stopping: Bool
+    }
+
     static let shared = CarPlayController()
     private let runtime = AsiusRuntime.shared
     private var session: DeviceSession { runtime.session }
@@ -36,6 +47,7 @@ import MapKit
     private var settingsTemplate: CPListTemplate?
     private var settingsSignature = ""
     private var panTranslation = CGPoint.zero
+    private var lastUpdateSnapshot: UpdateSnapshot?
 
     func connect(scene: String, controller: CPInterfaceController, window: CPWindow) {
         self.controller = controller
@@ -71,6 +83,7 @@ import MapKit
         start(scene)
     }
     private func start(_ scene: String) {
+        lastUpdateSnapshot = nil
         runtime.setCarPlayActive(scene, active: true)
         if loop == nil {
             loop = Task { [weak self] in
@@ -121,6 +134,7 @@ import MapKit
         if maps.isEmpty {
             loop?.cancel(); loop = nil; routeTask?.cancel(); routeTask = nil
             route = []; routeKey = ""; lastAlert = ""
+            lastUpdateSnapshot = nil
         }
     }
     private func update() {
@@ -142,6 +156,19 @@ import MapKit
             if !cancelled, let revision = state.routeRevision { receiveRoute(key: key, peer: peer, revision: revision) }
         }
         let loadedRouteKey = route.isEmpty ? "" : routeKey
+        let label = ((snapshot["peers"] as? [String: SessionObject])?[peer]?["label"] as? String) ?? "Select a device on iPhone"
+        let updateSnapshot = UpdateSnapshot(
+            peer: peer,
+            state: state,
+            route: route,
+            routeKey: loadedRouteKey,
+            routeError: routeError,
+            label: label,
+            busy: busy,
+            stopping: stopTask != nil
+        )
+        guard updateSnapshot != lastUpdateSnapshot else { return }
+        lastUpdateSnapshot = updateSnapshot
         for map in maps.values { map.update(state, route: route, routeKey: loadedRouteKey) }
         if cancelled { stopGuidance() } else { updateGuidance() }
         if let notice = state.notice, notice.urgent, notice.key != lastAlert, let mapTemplate {

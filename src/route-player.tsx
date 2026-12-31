@@ -113,6 +113,8 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
   const settings = useRef<HTMLDivElement>(null)
   const settingsMenu = useRef<HTMLDivElement>(null)
   const position = useRef(initialTime)
+  const onTimeRef = useRef(onTime)
+  onTimeRef.current = onTime
   // While the clock reloads, ignore its time until it reaches the saved position.
   const restoring = useRef(false)
   const settled = useCallback((element: HTMLVideoElement) => {
@@ -268,6 +270,9 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
     if (mainCamera?.kind !== 'driver') returnCamera.current = mainCamera?.name
     showCamera(cabin.name)
   }
+  const toggleCabinRef = useRef(toggleCabin)
+  toggleCabinRef.current = toggleCabin
+  const onToggleCabin = useCallback(() => toggleCabinRef.current(), [])
   const baseSegment = camera?.files[0]?.segment ?? 0
   const bounds = clipBounds(clip, baseSegment * 60, duration)
   const segment = baseSegment + Math.floor(time / 60)
@@ -356,6 +361,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
     if (video.current && duration > 0) {
       const target = Math.min(Math.max(bounds.start - baseSegment * 60, seconds), bounds.end - baseSegment * 60)
       video.current.currentTime = target
+      position.current = target
       setTime(target)
       onTime?.(target + baseSegment * 60)
     }
@@ -419,17 +425,28 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
   }, [])
   const repeat = (element: HTMLVideoElement) => {
     element.currentTime = bounds.start - baseSegment * 60
+    position.current = element.currentTime
     setTime(element.currentTime)
     onTime?.(element.currentTime + baseSegment * 60)
     void element.play().catch((error) => setError(error.message))
   }
   useEffect(() => {
     if (!playing) return
-    const timer = setInterval(() => {
-      if (video.current && settled(video.current)) setTime(video.current.currentTime)
-    }, 50)
-    return () => clearInterval(timer)
-  }, [playing, settled])
+    let request = 0
+    let lastTime = position.current
+    const tick = () => {
+      const element = video.current
+      if (element && !element.paused && settled(element) && Math.abs(element.currentTime - lastTime) >= 0.05) {
+        lastTime = element.currentTime
+        position.current = lastTime
+        setTime(lastTime)
+        onTimeRef.current?.(lastTime + baseSegment * 60)
+      }
+      if (playingRef.current) request = window.requestAnimationFrame(tick)
+    }
+    request = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(request)
+  }, [playing, settled, baseSegment])
   const frame = camera ? routeOverlayFrame(log, activeCamera!, time + baseSegment * 60, summary) : undefined
   // The map inset handles its own drags and double taps.
   const showMainMap = mainMap && journey.gps.length > 0
@@ -576,7 +593,11 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
                         if (loop) repeat(element)
                         else element.pause()
                       }
+                      // The animation-frame ticker owns updates during playback.
+                      if (!element.paused) return
                       if (!settled(element)) return
+                      if (Math.abs(element.currentTime - position.current) < 0.001) return
+                      position.current = element.currentTime
                       setTime(element.currentTime)
                       onTime?.(element.currentTime + baseSegment * 60)
                     }}
@@ -611,7 +632,7 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
                       height={mainSize.height}
                       telemetryLoaded={!!log}
                       roadGraphics={!showMainMap}
-                      driverCamera={cabin ? { active: !showMainMap && mainCamera?.kind === 'driver', onToggle: toggleCabin } : undefined}
+                       driverCamera={cabin ? { active: !showMainMap && mainCamera?.kind === 'driver', onToggle: onToggleCabin } : undefined}
                     />
                   ) : null}
                   {seekHint ? (
@@ -831,7 +852,10 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
                     onClip={(next) => {
                       onClip(next)
                       const target = clipBounds(next, baseSegment * 60, duration).start - baseSegment * 60
-                      if (video.current) video.current.currentTime = target
+                      if (video.current) {
+                        video.current.currentTime = target
+                        position.current = target
+                      }
                       setTime(target)
                     }}
                     onSeek={seek}

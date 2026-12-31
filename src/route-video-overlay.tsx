@@ -3,6 +3,7 @@ import { DrivingIndicators } from './driving-indicators.tsx'
 import { DriverMonitoringIcon } from './driver-monitoring.tsx'
 import { DriverToggle, DrivingAlert, SpeedReadout, type DrivingTone } from './driving-hud.tsx'
 import type { RouteLogFrame } from './route-log.ts'
+import { memo } from 'react'
 import './in-car.css'
 
 const KM_PER_MILE = 1.609344
@@ -12,7 +13,18 @@ export const routeDrivingTone = (frame?: RouteLogFrame): DrivingTone | undefined
 
 // Recorded driving state in the Home style: speed upper left, monitoring upper right, alerts between.
 // Playback and clip export share it.
-export function RouteVideoOverlay({
+function sameFrame(a?: RouteLogFrame, b?: RouteLogFrame) {
+  if (a === b) return true
+  if (!a || !b) return false
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+  keys.delete('time')
+  for (const key of keys) {
+    if (a[key as keyof RouteLogFrame] !== b[key as keyof RouteLogFrame]) return false
+  }
+  return true
+}
+
+export const RouteVideoOverlay = memo(function RouteVideoOverlay({
   frame,
   camera,
   width,
@@ -85,4 +97,13 @@ export function RouteVideoOverlay({
       </div>
     </>
   )
-}
+}, (previous, next) =>
+  previous.camera === next.camera &&
+  previous.width === next.width &&
+  previous.height === next.height &&
+  previous.telemetryLoaded === next.telemetryLoaded &&
+  previous.roadGraphics === next.roadGraphics &&
+  previous.driverCamera?.active === next.driverCamera?.active &&
+  previous.driverCamera?.onToggle === next.driverCamera?.onToggle &&
+  sameFrame(previous.frame, next.frame),
+)

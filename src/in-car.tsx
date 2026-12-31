@@ -18,26 +18,28 @@ type DisplayProps = {
   onRetry: () => void
 }
 
-export function InCarDisplay({ frame, now = performance.now(), lastFrameAt, status, canvasRef, onRetry, videoFrame, videoStatus, videoError = false }: DisplayProps) {
+export function InCarDisplay({ frame, now: suppliedNow, lastFrameAt, status, canvasRef, onRetry, videoFrame, videoStatus, videoError = false }: DisplayProps) {
   // Video pixels bypass React. Only update the UI when freshness changes;
   // telemetry still renders each state immediately for the driving overlay.
-  const [, setFreshness] = useState('')
-  const frameRef = useRef(frame)
-  frameRef.current = frame
-  const videoFrameRef = useRef(videoFrame)
-  videoFrameRef.current = videoFrame
+  const [freshnessNow, setFreshnessNow] = useState(0)
+  const now = suppliedNow ?? Math.max(performance.now(), freshnessNow)
   const lastFrameAtRef = useRef(lastFrameAt)
   lastFrameAtRef.current = lastFrameAt
+  const telemetryAt = frame?.requestedAt
+  const hasVideoFrame = !!videoFrame
+  const videoReceivedAt = videoFrame?.receivedAt
   useEffect(() => {
-    const timer = setInterval(() => {
-      const current = performance.now()
-      const latestFrame = frameRef.current
-      const latestVideo = videoFrameRef.current
-      const age = latestVideo ? current - (lastFrameAtRef.current?.current ?? latestVideo.receivedAt) : Infinity
-      setFreshness(`${!!latestFrame && current - latestFrame.requestedAt < 2500}:${age < 1250}:${age < 2500}`)
-    }, 100)
-    return () => clearInterval(timer)
-  }, [])
+    const current = Math.max(performance.now(), freshnessNow)
+    const videoAt = hasVideoFrame ? (lastFrameAtRef.current?.current ?? videoReceivedAt) : undefined
+    const deadlines = [
+      telemetryAt === undefined ? undefined : telemetryAt + 2500,
+      videoAt === undefined ? undefined : videoAt + 1250,
+      videoAt === undefined ? undefined : videoAt + 2500,
+    ].filter((deadline): deadline is number => deadline !== undefined && deadline > current)
+    if (!deadlines.length) return
+    const timer = window.setTimeout(() => setFreshnessNow(performance.now()), Math.max(0, Math.min(...deadlines) - current))
+    return () => window.clearTimeout(timer)
+  }, [telemetryAt, hasVideoFrame, videoReceivedAt, freshnessNow])
   const fresh = !!frame && now - frame.requestedAt < 2500
   const services = fresh ? frame.state.services : undefined
   const ds = services?.deviceState
