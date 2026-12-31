@@ -251,8 +251,11 @@ class CarMap(
     private fun updatePosition(position: NavPoint) {
         if (!ready || video != null) return
         val map = renderer?.mapboxMap ?: return
-        val properties = JSONObject().put("heading", position.heading ?: 0.0).put("directed", position.heading != null).put("stale", controller.state.position == null)
-        map.setStyleSourceProperty("asius-position", "data", value(point(position, properties).toString()))
+        val heading = position.heading ?: 0.0
+        val directed = position.heading != null
+        val stale = controller.state.position == null
+        val json = """{"type":"Feature","properties":{"heading":$heading,"directed":$directed,"stale":$stale},"geometry":{"type":"Point","coordinates":[${position.longitude},${position.latitude}]}}"""
+        map.setStyleSourceProperty("asius-position", "data", value(json))
         // Trim the line at the drawn arrow, not at the next GPS fix.
         val progress = if (controller.state.instruction != null) route?.progress(position) ?: 0.0 else 0.0
         if (abs(progress - routeProgress) >= 1e-7) {

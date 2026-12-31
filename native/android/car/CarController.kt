@@ -9,6 +9,7 @@ import org.json.JSONObject
 /** Native navigation state shared by all car screens; no WebView or second device connection. */
 class CarController private constructor(context: Context) {
     companion object {
+        private val OBSERVED_TYPES = setOf("event", "snapshot", "transport", "paired")
         private var shared: CarController? = null
         private var users = 0
         fun acquire(context: Context): CarController {
@@ -48,7 +49,7 @@ class CarController private constructor(context: Context) {
             retainCore(core.publicKey.isNotEmpty())
         } catch (e: Exception) { error = e.message ?: "Could not load the app identity" }
         // Review simulation remains available even when saved device access cannot be loaded.
-        unsubscribe = core.observe { if (it.optString("type") in setOf("event", "snapshot", "transport", "paired")) update() }
+        unsubscribe = core.observe { if (it.optString("type") in OBSERVED_TYPES) update() }
         scope.launch {
             while (isActive) { update(); delay(1000) }
         }
@@ -86,14 +87,19 @@ class CarController private constructor(context: Context) {
             destinationName = it.destinationName; preview = it.preview; lastPeer = peer
             changed(); return
         }
-        initialized = core.publicKey.isNotEmpty() && core.snapshot().getJSONObject("peers").has(peer)
+        val snapshot = core.snapshot()
+        initialized = core.publicKey.isNotEmpty() && snapshot.getJSONObject("peers").has(peer)
         // A first pairing can complete while the car screen remains open.
         retainCore(core.publicKey.isNotEmpty())
         if (lastPeer != peer) {
             lastPeer = peer; routeKey = ""; routeTask?.cancel(); route = emptyList(); preview = null; destinationName = "Destination"
         }
-        val events = core.snapshot().getJSONArray("events")
-        val event = (0 until events.length()).map { events.getJSONObject(it) }.firstOrNull { it.optString("from") == peer && it.optString("name") == "liveState" }
+        val events = snapshot.getJSONArray("events")
+        var event: JSONObject? = null
+        for (i in 0 until events.length()) {
+            val candidate = events.getJSONObject(i)
+            if (candidate.optString("from") == peer && candidate.optString("name") == "liveState") { event = candidate; break }
+        }
         state = CarNavigationState.from(event)
         device = CarDeviceState.from(event, core.connection(peer))
         if (state.fresh && state.destination == null) { routeKey = ""; routeTask?.cancel(); routeTask = null; route = emptyList(); preview = null }
@@ -111,10 +117,15 @@ class CarController private constructor(context: Context) {
                         if (key != routeKey) return@launch
                         preview = result
                         val points = result.getJSONObject("geometry").getJSONArray("coordinates")
-                        route = (0 until points.length()).mapNotNull {
-                            val point = points.getJSONArray(it)
-                            NavPoint.parse(JSONObject().put("latitude", point.getDouble(1)).put("longitude", point.getDouble(0)))
+                        val parsed = ArrayList<NavPoint>(points.length())
+                        for (i in 0 until points.length()) {
+                            val point = points.getJSONArray(i)
+                            val lon = point.getDouble(0); val lat = point.getDouble(1)
+                            if (lat.isFinite() && lat in -85.0..85.0 && lon.isFinite() && lon in -180.0..180.0) {
+                                parsed.add(NavPoint(lat, lon))
+                            }
                         }
+                        route = parsed
                         error = ""
                         changed()
                     } catch (failure: Exception) {

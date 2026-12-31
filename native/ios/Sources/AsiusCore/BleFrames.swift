@@ -7,11 +7,20 @@ public enum BleFrames {
         let chunkSize = frameBytes - 6
         let count = max(1, (data.count + chunkSize - 1) / chunkSize)
         try require(count < 65536, "Bluetooth message has too many frames")
-        return (0..<count).map { index in
+        let idHi = UInt8(id >> 8), idLo = UInt8(id & 255)
+        let base = data.startIndex
+        var frames: [Data] = []
+        frames.reserveCapacity(count)
+        for index in 0..<count {
+            let start = index * chunkSize
+            let length = min(chunkSize, data.count - start)
             let flags = UInt8((index == 0 ? 1 : 0) | (index == count - 1 ? 2 : 0))
-            let header: [UInt8] = [1, flags, UInt8(id >> 8), UInt8(id & 255), UInt8(index >> 8), UInt8(index & 255)]
-            return Data(header) + data.dropFirst(index * chunkSize).prefix(chunkSize)
+            var frame = Data(capacity: 6 + length)
+            frame.append(contentsOf: [1, flags, idHi, idLo, UInt8(index >> 8), UInt8(index & 255)])
+            if length > 0 { frame.append(data[(base + start)..<(base + start + length)]) }
+            frames.append(frame)
         }
+        return frames
     }
     public final class Assembler {
         private var id: Int?
@@ -21,17 +30,19 @@ public enum BleFrames {
         public func reset() { id = nil; next = 0; data.removeAll(keepingCapacity: true) }
         public func feed(_ frame: Data) throws -> Data? {
             do {
-                let bytes = [UInt8](frame)
-                try require(bytes.count >= 6 && bytes[0] == 1, "Invalid Bluetooth frame")
-                let flags = bytes[1]
+                let count = frame.count
+                let base = frame.startIndex
+                try require(count >= 6 && frame[base] == 1, "Invalid Bluetooth frame")
+                let flags = frame[base + 1]
                 try require(flags & 3 == flags, "Invalid Bluetooth frame flags")
-                let message = Int(bytes[2]) * 256 + Int(bytes[3])
-                let sequence = Int(bytes[4]) * 256 + Int(bytes[5])
+                let message = (Int(frame[base + 2]) << 8) | Int(frame[base + 3])
+                let sequence = (Int(frame[base + 4]) << 8) | Int(frame[base + 5])
                 if flags & 1 != 0 { reset(); try require(sequence == 0, "Invalid first frame"); id = message }
                 guard id != nil else { return nil } // A subscription can join during an existing message.
                 try require(id == message && next == sequence, "Bluetooth frame sequence is not contiguous")
-                try require(data.count + bytes.count - 6 <= BleFrames.maximumMessage, "Bluetooth message is too large")
-                data.append(contentsOf: bytes.dropFirst(6)); next += 1
+                try require(data.count + count - 6 <= BleFrames.maximumMessage, "Bluetooth message is too large")
+                if count > 6 { data.append(frame[(base + 6)..<(base + count)]) }
+                next += 1
                 if flags & 2 == 0 { return nil }
                 let result = data; reset(); return result
             } catch { reset(); throw error }

@@ -150,7 +150,7 @@ import MapKit
             mapTemplate?.dismissNavigationAlert(animated: true, completion: { _ in })
             lastAlert = ""
         }
-        refreshSettings()
+        refreshSettings(snapshot: snapshot)
     }
     private func receiveRoute(key: String, peer: String, revision: String) {
         routeTask = Task { [weak self] in
@@ -299,9 +299,10 @@ import MapKit
         settingsTemplate = template; settingsSignature = ""; refreshSettings()
         controller?.pushTemplate(template, animated: true, completion: nil)
     }
-    private func refreshSettings() {
+    private func refreshSettings(snapshot: SessionObject? = nil) {
         guard let template = settingsTemplate else { return }
-        let label = ((session.snapshot()["peers"] as? [String: SessionObject])?[peer]?["label"] as? String) ?? "Select a device on iPhone"
+        let current = snapshot ?? session.snapshot()
+        let label = ((current["peers"] as? [String: SessionObject])?[peer]?["label"] as? String) ?? "Select a device on iPhone"
         let speed = state.speed.map { "\($0) \(state.metric ? "km/h" : "mph")" } ?? "Unavailable"
         let cruise = state.cruise.map { "Cruise \($0)" } ?? ""
         let signature = "\(label):\(state.connection):\(speed):\(cruise):\(state.notice?.key ?? ""):\(state.metric):\(state.fresh):\(busy):\(state.destination?.key ?? ""):\(state.routeStatus):\(routeError)"

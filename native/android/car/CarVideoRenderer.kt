@@ -34,11 +34,12 @@ class CarVideoRenderer(private val shared: EglBase.Context, private val surface:
     private val released = AtomicBoolean(false)
     private var shown: VideoFrame? = null
     /** A bitmap layer on top of the video: its texture and whether the bitmap changed since the last upload. */
-    private class Layer { var bitmap: Bitmap? = null; var changed = false; var texture = 0 }
+    private class Layer { var bitmap: Bitmap? = null; var changed = false; var texture = 0; var texWidth = 0; var texHeight = 0 }
     private val model = Layer()
     private val hud = Layer()
     // Two model buffers: one is drawn on the main thread while the other is uploaded here.
     private val modelBuffers = Array(2) { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) }
+    private val modelCanvases = Array(2) { Canvas(modelBuffers[it]) }
     private var modelNext = 0
     private val modelBusy = AtomicBoolean(false)
     /** Size of the shown video frame, for the overlay's projection. 0 before the first frame. */
@@ -92,9 +93,10 @@ class CarVideoRenderer(private val shared: EglBase.Context, private val surface:
         if (released.get()) return
         if (draw == null) { handler.post { model.bitmap = null; render() }; return }
         if (!modelBusy.compareAndSet(false, true)) return
-        val bitmap = modelBuffers[modelNext]; modelNext = 1 - modelNext
+        val slot = modelNext; modelNext = 1 - modelNext
+        val bitmap = modelBuffers[slot]
         bitmap.eraseColor(Color.TRANSPARENT)
-        draw(Canvas(bitmap))
+        draw(modelCanvases[slot])
         handler.post { model.bitmap = bitmap; model.changed = true; render(); modelBusy.set(false) }
     }
 
@@ -111,7 +113,13 @@ class CarVideoRenderer(private val shared: EglBase.Context, private val surface:
         }
         if (layer.changed) {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, layer.texture)
-            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+            if (layer.texWidth == bitmap.width && layer.texHeight == bitmap.height) {
+                GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, bitmap)
+            } else {
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+                layer.texWidth = bitmap.width
+                layer.texHeight = bitmap.height
+            }
             layer.changed = false
         }
         // Android bitmaps have premultiplied alpha.

@@ -14,12 +14,25 @@ data class CarHudState(val speed: Int?, val limit: Int?, val tone: CarDrivingTon
 /** Draws the Home driving display on the car surface, with the app's sizes and colors in dp. */
 class CarHud(context: Context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val modelPath = Path()
+    private val rect = RectF()
+    private val strokeRect = RectF()
     private val person = BitmapFactory.decodeResource(context.resources, ai.asius.app.R.drawable.car_dm_person)
     private val cone = BitmapFactory.decodeResource(context.resources, ai.asius.app.R.drawable.car_dm_cone)
+    private val coneGreen = PorterDuffColorFilter(Color.rgb(0, 0xff, 0x40), PorterDuff.Mode.SRC_IN)
+    private val coneOrange = PorterDuffColorFilter(Color.rgb(0xff, 0x73, 0), PorterDuff.Mode.SRC_IN)
+    private val coneRed = PorterDuffColorFilter(Color.rgb(0xff, 0, 0), PorterDuff.Mode.SRC_IN)
+    private var personTintColor: Int? = null
+    private var personTintFilter: PorterDuffColorFilter? = null
     private fun weight(value: Int): Typeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.DEFAULT, value, false)
         else Typeface.create("sans-serif", if (value >= 600) Typeface.BOLD else Typeface.NORMAL)
     private val bold = weight(800)
     private val semibold = weight(650)
+
+    private companion object {
+        val PATH_GRADIENT_COLORS = ai.asius.app.core.CarModelOverlay.PATH_GRADIENT.map { it.second }.toIntArray()
+        val PATH_GRADIENT_POSITIONS = ai.asius.app.core.CarModelOverlay.PATH_GRADIENT.map { it.first }.toFloatArray()
+    }
 
     /** [area] is the host's stable map area in surface pixels; the border follows the whole surface. */
     fun draw(canvas: Canvas, state: CarHudState, width: Int, height: Int, area: Rect, density: Float) {
@@ -45,22 +58,24 @@ class CarHud(context: Context) {
      */
     private fun drawSpeed(canvas: Canvas, state: CarHudState, palette: CarTheme.HudPalette, right: Float, bottom: Float, height: Float, scale: Float) {
         val speed = state.speed ?: return
+        val speedText = speed.toString()
         val unit = if (state.metric) "km/h" else "mph"
         paint.reset(); paint.isAntiAlias = true
         // Paint.reset() keeps the text alignment, so set it every time.
         paint.textAlign = Paint.Align.CENTER
         paint.typeface = bold; paint.textSize = 26f * scale
-        val speedWidth = paint.measureText(speed.toString())
+        val speedWidth = paint.measureText(speedText)
         paint.typeface = semibold; paint.textSize = 12f * scale
         val textWidth = maxOf(speedWidth, paint.measureText(unit))
         val sign = if (state.limit != null) height else 0f
         val left = right - maxOf(height, sign + textWidth + 32f * scale)
         val top = bottom - height
-        button(canvas, RectF(if (state.limit != null) left + height / 2 else left, top, right, bottom), height / 2, palette)
+        rect.set(if (state.limit != null) left + height / 2 else left, top, right, bottom)
+        button(canvas, rect, height / 2, palette)
         val cx = (left + sign + right) / 2
         paint.reset(); paint.isAntiAlias = true; paint.textAlign = Paint.Align.CENTER
         paint.typeface = bold; paint.textSize = 26f * scale; paint.color = palette.textPrimary
-        canvas.drawText(speed.toString(), cx, top + 30f * scale, paint)
+        canvas.drawText(speedText, cx, top + 30f * scale, paint)
         paint.typeface = semibold; paint.textSize = 12f * scale; paint.color = palette.textSecondary
         canvas.drawText(unit, cx, top + 46f * scale, paint)
         paint.textAlign = Paint.Align.LEFT
@@ -84,17 +99,24 @@ class CarHud(context: Context) {
 
     /** openpilot's driver icon in an Android Auto round button: the cone follows the head and turns orange, then red, as attention drops. */
     private fun drawDriver(canvas: Canvas, driver: CarDriverState, palette: CarTheme.HudPalette, cx: Float, cy: Float, radius: Float) {
-        button(canvas, RectF(cx - radius, cy - radius, cx + radius, cy + radius), radius, palette)
+        rect.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        button(canvas, rect, radius, palette)
         paint.reset(); paint.isAntiAlias = true; paint.isFilterBitmap = true
         val inset = radius * (25f / 34f)
-        val inner = RectF(cx - inset, cy - inset, cx + inset, cy + inset)
-        palette.personTint?.let { paint.colorFilter = PorterDuffColorFilter(it, PorterDuff.Mode.SRC_IN) }
+        rect.set(cx - inset, cy - inset, cx + inset, cy + inset)
+        palette.personTint?.let { tint ->
+            if (personTintColor != tint) {
+                personTintColor = tint
+                personTintFilter = PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN)
+            }
+            paint.colorFilter = personTintFilter
+        }
         // Without a face, a dimmed driver, as the app shows no cone.
-        if (!driver.face) { paint.alpha = 0x66; canvas.drawBitmap(person, null, inner, paint); paint.colorFilter = null; return }
-        canvas.drawBitmap(person, null, inner, paint)
-        paint.colorFilter = PorterDuffColorFilter(when (driver.level) { 2 -> Color.rgb(0xff, 0, 0); 1 -> Color.rgb(0xff, 0x73, 0); else -> Color.rgb(0, 0xff, 0x40) }, PorterDuff.Mode.SRC_IN)
+        if (!driver.face) { paint.alpha = 0x66; canvas.drawBitmap(person, null, rect, paint); paint.colorFilter = null; return }
+        canvas.drawBitmap(person, null, rect, paint)
+        paint.colorFilter = when (driver.level) { 2 -> coneRed; 1 -> coneOrange; else -> coneGreen }
         canvas.save(); canvas.rotate(driver.rotation.toFloat(), cx, cy)
-        canvas.drawBitmap(cone, null, inner, paint)
+        canvas.drawBitmap(cone, null, rect, paint)
         canvas.restore()
         paint.colorFilter = null
     }
@@ -107,14 +129,16 @@ class CarHud(context: Context) {
         canvas.drawRoundRect(bounds, radius, radius, paint)
         paint.clearShadowLayer()
         paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = palette.outline
-        canvas.drawRoundRect(RectF(bounds).apply { inset(1f, 1f) }, radius - 1f, radius - 1f, paint)
+        strokeRect.set(bounds.left + 1f, bounds.top + 1f, bounds.right - 1f, bounds.bottom - 1f)
+        canvas.drawRoundRect(strokeRect, radius - 1f, radius - 1f, paint)
         paint.style = Paint.Style.FILL
     }
 
     /** A label on Android Auto's button surface, fully rounded. */
     private fun pill(canvas: Canvas, left: Float, top: Float, width: Float, height: Float, palette: CarTheme.HudPalette) {
         val typeface = paint.typeface; val size = paint.textSize; val align = paint.textAlign
-        button(canvas, RectF(left, top, left + width, top + height), height / 2, palette)
+        rect.set(left, top, left + width, top + height)
+        button(canvas, rect, height / 2, palette)
         paint.typeface = typeface; paint.textSize = size; paint.textAlign = align
     }
 
@@ -147,18 +171,31 @@ class CarHud(context: Context) {
         canvas.translate((width - frameWidth * scale) / 2, (height - frameHeight * scale) / 2)
         canvas.scale(scale, scale)
         paint.reset(); paint.isAntiAlias = true; paint.style = Paint.Style.FILL
-        fun polygon(points: List<Pair<Double, Double>>) = Path().apply {
-            points.forEachIndexed { index, (x, y) -> if (index == 0) moveTo(x.toFloat(), y.toFloat()) else lineTo(x.toFloat(), y.toFloat()) }
-            close()
+        fun fillPolygon(points: List<Pair<Double, Double>>) {
+            modelPath.rewind()
+            val first = points[0]
+            modelPath.moveTo(first.first.toFloat(), first.second.toFloat())
+            for (i in 1 until points.size) {
+                val p = points[i]
+                modelPath.lineTo(p.first.toFloat(), p.second.toFloat())
+            }
+            modelPath.close()
+            canvas.drawPath(modelPath, paint)
         }
-        for (line in overlay.lines) if (line.points.size >= 3) { paint.color = line.color; canvas.drawPath(polygon(line.points), paint) }
+        for (line in overlay.lines) if (line.points.size >= 3) { paint.color = line.color; fillPolygon(line.points) }
         val path = overlay.path
-        val top = path.minOfOrNull { it.second } ?: 0.0; val bottom = path.maxOfOrNull { it.second } ?: 0.0
-        if (path.size >= 3 && bottom > top) {
-            val stops = ai.asius.app.core.CarModelOverlay.PATH_GRADIENT
-            paint.shader = LinearGradient(0f, bottom.toFloat(), 0f, top.toFloat(), stops.map { it.second }.toIntArray(), stops.map { it.first }.toFloatArray(), Shader.TileMode.CLAMP)
-            canvas.drawPath(polygon(path), paint)
-            paint.shader = null
+        if (path.size >= 3) {
+            var top = Double.POSITIVE_INFINITY; var bottom = Double.NEGATIVE_INFINITY
+            for (i in 0 until path.size) {
+                val y = path[i].second
+                if (y < top) top = y
+                if (y > bottom) bottom = y
+            }
+            if (bottom > top) {
+                paint.shader = LinearGradient(0f, bottom.toFloat(), 0f, top.toFloat(), PATH_GRADIENT_COLORS, PATH_GRADIENT_POSITIONS, Shader.TileMode.CLAMP)
+                fillPolygon(path)
+                paint.shader = null
+            }
         }
         canvas.restore()
     }
@@ -172,6 +209,7 @@ class CarHud(context: Context) {
         }
         paint.reset(); paint.isAntiAlias = true
         paint.style = Paint.Style.STROKE; paint.strokeWidth = 4f; paint.color = color
-        canvas.drawRoundRect(RectF(2f, 2f, w - 2f, h - 2f), 16f, 16f, paint)
+        rect.set(2f, 2f, w - 2f, h - 2f)
+        canvas.drawRoundRect(rect, 16f, 16f, paint)
     }
 }

@@ -15,7 +15,7 @@ import Crypto
     private let fetch: (String, String, [String: String], Data?) async throws -> (Int, Data)
     private var attempts: [String: Double] = [:]
     private var running = Set<String>()
-    static let maximumBytes = 8 * 1024 * 1024
+    nonisolated static let maximumBytes = 8 * 1024 * 1024
     static let allowedMethods: Set<String> = ["GET", "POST", "PUT", "DELETE"]
     private static func validId(_ id: String) -> Bool { id.count == 32 && id.allSatisfy { "0123456789abcdef".contains($0) } }
     static func validUrl(_ value: String) -> Bool {

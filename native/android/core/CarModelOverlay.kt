@@ -35,12 +35,15 @@ object CarModelOverlay {
         return if (wide) Camera(if (os04c10) 1344.0 else 1928.0, if (os04c10) 760.0 else 1208.0, if (os04c10) 425.25 else 567.0, os04c10 && deviceType == "v0")
         else Camera(if (os04c10) 1344.0 else 1928.0, if (os04c10) 760.0 else 1208.0, if (os04c10) (if (deviceType == "v0") 1083.0 else 1141.5) else 2648.0, false)
     }
-    private fun project(point: DoubleArray, viewFromCalib: Array<DoubleArray>, camera: Camera, width: Double, height: Double): Pair<Double, Double>? {
-        val view = multiply(viewFromCalib, point)
-        if (view[2] <= 0.001) return null
-        val radial = hypot(view[0], view[1])
-        val scale = if (camera.equidistant && radial > 1e-9) atan2(radial, view[2]) / radial else 1 / view[2]
-        return Pair((camera.focal * view[0] * scale + camera.width / 2) * (width / camera.width), (camera.focal * view[1] * scale + camera.height / 2) * (height / camera.height))
+    private fun project(px: Double, py: Double, pz: Double, viewFromCalib: Array<DoubleArray>, camera: Camera, width: Double, height: Double): Pair<Double, Double>? {
+        val r0 = viewFromCalib[0]; val r1 = viewFromCalib[1]; val r2 = viewFromCalib[2]
+        val vx = r0[0] * px + r0[1] * py + r0[2] * pz
+        val vy = r1[0] * px + r1[1] * py + r1[2] * pz
+        val vz = r2[0] * px + r2[1] * py + r2[2] * pz
+        if (vz <= 0.001) return null
+        val radial = hypot(vx, vy)
+        val scale = if (camera.equidistant && radial > 1e-9) atan2(radial, vz) / radial else 1.0 / vz
+        return Pair((camera.focal * vx * scale + camera.width / 2.0) * (width / camera.width), (camera.focal * vy * scale + camera.height / 2.0) * (height / camera.height))
     }
     private fun viewFromCalib(calibration: Calibration, wide: Boolean): Array<DoubleArray> {
         val deviceFromCalib = rotation(calibration.rpyCalib)
@@ -48,60 +51,92 @@ object CarModelOverlay {
     }
     fun pathDistance(path: Path) = min(100.0, max(10.0, path.x.lastOrNull() ?: 10.0))
     fun pathIndex(path: Path, distance: Double): Int { var result = 0; path.x.forEachIndexed { index, x -> if (x <= distance) result = index }; return result }
-    private fun interpolate(path: Path, index: Int, distance: Double): DoubleArray? {
-        if (index <= 0 || index >= path.x.size - 1) return null
-        val x0 = path.x[index]; val x1 = path.x.getOrElse(index + 1) { x0 }
-        if (x1 == x0) return null
-        val t = (distance - x0) / (x1 - x0)
-        return doubleArrayOf(distance, path.y[index] + t * (path.y.getOrElse(index + 1) { 0.0 } - path.y[index]), path.z[index] + t * (path.z.getOrElse(index + 1) { 0.0 } - path.z[index]))
-    }
 
     fun projectPolygon(path: Path, calibration: Calibration, wide: Boolean, width: Double, height: Double, yOffset: Double, zOffset: Double, maxIndex: Int,
-                       maxDistance: Double? = null, allowInvert: Boolean = true, minDistance: Double = 0.0): List<Pair<Double, Double>> {
-        val view = viewFromCalib(calibration, wide)
-        val camera = camera(calibration.sensor, wide, calibration.deviceType)
-        val source = mutableListOf<DoubleArray>()
+                       maxDistance: Double? = null, allowInvert: Boolean = true, minDistance: Double = 0.0): List<Pair<Double, Double>> =
+        projectPolygonPrepared(path, viewFromCalib(calibration, wide), camera(calibration.sensor, wide, calibration.deviceType),
+            width, height, yOffset, zOffset, maxIndex, maxDistance, allowInvert, minDistance)
+
+    private fun projectPolygonPrepared(path: Path, view: Array<DoubleArray>, camera: Camera, width: Double, height: Double, yOffset: Double, zOffset: Double,
+                                       maxIndex: Int, maxDistance: Double? = null, allowInvert: Boolean = true, minDistance: Double = 0.0): List<Pair<Double, Double>> {
+        val xs = path.x; val ys = path.y; val zs = path.z
+        val cap = min(maxIndex, xs.size - 1) + 2
+        val left = ArrayList<Pair<Double, Double>>(max(0, cap))
+        val right = ArrayList<Pair<Double, Double>>(max(0, cap))
+        val maxX = width + 500.0; val maxY = height + 500.0
+        fun addPoint(px: Double, py: Double, pz: Double) {
+            val l = project(px, py - yOffset, pz + zOffset, view, camera, width, height) ?: return
+            val r = project(px, py + yOffset, pz + zOffset, view, camera, width, height) ?: return
+            if (l.first >= -500.0 && l.first <= maxX && r.first >= -500.0 && r.first <= maxX &&
+                l.second >= -500.0 && l.second <= maxY && r.second >= -500.0 && r.second <= maxY) {
+                left.add(l); right.add(r)
+            }
+        }
+        fun addInterpolated(index: Int, distance: Double): Boolean {
+            if (index <= 0 || index >= xs.size - 1) return false
+            val x0 = xs[index]; val x1 = if (index + 1 < xs.size) xs[index + 1] else x0
+            if (x1 == x0) return false
+            val t = (distance - x0) / (x1 - x0)
+            val y0 = ys[index]; val y1 = if (index + 1 < ys.size) ys[index + 1] else 0.0
+            val z0 = zs[index]; val z1 = if (index + 1 < zs.size) zs[index + 1] else 0.0
+            addPoint(distance, y0 + t * (y1 - y0), z0 + t * (z1 - z0))
+            return true
+        }
         val minIndex = pathIndex(path, minDistance)
-        val start = if (minDistance > 0) interpolate(path, minIndex, minDistance) else null
-        if (start != null) source.add(start)
-        for (index in (if (start != null) minIndex + 1 else 0)..min(maxIndex, path.x.size - 1)) {
-            val x = path.x[index]
-            if (x >= minDistance) source.add(doubleArrayOf(x, path.y.getOrElse(index) { 0.0 }, path.z.getOrElse(index) { 0.0 }))
+        val hasStart = minDistance > 0.0 && addInterpolated(minIndex, minDistance)
+        val endIndex = min(maxIndex, xs.size - 1)
+        for (index in (if (hasStart) minIndex + 1 else 0)..endIndex) {
+            val x = xs[index]
+            if (x >= minDistance) addPoint(x, if (index < ys.size) ys[index] else 0.0, if (index < zs.size) zs[index] else 0.0)
         }
-        if (maxDistance != null) interpolate(path, maxIndex, maxDistance)?.let { source.add(it) }
-        val left = mutableListOf<Pair<Double, Double>>(); val right = mutableListOf<Pair<Double, Double>>()
-        for (point in source) {
-            val l = project(doubleArrayOf(point[0], point[1] - yOffset, point[2] + zOffset), view, camera, width, height) ?: continue
-            val r = project(doubleArrayOf(point[0], point[1] + yOffset, point[2] + zOffset), view, camera, width, height) ?: continue
-            val inClip = listOf(l.first, r.first).all { it >= -500 && it <= width + 500 } && listOf(l.second, r.second).all { it >= -500 && it <= height + 500 }
-            if (inClip) { left.add(l); right.add(r) }
-        }
+        if (maxDistance != null) addInterpolated(maxIndex, maxDistance)
         if (!allowInvert && left.size > 1) {
             var minimum = Double.POSITIVE_INFINITY
-            val keep = left.map { (_, y) -> minimum = min(minimum, y); y == minimum }
-            return left.filterIndexed { index, _ -> keep[index] } + right.filterIndexed { index, _ -> keep[index] }.reversed()
+            val keep = BooleanArray(left.size)
+            var kept = 0
+            for (i in left.indices) {
+                val y = left[i].second
+                if (y <= minimum) {
+                    minimum = y
+                    keep[i] = true
+                    kept++
+                }
+            }
+            val out = ArrayList<Pair<Double, Double>>(kept * 2)
+            for (i in left.indices) if (keep[i]) out.add(left[i])
+            for (i in right.lastIndex downTo 0) if (keep[i]) out.add(right[i])
+            return out
         }
-        return left + right.reversed()
+        val out = ArrayList<Pair<Double, Double>>(left.size + right.size)
+        out.addAll(left)
+        for (i in right.lastIndex downTo 0) out.add(right[i])
+        return out
     }
 
     private fun rgba(r: Int, g: Int, b: Int, alpha: Double) = ((alpha.coerceIn(0.0, 1.0) * 255).roundToInt() shl 24) or (r shl 16) or (g shl 8) or b
 
     /** Lane lines and road edges green next to the car, white beyond or while overriding; the path only while engaged. */
     fun overlay(model: Model, calibration: Calibration, wide: Boolean, width: Double, height: Double, overriding: Boolean, showPath: Boolean): Overlay {
+        val view = viewFromCalib(calibration, wide)
+        val camera = camera(calibration.sensor, wide, calibration.deviceType)
         val maxDistance = pathDistance(model.position)
         val laneMaxIndex = pathIndex(model.laneLines.firstOrNull() ?: model.position, maxDistance)
-        val lines = model.laneLines.mapIndexed { index, line ->
+        val lines = ArrayList<Polygon>(model.laneLines.size + model.roadEdges.size)
+        for (index in model.laneLines.indices) {
+            val line = model.laneLines[index]
             val probability = model.laneLineProbs.getOrElse(index) { 0.0 }
             val adjacent = index == 1 || index == 2
-            Polygon(projectPolygon(line, calibration, wide, width, height, (if (index == 0) 0.12 else 0.16) * probability, 0.0, laneMaxIndex),
-                if (adjacent && !overriding) rgba(0, 255, 64, min(probability, 0.7)) else rgba(255, 255, 255, min(probability, 0.7)))
-        } + model.roadEdges.mapIndexed { index, edge ->
+            lines.add(Polygon(projectPolygonPrepared(line, view, camera, width, height, (if (index == 0) 0.12 else 0.16) * probability, 0.0, laneMaxIndex),
+                if (adjacent && !overriding) rgba(0, 255, 64, min(probability, 0.7)) else rgba(255, 255, 255, min(probability, 0.7))))
+        }
+        for (index in model.roadEdges.indices) {
+            val edge = model.roadEdges[index]
             val probability = max(1 - model.roadEdgeStds.getOrElse(index) { 1.0 }, 0.0)
             val adjacent = model.laneLineProbs.getOrElse(index + 1) { 0.0 } < 0.25
-            Polygon(projectPolygon(edge, calibration, wide, width, height, 0.16, 0.0, laneMaxIndex),
-                if (adjacent && !overriding) rgba(0, 255, 64, min(probability, 0.7)) else rgba(255, 255, 255, min(probability, 0.7)))
+            lines.add(Polygon(projectPolygonPrepared(edge, view, camera, width, height, 0.16, 0.0, laneMaxIndex),
+                if (adjacent && !overriding) rgba(0, 255, 64, min(probability, 0.7)) else rgba(255, 255, 255, min(probability, 0.7))))
         }
-        val path = if (showPath) projectPolygon(model.position, calibration, wide, width, height, 0.9, calibration.height ?: 1.22,
+        val path = if (showPath) projectPolygonPrepared(model.position, view, camera, width, height, 0.9, calibration.height ?: 1.22,
             pathIndex(model.position, maxDistance), null, false, 1.5) else emptyList()
         return Overlay(lines, path)
     }

@@ -20,6 +20,7 @@ public final class LocalVideoDatagrams: @unchecked Sendable {
     private var hasPeer = false
     private var closed = false
     private var started = false
+    private var recvBuffer = [UInt8](repeating: 0, count: 65_536)
     private let onFailure: @Sendable (String) -> Void
 
     public convenience init(port: UInt16, onFailure: @escaping @Sendable (String) -> Void) throws {
@@ -159,33 +160,41 @@ public final class LocalVideoDatagrams: @unchecked Sendable {
 
     private func drainLocal() {
         guard !closed, localFd >= 0, remoteFd >= 0 else { return }
-        var buffer = [UInt8](repeating: 0, count: 65_536)
+        let capacity = recvBuffer.count
         while !closed {
             var from = sockaddr_in()
             var fromLen = socklen_t(MemoryLayout<sockaddr_in>.size)
-            let n = withUnsafeMutablePointer(to: &from) { ptr in
-                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    recvfrom(localFd, &buffer, buffer.count, 0, $0, &fromLen)
+            let n = recvBuffer.withUnsafeMutableBytes { buf in
+                withUnsafeMutablePointer(to: &from) { ptr in
+                    ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        recvfrom(localFd, buf.baseAddress, capacity, 0, $0, &fromLen)
+                    }
                 }
             }
             if n <= 0 { break }
             peerAddr = from
             hasPeer = true
-            _ = Darwin.send(remoteFd, buffer, n, 0)
+            _ = recvBuffer.withUnsafeBytes { buf in
+                Darwin.send(remoteFd, buf.baseAddress, n, 0)
+            }
         }
     }
 
     private func drainRemote() {
         guard !closed, localFd >= 0, remoteFd >= 0 else { return }
-        var buffer = [UInt8](repeating: 0, count: 65_536)
+        let capacity = recvBuffer.count
         while !closed {
-            let n = Darwin.recv(remoteFd, &buffer, buffer.count, 0)
+            let n = recvBuffer.withUnsafeMutableBytes { buf in
+                Darwin.recv(remoteFd, buf.baseAddress, capacity, 0)
+            }
             if n <= 0 { break }
             guard hasPeer else { continue }
             var dst = peerAddr
-            _ = withUnsafePointer(to: &dst) { ptr in
-                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    sendto(localFd, buffer, n, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            _ = recvBuffer.withUnsafeBytes { buf in
+                withUnsafePointer(to: &dst) { ptr in
+                    ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        sendto(localFd, buf.baseAddress, n, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
                 }
             }
         }

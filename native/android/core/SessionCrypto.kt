@@ -18,21 +18,38 @@ class SessionCrypto(private val seed: ByteArray) {
 
     companion object {
         private const val ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-        fun random(size: Int) = ByteArray(size).also { SecureRandom().nextBytes(it) }
+        private val FIFTY_EIGHT = BigInteger.valueOf(58)
+        private val secureRandom = SecureRandom()
+        private val BASE58_DECODE = IntArray(128) { -1 }.apply {
+            for (i in ALPHABET.indices) this[ALPHABET[i].code] = i
+        }
+        fun random(size: Int) = ByteArray(size).also { secureRandom.nextBytes(it) }
         fun b64(bytes: ByteArray): String = Base64.toBase64String(bytes).trimEnd('=').replace('+', '-').replace('/', '_')
         fun unb64(text: String): ByteArray = Base64.decode(text.replace('-', '+').replace('_', '/').padEnd((text.length + 3) / 4 * 4, '='))
-        private fun fixed(value: BigInteger): ByteArray = value.toByteArray().takeLast(32).toByteArray().let { ByteArray(32 - it.size) + it }
+        private fun fixed(value: BigInteger): ByteArray {
+            val raw = value.toByteArray()
+            val out = ByteArray(32)
+            if (raw.size >= 32) System.arraycopy(raw, raw.size - 32, out, 0, 32)
+            else System.arraycopy(raw, 0, out, 32 - raw.size, raw.size)
+            return out
+        }
         fun base58(bytes: ByteArray): String {
             require(bytes.size == 32)
             var n = BigInteger(1, bytes)
-            val result = StringBuilder()
-            while (n.signum() > 0) { val qr = n.divideAndRemainder(BigInteger.valueOf(58)); result.append(ALPHABET[qr[1].toInt()]); n = qr[0] }
-            return result.reverse().toString().padStart(44, '1')
+            val result = StringBuilder(44)
+            while (n.signum() > 0) { val qr = n.divideAndRemainder(FIFTY_EIGHT); result.append(ALPHABET[qr[1].toInt()]); n = qr[0] }
+            while (result.length < 44) result.append('1')
+            return result.reverse().toString()
         }
         fun unbase58(text: String): ByteArray {
             require(text.length == 44) { "Invalid app key length" }
             var n = BigInteger.ZERO
-            for (char in text) { val digit = ALPHABET.indexOf(char); require(digit >= 0); n = n * BigInteger.valueOf(58) + BigInteger.valueOf(digit.toLong()) }
+            for (i in 0 until text.length) {
+                val code = text[i].code
+                val digit = if (code < 128) BASE58_DECODE[code] else -1
+                require(digit >= 0)
+                n = n.multiply(FIFTY_EIGHT).add(BigInteger.valueOf(digit.toLong()))
+            }
             require(n.bitLength() <= 256)
             return fixed(n)
         }
@@ -48,28 +65,53 @@ class SessionCrypto(private val seed: ByteArray) {
             require(body.optString("type") == "pair" && body.getString("to") == peer && body.getString("jti").length in 32..128) { "Invalid pairing invitation" }
             return body // The issuer enforces monotonic expiry and single use.
         }
-        private fun quote(value: String): String = buildString(value.length + 2) {
-            append('"')
-            for (ch in value) {
+        private fun appendQuoted(out: StringBuilder, value: String) {
+            out.append('"')
+            for (i in 0 until value.length) {
+                val ch = value[i]
                 when (ch) {
-                    '"' -> append("\\\"")
-                    '\\' -> append("\\\\")
-                    '\b' -> append("\\b")
-                    '\u000C' -> append("\\f")
-                    '\n' -> append("\\n")
-                    '\r' -> append("\\r")
-                    '\t' -> append("\\t")
-                    else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
+                    '"' -> out.append("\\\"")
+                    '\\' -> out.append("\\\\")
+                    '\b' -> out.append("\\b")
+                    '\u000C' -> out.append("\\f")
+                    '\n' -> out.append("\\n")
+                    '\r' -> out.append("\\r")
+                    '\t' -> out.append("\\t")
+                    else -> if (ch.code < 0x20) out.append("\\u%04x".format(ch.code)) else out.append(ch)
                 }
             }
-            append('"')
+            out.append('"')
         }
-        fun canonical(value: Any?): String = when (value) {
-            null, JSONObject.NULL -> "null"
-            is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") { quote(it) + ":" + canonical(value.get(it)) }
-            is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { canonical(value.get(it)) }
-            is String -> quote(value)
-            else -> value.toString()
+        private fun appendCanonical(out: StringBuilder, value: Any?) {
+            when (value) {
+                null, JSONObject.NULL -> out.append("null")
+                is JSONObject -> {
+                    out.append('{')
+                    val keys = ArrayList<String>(value.length())
+                    val iter = value.keys()
+                    while (iter.hasNext()) keys.add(iter.next())
+                    keys.sort()
+                    for (i in 0 until keys.size) {
+                        if (i > 0) out.append(',')
+                        val key = keys[i]
+                        appendQuoted(out, key)
+                        out.append(':')
+                        appendCanonical(out, value.get(key))
+                    }
+                    out.append('}')
+                }
+                is JSONArray -> {
+                    out.append('[')
+                    for (i in 0 until value.length()) {
+                        if (i > 0) out.append(',')
+                        appendCanonical(out, value.get(i))
+                    }
+                    out.append(']')
+                }
+                is String -> appendQuoted(out, value)
+                else -> out.append(value.toString())
+            }
         }
+        fun canonical(value: Any?): String = StringBuilder(128).apply { appendCanonical(this, value) }.toString()
     }
 }

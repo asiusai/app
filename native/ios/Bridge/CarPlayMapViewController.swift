@@ -11,6 +11,7 @@ import UIKit
     private var routeKey = ""
     private var resumeAt = 0.0
     private var currentHeading = 0.0
+    private var lastMarkerAngle: Double?
 
     override func loadView() {
         view = map
@@ -54,7 +55,11 @@ import UIKit
             map.setCamera(camera, animated: !first)
         }
         if let marker = map.view(for: vehicle) {
-            marker.transform = CGAffineTransform(rotationAngle: (currentHeading - map.camera.heading) * .pi / 180)
+            let angle = (currentHeading - map.camera.heading) * .pi / 180
+            if lastMarkerAngle != angle {
+                lastMarkerAngle = angle
+                marker.transform = CGAffineTransform(rotationAngle: angle)
+            }
         }
     }
     func pan(x: Double, y: Double) {

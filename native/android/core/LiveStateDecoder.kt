@@ -1,5 +1,6 @@
 package ai.asius.app.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Only authenticated messages reach this decoder. Transport baselines stay separate. */
@@ -8,12 +9,27 @@ class LiveStateDecoder {
     private data class Latest(val boot: String, val time: Double, val retired: MutableSet<String>)
     private val bases = mutableMapOf<String, Base>()
     private val latest = mutableMapOf<String, Latest>()
+    private fun copyValue(value: Any?): Any? = when (value) {
+        is JSONObject -> copyObject(value)
+        is JSONArray -> copyArray(value)
+        else -> value
+    }
+    private fun copyArray(source: JSONArray): JSONArray {
+        val result = JSONArray()
+        for (i in 0 until source.length()) result.put(copyValue(source.get(i)))
+        return result
+    }
+    private fun copyObject(source: JSONObject): JSONObject {
+        val result = JSONObject()
+        for (key in source.keys()) result.put(key, copyValue(source.get(key)))
+        return result
+    }
     private fun merge(old: JSONObject, patch: JSONObject): JSONObject {
-        val result = JSONObject(old.toString())
+        val result = copyObject(old)
         for (key in patch.keys()) {
             val value = patch.get(key)
             if (value == JSONObject.NULL) result.remove(key)
-            else result.put(key, if (value is JSONObject) merge(old.optJSONObject(key) ?: JSONObject(), value) else value)
+            else result.put(key, if (value is JSONObject) merge(old.optJSONObject(key) ?: JSONObject(), value) else copyValue(value))
         }
         return result
     }
@@ -35,6 +51,6 @@ class LiveStateDecoder {
         val retired = previous?.retired ?: mutableSetOf()
         if (previous != null && previous.boot != boot) retired.add(previous.boot)
         latest[peer] = Latest(boot, time, retired)
-        return JSONObject(state.toString())
+        return copyObject(state)
     }
 }

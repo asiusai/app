@@ -47,6 +47,13 @@ extension Dictionary where Key == String, Value == Any {
 /// Native signing identity. Private keys never cross the UI bridge.
 public final class SessionCrypto {
     private static let alphabet = Array("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
+    private static let base58Decode: [Int8] = {
+        var table = [Int8](repeating: -1, count: 128)
+        for (i, ch) in alphabet.enumerated() {
+            if let ascii = ch.asciiValue { table[Int(ascii)] = Int8(i) }
+        }
+        return table
+    }()
     private let signing: PqCrypto.SigningKey
     private var root: Data
     public var signingPublicKey: String { Self.b64(signing.publicKey) }
@@ -89,8 +96,10 @@ public final class SessionCrypto {
     public static func unbase58(_ text: String) throws -> Data {
         try require(text.count == 44, "Invalid app key length")
         var number = BigUInt(0)
-        for char in text {
-            guard let digit = alphabet.firstIndex(of: char) else { throw SessionError("Invalid app key") }
+        for byte in text.utf8 {
+            guard byte < 128 else { throw SessionError("Invalid app key") }
+            let digit = base58Decode[Int(byte)]
+            guard digit >= 0 else { throw SessionError("Invalid app key") }
             number = number * 58 + BigUInt(digit)
         }
         try require(number.bitWidth <= 256, "Invalid app key")

@@ -10,9 +10,14 @@ class CarRoute(val points: List<NavPoint>, preview: JSONObject?) {
     private val steps: List<JSONObject>
 
     init {
-        for (index in 1 until points.size) {
-            val a = points[index - 1]; val b = points[index]
-            renderLengths[index] = renderLengths[index - 1] + hypot(b.longitude - a.longitude, mercatorY(b.latitude) - mercatorY(a.latitude))
+        if (points.size >= 2) {
+            var prevY = mercatorY(points[0].latitude)
+            for (index in 1 until points.size) {
+                val a = points[index - 1]; val b = points[index]
+                val nextY = mercatorY(b.latitude)
+                renderLengths[index] = renderLengths[index - 1] + hypot(b.longitude - a.longitude, nextY - prevY)
+                prevY = nextY
+            }
         }
         val legs = preview?.optJSONArray("legs")
         val values = legs?.let { (0 until it.length()).flatMap { leg ->
@@ -50,8 +55,7 @@ class CarRoute(val points: List<NavPoint>, preview: JSONObject?) {
         return null
     }
 
-    private class Projection(val index: Int, val fraction: Double, val distance: Double)
-    private inline fun segments(position: NavPoint, visit: (index: Int, t: Double, distance: Double) -> Unit) {
+    private inline fun segments(position: NavPoint, visit: (index: Int, t: Double, distSq: Double) -> Unit) {
         val scaleX = 111320 * cos(Math.toRadians(position.latitude))
         for (index in 0 until points.size - 1) {
             val a = points[index]; val b = points[index + 1]
@@ -60,37 +64,46 @@ class CarRoute(val points: List<NavPoint>, preview: JSONObject?) {
             val length = dx * dx + dy * dy
             if (length < 0.01) continue
             val t = (-(x * dx + y * dy) / length).coerceIn(0.0, 1.0)
-            visit(index, t, hypot(x + t * dx, y + t * dy))
+            val ex = x + t * dx; val ey = y + t * dy
+            visit(index, t, ex * ex + ey * ey)
         }
     }
 
     /** Line fraction behind the position, for line-trim-offset. 0 when the position is 60 m or more from the route. */
     fun progress(position: NavPoint): Double {
         if (points.size < 2 || renderLengths.last() <= 0) return 0.0
-        var best: Projection? = null
-        segments(position) { index, t, distance -> if (distance < (best?.distance ?: Double.MAX_VALUE)) best = Projection(index, t, distance) }
-        val nearest = best?.takeIf { it.distance < 60 } ?: return 0.0
-        val start = renderLengths[nearest.index]
-        return ((start + (renderLengths[nearest.index + 1] - start) * nearest.fraction) / renderLengths.last()).coerceIn(0.0, 1.0)
+        var bestIndex = -1
+        var bestFraction = 0.0
+        var bestDistSq = 3600.0
+        segments(position) { index, t, distSq ->
+            if (distSq < bestDistSq) { bestIndex = index; bestFraction = t; bestDistSq = distSq }
+        }
+        if (bestIndex < 0) return 0.0
+        val start = renderLengths[bestIndex]
+        return ((start + (renderLengths[bestIndex + 1] - start) * bestFraction) / renderLengths.last()).coerceIn(0.0, 1.0)
     }
 
     /** Road speed limit from the route's maxspeed annotations. Null off the route, without data, or when nearby segments disagree. */
     fun speedLimit(position: NavPoint, metric: Boolean): Int? {
         val limits = limits ?: return null
-        val candidates = mutableListOf<Pair<Double, Int?>>()
-        segments(position) { index, _, distance ->
-            val heading = position.heading
-            val turned = heading != null && abs((bearing(points[index], points[index + 1]) - heading + 540) % 360 - 180) > 60
-            if (!turned && distance <= 20) {
-                val limit = limits[index]
-                val speed = if (limit == null || limit.optBoolean("unknown") || limit.optBoolean("none") || limit.optString("unit").isEmpty()) null
-                    else limit.optDouble("speed").takeIf { it.isFinite() && it > 0 }
-                val kph = speed?.let { it * if (limit?.optString("unit") == "mph") 1.609344 else 1.0 }
-                candidates.add(distance to kph?.let { (it / if (metric) 1.0 else 1.609344).roundToInt() })
+        var candidates: MutableList<Pair<Double, Int?>>? = null
+        val heading = position.heading
+        segments(position) { index, _, distSq ->
+            if (distSq <= 400.0) {
+                val turned = heading != null && abs((bearing(points[index], points[index + 1]) - heading + 540) % 360 - 180) > 60
+                if (!turned) {
+                    val limit = limits[index]
+                    val speed = if (limit == null || limit.optBoolean("unknown") || limit.optBoolean("none") || limit.optString("unit").isEmpty()) null
+                        else limit.optDouble("speed").takeIf { it.isFinite() && it > 0 }
+                    val kph = speed?.let { it * if (limit?.optString("unit") == "mph") 1.609344 else 1.0 }
+                    val list = candidates ?: mutableListOf<Pair<Double, Int?>>().also { candidates = it }
+                    list.add(sqrt(distSq) to kph?.let { (it / if (metric) 1.0 else 1.609344).roundToInt() })
+                }
             }
         }
-        val closest = candidates.minByOrNull { it.first } ?: return null
-        if (candidates.any { it.first < closest.first + 5 && it.second != closest.second }) return null
+        val found = candidates ?: return null
+        val closest = found.minByOrNull { it.first } ?: return null
+        if (found.any { it.first < closest.first + 5 && it.second != closest.second }) return null
         return closest.second
     }
 
