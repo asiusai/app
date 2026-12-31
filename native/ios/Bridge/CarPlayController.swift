@@ -139,7 +139,7 @@ import MapKit
             operationTask?.cancel(); operationTask = nil
             stopTask?.cancel(); stopTask = nil
             stopGuidance()
-            controller = nil; mapTemplate = nil; settingsTemplate = nil; settingsSignature = ""
+            self.controller = nil; mapTemplate = nil; settingsTemplate = nil; settingsSignature = ""
             startupAlert = nil
             cancellation = CarNavigationCancellation()
             busy = false
