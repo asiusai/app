@@ -100,14 +100,14 @@ export class RoutePlayback {
       this.files.findLastIndex((file) => (file.segment - this.baseSegment) * 60 <= initialTime),
     )
     const firstFile = this.files[target]
-    const first = await firstFile.manifest(signal)
     const lastFile = this.files.at(-1)!
-    const last = lastFile === firstFile ? first : await lastFile.manifest(signal, true)
+    const [first, last] = lastFile === firstFile ? [await firstFile.manifest(signal), undefined] : await Promise.all([firstFile.manifest(signal), lastFile.manifest(signal, true)])
+    const resolvedLast = last ?? first
     signal.throwIfAborted()
-    const lastMedia = last.fragments.filter((fragment) => fragment.kind === 'media')
+    const lastMedia = resolvedLast.fragments.filter((fragment) => fragment.kind === 'media')
     const end = lastMedia.at(-1)
     if (!end) throw new Error('This recording contains no video frames')
-    this.duration = (lastFile.segment - this.baseSegment) * 60 + ((last.startOffsetMs ?? 0) + (end.timeMs ?? 0) + (end.durationMs ?? 0) - (lastMedia[0].timeMs ?? 0)) / 1000
+    this.duration = (lastFile.segment - this.baseSegment) * 60 + ((resolvedLast.startOffsetMs ?? 0) + (end.timeMs ?? 0) + (end.durationMs ?? 0) - (lastMedia[0].timeMs ?? 0)) / 1000
     let prepared = await this.prepare(firstFile, first, initialTime, signal)
     try {
       await this.openSource(prepared.contentType, signal)

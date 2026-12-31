@@ -38,6 +38,8 @@ export type RoutesProps = {
 }
 export const Routes = (props: RoutesProps) => <RecordedRoutes key={props.owner} {...props} />
 const NO_PRESERVED_ROUTES: string[] = []
+// Cards show the drive time from the summary. The upload time stands in until the summary has one.
+const startedAt = (route: AvailableRoute) => route.hosted.summary?.startTime || route.createdAt
 
 const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, children }: RoutesProps) => {
   const online = useOnline()
@@ -149,12 +151,14 @@ const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, 
   const selected = routes.find((route) => route.routeId === selectedId)
   const storageId = selectedId
   const summary = hostedRoute?.summary ?? selected?.hosted.summary
+  const loadedInventoryId = useRef<string>(undefined)
+  loadedInventoryId.current = inventory?.routeId
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh reloads summary and inventory independently.
   useEffect(() => {
     const abort = new AbortController()
     if (!online || !client || !owner || !storageId) return
-    setSummaryLoading(true)
-    setFilesLoading(true)
+    if (routeMode.current?.routeId !== storageId) setSummaryLoading(true)
+    if (loadedInventoryId.current !== storageId) setFilesLoading(true)
     const fail = (error: Error) => {
       if (!abort.signal.aborted) setErrors((previous) => [...new Set([...previous, error.message])])
     }
@@ -243,14 +247,36 @@ const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, 
     setUploading(true)
     setUploadNotice('')
     const failed: string[] = []
-    for (const file of requested) {
+    const queuedPaths: string[] = []
+    const toDevicePath = (file: RouteBrowserFile) => file.path.replace(/^recordings\/([^/]+)\/files\/(\d+)\//, '$1--$2/')
+    // Batch up to 256 files in one RPC round-trip; fall back per file if one segment is missing or locked.
+    for (let offset = 0; offset < requested.length; offset += 256) {
+      const batch = requested.slice(offset, offset + 256)
       try {
-        const path = file.path.replace(/^recordings\/([^/]+)\/files\/(\d+)\//, '$1--$2/')
-        await appClient.callMethod(owner, 'requestRouteUpload', { paths: [path] })
-        setQueued((previous) => new Set(previous).add(file.path))
-      } catch (error) {
-        failed.push(`${file.name} (segment ${file.segment}): ${error instanceof Error ? error.message : String(error)}`)
+        await appClient.callMethod(owner, 'requestRouteUpload', { paths: batch.map(toDevicePath) })
+        for (const file of batch) queuedPaths.push(file.path)
+      } catch (batchError) {
+        if (batch.length === 1) {
+          const file = batch[0]
+          failed.push(`${file.name} (segment ${file.segment}): ${batchError instanceof Error ? batchError.message : String(batchError)}`)
+          continue
+        }
+        for (const file of batch) {
+          try {
+            await appClient.callMethod(owner, 'requestRouteUpload', { paths: [toDevicePath(file)] })
+            queuedPaths.push(file.path)
+          } catch (error) {
+            failed.push(`${file.name} (segment ${file.segment}): ${error instanceof Error ? error.message : String(error)}`)
+          }
+        }
       }
+    }
+    if (queuedPaths.length) {
+      setQueued((previous) => {
+        const next = new Set(previous)
+        for (const path of queuedPaths) next.add(path)
+        return next
+      })
     }
     setUploadNotice(failed.join('; '))
     setUploading(false)
@@ -289,15 +315,16 @@ const RecordedRoutes = ({ owner, appClient, connected, uploads, active, onBack, 
     setFocusRevision((value) => value + 1)
     routeLocation.choose(route)
   }
-  const groups: { day: string; entries: AvailableRoute[] }[] = []
-  const today = new Date()
-  // Cards show the drive time from the summary. The upload time stands in until the summary has one.
-  const startedAt = (route: AvailableRoute) => route.hosted.summary?.startTime || route.createdAt
-  for (const route of routes) {
-    const day = startedAt(route) ? formatRouteDay(new Date(startedAt(route)), today) : 'Time unavailable'
-    if (groups.at(-1)?.day === day) groups.at(-1)!.entries.push(route)
-    else groups.push({ day, entries: [route] })
-  }
+  const groups = useMemo(() => {
+    const grouped: { day: string; entries: AvailableRoute[] }[] = []
+    const today = new Date()
+    for (const route of routes) {
+      const day = startedAt(route) ? formatRouteDay(new Date(startedAt(route)), today) : 'Time unavailable'
+      if (grouped.at(-1)?.day === day) grouped.at(-1)!.entries.push(route)
+      else grouped.push({ day, entries: [route] })
+    }
+    return grouped
+  }, [routes])
   const deleteRoute = async () => {
     if (!client || !hostedRoute || !window.confirm('Delete this route and its recordings?')) return
     try {
