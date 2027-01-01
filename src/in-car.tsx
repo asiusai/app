@@ -18,6 +18,16 @@ type DisplayProps = {
   onRetry: () => void
 }
 
+export function nextFreshnessDelayMs(current: number, telemetryAt: number | undefined, videoAt: number | undefined): number | undefined {
+  const deadlines = [
+    telemetryAt === undefined ? undefined : telemetryAt + 2500,
+    videoAt === undefined ? undefined : videoAt + 1250,
+    videoAt === undefined ? undefined : videoAt + 2500,
+  ].filter((deadline): deadline is number => deadline !== undefined && deadline > current)
+  if (!deadlines.length) return undefined
+  return Math.max(1, Math.ceil(Math.min(...deadlines) - current))
+}
+
 export function InCarDisplay({ frame, now: suppliedNow, lastFrameAt, status, canvasRef, onRetry, videoFrame, videoStatus, videoError = false }: DisplayProps) {
   // Video pixels bypass React. Only update the UI when freshness changes;
   // telemetry still renders each state immediately for the driving overlay.
@@ -31,13 +41,9 @@ export function InCarDisplay({ frame, now: suppliedNow, lastFrameAt, status, can
   useEffect(() => {
     const current = Math.max(performance.now(), freshnessNow)
     const videoAt = hasVideoFrame ? (lastFrameAtRef.current?.current ?? videoReceivedAt) : undefined
-    const deadlines = [
-      telemetryAt === undefined ? undefined : telemetryAt + 2500,
-      videoAt === undefined ? undefined : videoAt + 1250,
-      videoAt === undefined ? undefined : videoAt + 2500,
-    ].filter((deadline): deadline is number => deadline !== undefined && deadline > current)
-    if (!deadlines.length) return
-    const timer = window.setTimeout(() => setFreshnessNow(performance.now()), Math.max(0, Math.min(...deadlines) - current))
+    const delay = nextFreshnessDelayMs(current, telemetryAt, videoAt)
+    if (delay === undefined) return
+    const timer = window.setTimeout(() => setFreshnessNow(performance.now()), delay)
     return () => window.clearTimeout(timer)
   }, [telemetryAt, hasVideoFrame, videoReceivedAt, freshnessNow])
   const fresh = !!frame && now - frame.requestedAt < 2500
@@ -60,7 +66,7 @@ export function InCarDisplay({ frame, now: suppliedNow, lastFrameAt, status, can
   const alert = fresh ? frame.state.alert : undefined
   const hasAlert = started && alert?.alertSize && alert.alertSize !== 'none'
   const criticalWheel = hasAlert && alert?.alertHudVisual === 'steerRequired'
-  const buffering = videoAge > 1250 || !fresh || !ds || (started && !ss && !hasAlert)
+  const buffering = videoAge >= 1250 || !fresh || !ds || (started && !ss && !hasAlert)
 
   return (
     <div className={`in-car in-car-${stateName} in-car-embedded`} aria-label="In-car display" style={{ '--image-ratio': (imageWidth ?? 16) / (imageHeight ?? 9) } as CSSProperties}>

@@ -17,6 +17,66 @@ import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+internal class CarLiveVideoLifecycle(
+    private val post: (Runnable) -> Unit,
+    private val isClosed: () -> Boolean,
+    private val onStatus: (String?) -> Unit,
+) {
+    @Volatile var generation = 0L; private set
+
+    fun isCurrent(attemptGen: Long) = !isClosed() && generation == attemptGen
+
+    fun nextGeneration(): Long = ++generation
+
+    fun report(message: String?, expectedGen: Long? = null) = post(Runnable {
+        if (!isClosed() && (expectedGen == null || generation == expectedGen)) onStatus(message)
+    })
+
+    fun failStart(attemptGen: Long, message: String, disconnect: () -> Unit, scheduleRetry: () -> Unit): Boolean {
+        if (!isCurrent(attemptGen)) return false
+        disconnect()
+        report(message, generation)
+        if (CarLiveVideoPolicy.isRetryableError(message)) scheduleRetry()
+        return true
+    }
+}
+
+internal class CarLiveVideoDisposals {
+    private val lock = Any()
+    private val pending = linkedSetOf<CountDownLatch>()
+
+    fun track(): CountDownLatch = CountDownLatch(1).also { latch ->
+        synchronized(lock) { pending.add(latch) }
+    }
+
+    fun finish(latch: CountDownLatch) {
+        synchronized(lock) { pending.remove(latch) }
+        latch.countDown()
+    }
+
+    fun awaitAndRelease(release: () -> Unit) {
+        val latches = synchronized(lock) { pending.toList() }
+        Thread {
+            var interrupted = false
+            try {
+                for (latch in latches) {
+                    while (true) {
+                        try {
+                            latch.await()
+                            break
+                        } catch (_: InterruptedException) {
+                            interrupted = true
+                        }
+                    }
+                }
+            } finally {
+                if (interrupted) Thread.currentThread().interrupt()
+                runCatching { release() }
+            }
+        }.start()
+    }
+}
+
 /**
  * Live camera for the car screen: one receive-only H.264 WebRTC stream, as Home in the app.
  * The offer and answer travel only inside the authenticated device session.
@@ -38,9 +98,9 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** Decoded frames are textures in this context. The renderer shares it. */
     val egl: EglBase = EglBase.create()
-    private class Resources {
+    private val disposals = CarLiveVideoDisposals()
+    private inner class Resources {
         private val lock = Any()
-        private val disposedSignal = CountDownLatch(1)
         private var disposed = false
         private var factoryValue: PeerConnectionFactory? = null
         private var connectionValue: PeerConnection? = null
@@ -57,40 +117,38 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
         fun setChannel(value: DataChannel) = synchronized(lock) {
             if (disposed) false else { channelValue = value; true }
         }
-        fun dispose(egl: EglBase? = null) {
-            val owned = synchronized(lock) {
-                if (disposed) null else {
-                    disposed = true
-                    Triple(channelValue, connectionValue, factoryValue).also {
-                        channelValue = null; connectionValue = null; factoryValue = null
+        fun dispose() {
+            val (owned, latch) = synchronized(lock) {
+                if (disposed) return
+                disposed = true
+                val triple = Triple(channelValue, connectionValue, factoryValue).also {
+                    channelValue = null; connectionValue = null; factoryValue = null
+                }
+                if (triple.first == null && triple.second == null && triple.third == null) return
+                triple to disposals.track()
+            }
+            try {
+                Thread {
+                    try {
+                        runCatching { owned.first?.unregisterObserver() }
+                        runCatching { owned.first?.dispose() }
+                        runCatching { owned.second?.close() }
+                        runCatching { owned.second?.dispose() }
+                        runCatching { owned.third?.dispose() }
+                    } finally {
+                        disposals.finish(latch)
                     }
-                }
-            }
-            if (owned == null) {
-                if (egl != null) Thread {
-                    try { disposedSignal.await() } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
-                    finally { egl.release() }
                 }.start()
-                return
+            } catch (error: Throwable) {
+                disposals.finish(latch)
+                throw error
             }
-            Thread {
-                try {
-                    runCatching { owned.first?.unregisterObserver() }
-                    runCatching { owned.first?.dispose() }
-                    runCatching { owned.second?.close() }
-                    runCatching { owned.second?.dispose() }
-                    runCatching { owned.third?.dispose() }
-                } finally {
-                    disposedSignal.countDown()
-                    egl?.release()
-                }
-            }.start()
         }
     }
-    @Volatile private var generation = 0L
     private var startJob: Job? = null
     private var resources: Resources? = null
     @Volatile private var closed = false
+    private val lifecycle = CarLiveVideoLifecycle({ main.post(it) }, { closed }) { status = it; onChange() }
     @Volatile private var receiving = false
     /** The renderer for the current car surface, if any. */
     @Volatile var sink: VideoSink? = null
@@ -109,7 +167,7 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
     private val retry = Runnable { if (!closed) restart() }
     private val forward = videoSink(null, null)
 
-    private fun isCurrent(currentGen: Long) = !closed && generation == currentGen
+    private fun isCurrent(currentGen: Long) = lifecycle.isCurrent(currentGen)
 
     private fun videoSink(currentGen: Long?, owner: Resources?) = VideoSink { frame ->
         if (currentGen != null && !isCurrent(currentGen)) { owner?.dispose(); return@VideoSink }
@@ -118,9 +176,7 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
         sink?.onFrame(frame)
     }
 
-    private fun report(message: String?, currentGen: Long? = null) = main.post {
-        if (!closed && (currentGen == null || generation == currentGen)) { status = message; onChange() }
-    }
+    private fun report(message: String?, currentGen: Long? = null) = lifecycle.report(message, currentGen)
 
     private fun scheduleRetry() {
         if (closed) return
@@ -132,7 +188,7 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
         if (closed) return
         testSource?.let { it(this); return }
         main.removeCallbacks(retry)
-        val currentGen = generation
+        val currentGen = lifecycle.generation
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val created = Resources()
             var promoted = false
@@ -182,11 +238,10 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!isCurrent(currentGen)) { created.dispose(); return@launch }
                 val message = e.message ?: "Camera unavailable"
-                report(message, currentGen)
-                disconnect(clearFrame = true)
-                if (CarLiveVideoPolicy.isRetryableError(message)) scheduleRetry()
+                if (!lifecycle.failStart(currentGen, message, { disconnect(clearFrame = true) }, ::scheduleRetry)) {
+                    created.dispose()
+                }
             } finally {
                 if (!promoted) created.dispose()
                 if (startJob === currentCoroutineContext()[Job]) startJob = null
@@ -222,7 +277,7 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
 
     private fun restart() {
         disconnect()
-        report("Connecting camera", generation)
+        report("Connecting camera", lifecycle.generation)
         start()
     }
 
@@ -266,12 +321,11 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
             if (!isCurrent(currentGen)) { owner.dispose(); return }
             when (state) {
                 PeerConnection.PeerConnectionState.DISCONNECTED -> report("Reconnecting camera", currentGen)
-                PeerConnection.PeerConnectionState.FAILED -> {
-                    report("Camera connection failed", currentGen)
-                    main.post {
-                        if (!isCurrent(currentGen)) { owner.dispose(); return@post }
-                        disconnect(clearFrame = true); scheduleRetry()
-                    }
+                PeerConnection.PeerConnectionState.FAILED -> main.post {
+                    if (!isCurrent(currentGen)) { owner.dispose(); return@post }
+                    disconnect(clearFrame = true)
+                    report("Camera connection failed", lifecycle.generation)
+                    scheduleRetry()
                 }
                 PeerConnection.PeerConnectionState.CONNECTED -> if (receiving) report(null, currentGen)
                 else -> {}
@@ -295,10 +349,11 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
             val message = runCatching { JSONObject(String(bytes)) }.getOrNull() ?: return
             when (message.optString("type")) {
                 "disconnect" -> {
-                    report(message.optString("data").ifBlank { "Camera stopped" }, currentGen)
+                    val reason = message.optString("data").ifBlank { "Camera stopped" }
                     main.post {
                         if (!isCurrent(currentGen)) { owner.dispose(); return@post }
                         disconnect()
+                        report(reason, lifecycle.generation)
                     }
                 }
                 // As in the app: ask again 100 ms after each answer; an answer older than 2 s does not count.
@@ -344,14 +399,14 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
 
     /** Stop the stream. The status stays for the driving display. */
     private fun disconnect(releaseEgl: Boolean = false, clearFrame: Boolean = false) {
-        generation++
+        lifecycle.nextGeneration()
         startJob?.cancel(); startJob = null
         val old = resources; resources = null
         receiving = false; state = null; answeredAt = 0L
         main.removeCallbacks(requestState); main.removeCallbacks(stateTimeout); main.removeCallbacks(watchdog)
         if (clearFrame) (sink as? CarVideoRenderer)?.clearFrame()
-        old?.dispose(if (releaseEgl) egl else null)
-        if (releaseEgl && old == null) Thread { egl.release() }.start()
+        old?.dispose()
+        if (releaseEgl) disposals.awaitAndRelease { egl.release() }
     }
 
     /** End the stream. Release the renderer that shares [egl] first. */

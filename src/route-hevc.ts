@@ -1,5 +1,5 @@
 type DecodedFragment = { bytes: Uint8Array; codec?: string; media?: Uint8Array }
-type PoolWorker = { worker: Worker; queue: Promise<unknown>; busy: number }
+type PoolWorker = { worker: Worker; queue: Promise<unknown>; busy: number; dead: boolean }
 
 export const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((value, index) => value === b[index])
 
@@ -10,6 +10,7 @@ export const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length
 // matches the first worker's byte for byte. Terminating the workers cancels WASM work.
 export class HevcPlayback {
   private workers: PoolWorker[] = []
+  private readonly warming = new Set<PoolWorker>()
   private readonly pending = new Set<(error: Error) => void>()
   private poolAbort = new AbortController()
   private sequence = 0
@@ -33,9 +34,24 @@ export class HevcPlayback {
     if (typeof VideoEncoder === 'undefined') throw new Error('This browser cannot play HEVC. Use a browser with HEVC or WebCodecs support.')
     const generation = ++this.generation
     const first = this.spawn()
+    this.warming.add(first)
+    let result: DecodedFragment
+    try {
+      result = await this.request(first, 'init', bytes, signal, media)
+    } catch (error) {
+      this.terminate(first)
+      throw error
+    }
+    if (generation !== this.generation || first.dead) {
+      this.terminate(first)
+      throw signal.aborted ? (signal.reason ?? new DOMException('Playback stopped', 'AbortError')) : new DOMException('Playback stopped', 'AbortError')
+    }
+    if (!result.codec || !result.media) {
+      this.terminate(first)
+      throw new Error('HEVC decoder did not return a playback format')
+    }
+    this.warming.delete(first)
     this.workers = [first]
-    const result = await this.request(first, 'init', bytes, signal, media)
-    if (!result.codec || !result.media) throw new Error('HEVC decoder did not return a playback format')
     this.source = { init: bytes.slice(), bytes: result.bytes, codec: result.codec }
     // Leave one core for the page and the video decoder. Firefox stalls with more than one
     // transcoder at a time (tested with 2 and 4), so only Chromium browsers use the pool.
@@ -47,19 +63,20 @@ export class HevcPlayback {
   }
 
   private topUp(bytes: Uint8Array, media: Uint8Array, expected?: Uint8Array, generation = this.generation) {
-    while (this.workers.length < this.targetWorkers) {
+    while (this.workers.length + this.warming.size < this.targetWorkers) {
       const candidate = this.spawn()
-      this.workers.push(candidate)
+      this.warming.add(candidate)
       void this.request(candidate, 'init', bytes, this.poolAbort.signal, media)
         .then((other) => {
-          if (generation !== this.generation || !other.bytes || (expected && !sameBytes(other.bytes, expected))) {
-            this.workers = this.workers.filter((worker) => worker !== candidate)
-            candidate.worker.terminate()
+          this.warming.delete(candidate)
+          if (generation !== this.generation || candidate.dead || !other.bytes || (expected && !sameBytes(other.bytes, expected))) {
+            this.terminate(candidate)
+            return
           }
+          this.workers.push(candidate)
         })
         .catch(() => {
-          this.workers = this.workers.filter((worker) => worker !== candidate)
-          candidate.worker.terminate()
+          this.terminate(candidate)
         })
     }
   }
@@ -72,12 +89,21 @@ export class HevcPlayback {
   }
 
   private spawn(): PoolWorker {
-    return { worker: new Worker(new URL('./route-hevc-worker.ts', import.meta.url), { type: 'module' }), queue: Promise.resolve(), busy: 0 }
+    return { worker: new Worker(new URL('./route-hevc-worker.ts', import.meta.url), { type: 'module' }), queue: Promise.resolve(), busy: 0, dead: false }
+  }
+
+  private terminate(item: PoolWorker) {
+    this.warming.delete(item)
+    this.workers = this.workers.filter((other) => other !== item)
+    if (item.dead) return
+    item.dead = true
+    item.worker.terminate()
   }
 
   // One request at a time per worker, in the order the requests arrive.
   private request(item: PoolWorker, kind: 'init' | 'media', bytes: Uint8Array, signal: AbortSignal, media?: Uint8Array): Promise<DecodedFragment> {
     signal.throwIfAborted()
+    if (item.dead) return Promise.reject(new Error('HEVC decoder worker stopped'))
     item.busy++
     const run = item.queue.then(() => this.send(item, kind, bytes, signal, media))
     item.queue = run.catch(() => {})
@@ -88,6 +114,7 @@ export class HevcPlayback {
 
   private send(item: PoolWorker, kind: 'init' | 'media', bytes: Uint8Array, signal: AbortSignal, media?: Uint8Array): Promise<DecodedFragment> {
     signal.throwIfAborted()
+    if (item.dead) return Promise.reject(new Error('HEVC decoder worker stopped'))
     const { worker } = item
     const id = ++this.sequence
     return new Promise((resolve, reject) => {
@@ -100,8 +127,7 @@ export class HevcPlayback {
       }
       const fail = (error: Error) => {
         cleanup()
-        worker.terminate()
-        this.workers = this.workers.filter((other) => other !== item)
+        this.terminate(item)
         reject(error)
       }
       const message = (event: MessageEvent<DecodedFragment & { id: number; error?: string }>) => {
@@ -134,7 +160,6 @@ export class HevcPlayback {
     this.poolAbort.abort(new DOMException('Playback stopped', 'AbortError'))
     this.poolAbort = new AbortController()
     for (const fail of [...this.pending]) fail(new DOMException('Playback stopped', 'AbortError'))
-    for (const { worker } of this.workers) worker.terminate()
-    this.workers = []
+    for (const item of [...this.warming, ...this.workers]) this.terminate(item)
   }
 }

@@ -13,6 +13,14 @@ import { useOnline } from './use-online.ts'
 import { canUseLocalVideo, LocalVideoConnection } from './local-video.ts'
 import { LiveCameraSwipe, LiveFullscreenOverlay } from './live-overlay.tsx'
 
+export type LiveVideoFrame = { width: number; height: number; camera: CameraName; receivedAt: number }
+
+export function nextLiveVideoFrame(previous: LiveVideoFrame | undefined, width: number, height: number, camera: CameraName, now: number, previousFrameAt: number): LiveVideoFrame {
+  const stalled = now - previousFrameAt >= 1250
+  if (!stalled && previous?.width === width && previous.height === height && previous.camera === camera) return previous
+  return { width, height, camera, receivedAt: now }
+}
+
 const LiveView = memo(function LiveView({ client, device, connected, camera, local, onLocalRetry }: { client: AppClient; device: string; connected: boolean; camera: CameraName; local?: LocalVideoConnection; onLocalRetry?: () => void }) {
   const view = useRef<HTMLDivElement>(null)
   const fullscreen = useVideoFullscreen(view, useContext(LiveCameraSwipe))
@@ -22,7 +30,7 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
   const [attempt, setAttempt] = useState(0)
   const canvas = useRef<HTMLCanvasElement>(null)
   const videoStream = useRef<InCarVideo>(undefined)
-  const [videoFrame, setVideoFrame] = useState<{ width: number; height: number; camera: CameraName; receivedAt: number }>()
+  const [videoFrame, setVideoFrame] = useState<LiveVideoFrame>()
   const lastFrameAt = useRef(0)
   const lastVideoAtRef = useRef(0)
   const [videoStatus, setVideoStatus] = useState('')
@@ -49,6 +57,7 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
       wakeLock = undefined
       setFrame(undefined)
       setVideoFrame(undefined)
+      lastFrameAt.current = 0
       setVideoStatus('')
     }
     const start = () => {
@@ -71,9 +80,11 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
           reconnect = undefined
           stalledRetry = false
         }
-        lastFrameAt.current = performance.now()
-        setVideoFrame((previous) => (previous?.width === width && previous.height === height && previous.camera === camera ? previous : { width, height, camera, receivedAt: lastFrameAt.current }))
-        lastVideoAtRef.current = performance.now()
+        const now = performance.now()
+        const previousFrameAt = lastFrameAt.current
+        lastFrameAt.current = now
+        setVideoFrame((previous) => nextLiveVideoFrame(previous, width, height, camera, now, previousFrameAt))
+        lastVideoAtRef.current = now
         setVideoStatus('')
       }
       void navigator.wakeLock
@@ -161,6 +172,7 @@ const LiveView = memo(function LiveView({ client, device, connected, camera, loc
     if (cameraRef.current === camera) return
     cameraRef.current = camera
     lastVideoAtRef.current = performance.now() + 3000
+    lastFrameAt.current = 0
     setVideoFrame(undefined)
     setVideoError(false)
     setVideoStatus('Connecting camera')
