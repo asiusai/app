@@ -57,11 +57,11 @@ function Items({ items }: { items: string[] }) {
 }
 
 /** The cabin camera check. The program runs driver monitoring while IsDriverViewEnabled is on. */
-function CabinCheck({ client, device, home, video, networkConnected, face }: { client: AppClient; device: string; home: DeviceHomeInfo; video: boolean; networkConnected: boolean; face?: boolean }) {
-  const status = face === true ? 'Face detected' : face === false ? 'Face not detected' : 'Waiting for the cabin camera'
-  const hint = face === true ? 'The camera has a clear view of the driver.' : 'Sit in the driver seat and look ahead.'
+function CabinCheck({ client, device, home, video, networkConnected, face, skipped }: { client: AppClient; device: string; home: DeviceHomeInfo; video: boolean; networkConnected: boolean; face?: boolean; skipped: boolean }) {
+  const status = face === true ? 'Face detected' : skipped ? 'Check skipped' : face === false ? 'Face not detected' : 'Waiting for the cabin camera'
+  const hint = face === true ? 'The camera has a clear view of the driver.' : skipped ? 'Continue setup. You can verify the camera view later.' : 'Sit in the driver seat and look ahead.'
   return (
-    <div className={`setup-camera ${face === true ? 'is-detected' : ''}`}>
+    <div className={`setup-camera ${face === true ? 'is-detected' : skipped ? 'is-skipped' : ''}`}>
       {video ? (
         <div className="setup-camera-video">
           <DeviceView client={client} device={device} networkConnected={networkConnected} home={home} camera="driver" onControls={() => {}} />
@@ -262,7 +262,7 @@ export function SetupFlow({
             ))}
           </ul>
         ) : null}
-        {current.kind === 'cabin-check' ? <CabinCheck client={client} device={device} home={home} video={!!home.features?.live && networkConnected} networkConnected={networkConnected} face={face} /> : null}
+        {current.kind === 'cabin-check' ? <CabinCheck client={client} device={device} home={home} video={!!home.features?.live && networkConnected} networkConnected={networkConnected} face={face} skipped={skipped} /> : null}
         {current.kind === 'record-front' ? (
           <div className="app-list">
             <ToggleRow label="Record cabin camera video" checked={recordFront} disabled={disabled} onChange={setRecordFront} />

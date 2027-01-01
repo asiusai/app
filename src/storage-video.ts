@@ -40,14 +40,16 @@ function rememberAudioTrack(client: RouteMediaClient, owner: string, path: strin
 export function storageVideoFiles(client: RouteMediaClient, owner: string, files: RouteFile[]): PlaybackFile[] {
   return withMp4Audio(
     files.map((file): PlaybackFile => {
-      let key: Promise<CryptoKey | undefined> | undefined
+      let key: { promise: Promise<CryptoKey | undefined>; abort: AbortController; users: number } | undefined
       let media: RouteFile['media']
       let download: PresignedUrl | undefined
-      const prepare = (signal?: AbortSignal) => {
-        if (!key) {
+      const prepare = async (signal?: AbortSignal) => {
+        signal?.throwIfAborted()
+        if (!key || key.abort.signal.aborted) {
+          const abort = new AbortController()
           const pending = (async () => {
             // Reuse this signed URL for the fragments. Each new one costs an API round trip.
-            const index = await client.downloadRange({ owner, path: file.path, offset: 0, length: MEDIA_INDEX_BYTES, signal })
+            const index = await client.downloadRange({ owner, path: file.path, offset: 0, length: MEDIA_INDEX_BYTES, signal: abort.signal })
             download = index.download
             // readMediaIndex checks owner, path, and the ML-DSA-65 manifest signature.
             media = await readMediaIndex(index.bytes, owner, file.path)
@@ -60,12 +62,48 @@ export function storageVideoFiles(client: RouteMediaClient, owner: string, files
             const derived = await client.cencKey(media)
             return crypto.subtle.importKey('raw', derived.key as Uint8Array<ArrayBuffer>, 'AES-CTR', false, ['decrypt'])
           })()
-          key = pending.catch((error) => {
-            if (key === pending) key = undefined
-            throw error
-          })
+          const entry = {
+            abort,
+            users: 0,
+            promise: pending.catch((error) => {
+              if (key === entry) key = undefined
+              throw error
+            }),
+          }
+          void entry.promise.catch(() => {})
+          key = entry
         }
-        return key
+        const entry = key
+        if (!signal) return entry.promise
+        entry.users++
+        return new Promise<CryptoKey | undefined>((resolve, reject) => {
+          let done = false
+          const finish = () => {
+            if (done) return false
+            done = true
+            signal.removeEventListener('abort', cancel)
+            entry.users--
+            queueMicrotask(() => {
+              if (!entry.users && key === entry && !media) {
+                key = undefined
+                entry.abort.abort()
+              }
+            })
+            return true
+          }
+          const cancel = () => {
+            if (finish()) reject(signal.reason)
+          }
+          signal.addEventListener('abort', cancel, { once: true })
+          void entry.promise.then(
+            (secret) => {
+              if (finish()) resolve(secret)
+            },
+            (error) => {
+              if (finish()) reject(error)
+            },
+          )
+        })
       }
       return {
         segment: file.segment,

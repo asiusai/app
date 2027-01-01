@@ -283,7 +283,8 @@
   margin-top: auto;
   padding-top: 12px;
   padding-bottom: calc(12px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
-  background: linear-gradient(transparent, var(--sheet-bg, #09090b) 24%);
+  border-top: 1px solid var(--sheet-border);
+  background: var(--sheet-bg, #09090b);
 }
 /* A step page under a page header fills the rest of the scroll area, so its actions stay in view. */
 .app-content > .setup-page {

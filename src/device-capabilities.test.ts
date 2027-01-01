@@ -47,6 +47,9 @@ test('device features stay off until stack registers their methods, while UI vis
   const full = deviceFeatures({ permissions: FULL_PERMISSIONS, os, stack: { ...stack, name: 'openpilot', methods: Object.keys(DEVICE_METHODS) } })
   expect(Object.entries(full).filter(([key]) => key !== 'show').every(([, value]) => value === true)).toBe(true)
   expect(Object.values(full.show).every((value) => value === true)).toBe(true)
+  const readOnlyNoStorage = deviceFeatures({ permissions: { storage: false, read: true, write: false }, os, stack: { ...stack, name: 'openpilot', methods: Object.keys(DEVICE_METHODS) } })
+  expect(readOnlyNoStorage.storage).toBe(false)
+  expect(readOnlyNoStorage.write).toBe(false)
 })
 
 test('getCapabilities lists the agent and stack methods', () => {

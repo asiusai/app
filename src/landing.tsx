@@ -1,16 +1,23 @@
 import { ArrowRight, Bluetooth, Play, QrCode } from 'lucide-react'
+import { BackButton } from './page-back.tsx'
 import { Button } from './ui.tsx'
 import { LedCometProduct } from './led-comet.tsx'
 
 type LandingProps = {
   pairing: boolean
+  onBack?: () => void
   onBluetooth?: () => void
   onQR: () => void
   onDemo: () => void
 }
 
-export const Landing = ({ pairing, onBluetooth, onQR, onDemo }: LandingProps) => (
+export const Landing = ({ pairing, onBack, onBluetooth, onQR, onDemo }: LandingProps) => (
   <main className="landing theme-dark">
+    {onBack ? (
+      <div className="landing-back">
+        <BackButton label="Back to device" onClick={onBack} />
+      </div>
+    ) : null}
     <div className="landing-content">
       <figure className="landing-studio">
         <LedCometProduct className="landing-product" />

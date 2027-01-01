@@ -206,7 +206,16 @@ export function AppShell(props: { client: AppClient; onIdentityReset: (client: A
   )
 
   if ((location.pathname === '/' && !selectedPeer) || (mode === 'pair' && !pairPage && !location.hash)) {
-    return <Landing onBluetooth={client.native ? () => navigate('/pair/bluetooth') : undefined} onQR={() => navigate('/pair/phone')} pairing={mode === 'pair' || peers.some((peer) => peer !== DEMO_DEVICE_PUBLIC_KEY)} onDemo={props.onDemo} />
+    const returnPeer = selectedPeer || peers[0]
+    return (
+      <Landing
+        onBack={mode === 'pair' && returnPeer ? () => navigate(`/${returnPeer}`) : undefined}
+        onBluetooth={client.native ? () => navigate('/pair/bluetooth') : undefined}
+        onQR={() => navigate('/pair/phone')}
+        pairing={mode === 'pair' || peers.some((peer) => peer !== DEMO_DEVICE_PUBLIC_KEY)}
+        onDemo={props.onDemo}
+      />
+    )
   }
 
   return (

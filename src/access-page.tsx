@@ -170,6 +170,11 @@ export function AccessSettings({
           />
         ) : null}
       </div>
+      {status === 'connected' && deviceBusy ? (
+        <p role="status" className="settings-hint text-[13px]">
+          Agent keys can be created when the device is parked and idle.
+        </p>
+      ) : null}
 
       {status === 'connected' ? (
         <AuthorizedApps

@@ -379,6 +379,10 @@
   background: var(--sheet-green);
   box-shadow: 0 0 0 4px var(--sheet-green-bg);
 }
+.setup-camera.is-skipped .setup-camera-dot {
+  background: var(--sheet-muted);
+  box-shadow: 0 0 0 4px var(--sheet-raised);
+}
 
 /* Choose software: branch field states, install progress and failure. */
 .software-branch-placeholder {

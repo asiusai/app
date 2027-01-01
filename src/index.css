@@ -661,6 +661,12 @@ select.settings-input {
   background: #070808;
   color: #f2f4f3;
 }
+.landing-back {
+  position: fixed;
+  top: max(12px, var(--safe-area-inset-top, env(safe-area-inset-top)));
+  left: max(12px, env(safe-area-inset-left));
+  z-index: 2;
+}
 .landing-content {
   display: grid;
   grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);

@@ -162,6 +162,7 @@
   min-width: 0;
 }
 .route-player {
+  position: relative;
   min-width: 0;
   scroll-margin-top: 12px;
   container: route-player / inline-size;
@@ -169,7 +170,7 @@
   overflow: visible;
   align-self: start;
 }
-.route-player[data-fullscreen="true"] > .video-fullscreen-content {
+.route-player.video-fullscreen[data-fullscreen="true"] > .video-fullscreen-content {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -425,7 +426,7 @@
 }
 
 /* Fullscreen: the video fills the screen and the controls sit over its lower edge. */
-.route-player[data-fullscreen="true"] > .video-fullscreen-content {
+.route-player.video-fullscreen[data-fullscreen="true"] > .video-fullscreen-content {
   --route-frame-width: min(var(--video-width), calc(var(--video-height) * var(--route-video-aspect, 1.7777778)));
   --route-frame-height: min(var(--video-height), calc(var(--video-width) / var(--route-video-aspect, 1.7777778)));
   --route-bar-height: 56px;
@@ -1161,7 +1162,7 @@
   position: absolute;
   bottom: 90px;
   right: 50px;
-  z-index: 6;
+  z-index: 35;
   max-height: calc(100% - 16px);
   overflow: auto;
   width: min(228px, calc(100% - 24px));

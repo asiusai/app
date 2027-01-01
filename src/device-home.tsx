@@ -246,10 +246,12 @@ export function DeviceHome({ info, onControls, onRoutes, onShare, personality }:
         </div>
       ) : null}
       <nav className="home-shortcuts" aria-label="Device shortcuts">
-        <Button onClick={() => onRoutes()}>
-          <Route size={16} />
-          Drives
-        </Button>
+        {info.features?.storage !== false ? (
+          <Button onClick={() => onRoutes()}>
+            <Route size={16} />
+            Drives
+          </Button>
+        ) : null}
         <Button onClick={() => onControls()}>
           <Settings size={16} />
           Settings

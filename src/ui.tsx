@@ -16,7 +16,7 @@ const buttonVariants: Record<ButtonVariant, string> = {
 
 // A disabled primary button keeps full opacity; its disabled colors are in index.css.
 export const Button = ({ className, type = 'button', variant = 'plain', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) => (
-  <button type={type} className={join('outline-none disabled:cursor-not-allowed', variant !== 'primary' && 'disabled:opacity-40', buttonVariants[variant], className)} {...props} />
+  <button type={type} className={join('outline-none disabled:cursor-not-allowed', variant !== 'primary' && 'disabled:opacity-55', buttonVariants[variant], className)} {...props} />
 )
 
 export const IconButton = ({ label, ...props }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label'> & { label: string }) => <Button variant="icon" aria-label={label} title={props.title ?? label} {...props} />

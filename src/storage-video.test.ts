@@ -114,3 +114,30 @@ test('reopening a replaced recording reads its new signed index without reusing 
   expect(fixture.calls()).toEqual({ downloads: 4, keyRequests: 2 })
   expect(fixture.file.media).toBe(original)
 })
+
+test('aborting one manifest load does not abort a concurrent or follow-up load', async () => {
+  const fixture = await recording()
+  let releaseFirst!: () => void
+  const firstBlocked = new Promise<void>((resolve) => {
+    releaseFirst = resolve
+  })
+  let calls = 0
+  const client: RouteMediaClient = {
+    cencKey: fixture.client.cencKey,
+    async downloadRange(args) {
+      calls++
+      if (calls === 1) await firstBlocked
+      args.signal?.throwIfAborted()
+      return fixture.client.downloadRange(args)
+    },
+  }
+  const source = storageVideoFiles(client, fixture.file.media!.owner, [fixture.file])[0]
+  const first = new AbortController()
+  const second = new AbortController()
+  const loadA = source.manifest(first.signal)
+  const loadB = source.manifest(second.signal)
+  first.abort(new DOMException('cancelled', 'AbortError'))
+  releaseFirst()
+  await expect(loadA).rejects.toThrow('cancelled')
+  expect((await loadB).codec).toBe(fixture.file.media!.codec)
+})

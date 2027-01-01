@@ -17,6 +17,8 @@ export function deviceFeatures(capabilities?: DeviceCapabilities) {
   return {
     /** getCapabilities answered for this device. */
     known: !!capabilities,
+    /** Storage permission: view drives and recordings. Assumed until getCapabilities answers. */
+    storage: !capabilities || capabilities.permissions.storage,
     /** Write permission: settings, stack, access, terminal, files. Assumed until getCapabilities answers. */
     write: !capabilities || capabilities.permissions.write,
     /** A stack is installed. Null while unknown. */

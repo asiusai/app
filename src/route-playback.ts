@@ -240,7 +240,7 @@ export class RoutePlayback {
   }
 
   private restart(time: number, clear: boolean, prepared?: Awaited<ReturnType<RoutePlayback['prepare']>>) {
-    this.requestController?.abort()
+    this.requestController?.abort(abortError())
     const controller = new AbortController()
     this.requestController = controller
     const generation = ++this.generation

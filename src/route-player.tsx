@@ -130,22 +130,23 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
     if (!settingsOpen) return
     const menu = settingsMenu.current
     const trigger = settings.current
-    const frame = menu?.parentElement
+    const frame = (menu?.offsetParent as HTMLElement | null) ?? menu?.parentElement
     if (!menu || !trigger || !frame) return
     const placeMenu = () => {
       const bounds = frame.getBoundingClientRect()
       const button = trigger.getBoundingClientRect()
-      // The controls sit below the video, so the menu opens over the video's lower edge.
+      // Open cleanly above the gear button in both windowed and fullscreen layouts.
       menu.style.bottom = `${Math.max(8, bounds.bottom - button.top + 6)}px`
       menu.style.right = `${Math.max(8, bounds.right - button.right)}px`
-      menu.style.maxHeight = `${Math.max(0, Math.min(button.top, bounds.bottom) - bounds.top - 16)}px`
+      const ceiling = fullscreen.fullscreen ? bounds.top + 16 : 16
+      menu.style.maxHeight = `${Math.max(120, Math.min(button.top, bounds.bottom) - 6 - ceiling)}px`
     }
     const observer = new ResizeObserver(placeMenu)
     observer.observe(frame)
     observer.observe(trigger.parentElement!)
     placeMenu()
     return () => observer.disconnect()
-  }, [settingsOpen])
+  }, [settingsOpen, fullscreen.fullscreen])
   const [cameraName, setCameraName] = useState(savedSettings.cameraName)
   // The clock: this camera's video drives time, audio, and buffering. Main and the bottom
   // views show it or synchronized copies, so swapping views never reloads a loaded camera.
@@ -676,118 +677,6 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
                       <Play size={30} fill="currentColor" />
                     </Button>
                   ) : null}
-                  {settingsOpen ? (
-                    <div
-                      className="route-settings-menu"
-                      ref={settingsMenu}
-                      role="group"
-                      aria-label="Playback settings"
-                      onKeyDown={(event) => {
-                        if (event.key === 'Escape') setSettingsOpen(false)
-                      }}
-                    >
-                      {settingsPage === 'menu' ? (
-                        <>
-                          {(
-                            [
-                              ['main', 'Main', mainMap ? 'Map' : mainCamera.label],
-                              ['left', 'Bottom left', slotLabel(bottomLeft)],
-                              ['right', 'Bottom right', slotLabel(bottomRight)],
-                            ] as const
-                          ).map(([page, label, value]) => (
-                            <button type="button" key={page} onClick={() => setSettingsPage(page)}>
-                              <span>{label}</span>
-                              <span className="route-setting-value">
-                                {value}
-                                <ChevronRight size={16} />
-                              </span>
-                            </button>
-                          ))}
-                          <button type="button" onClick={() => setSettingsPage('speed')}>
-                            <span>Playback speed</span>
-                            <span className="route-setting-value">
-                              {rate}x<ChevronRight size={16} />
-                            </span>
-                          </button>
-                          <button type="button" role="switch" aria-checked={loop} onClick={() => setLoop(!loop)}>
-                            <span>Loop</span>
-                            <span className="route-setting-switch" />
-                          </button>
-                          <button type="button" aria-label="Driving overlays" disabled={!loadLog} onClick={() => setSettingsPage('overlays')}>
-                            <span>Overlays</span>
-                            <span className="route-setting-value">
-                              {overlayOptions.find(([value]) => value === overlayLog)?.[1]}
-                              <ChevronRight size={16} />
-                            </span>
-                          </button>
-                          {decoder?.mode === 'software' ? (
-                            <p className="route-setting-note" role="status">
-                              Software decoding: this browser cannot play HEVC video, so the app converts it. Playback uses more CPU.
-                            </p>
-                          ) : null}
-                        </>
-                      ) : (
-                        <>
-                          <button type="button" className="route-settings-back" onClick={() => setSettingsPage('menu')}>
-                            <ChevronLeft size={18} />
-                            {settingsPage === 'main' ? 'Main' : settingsPage === 'left' ? 'Bottom left' : settingsPage === 'right' ? 'Bottom right' : settingsPage === 'overlays' ? 'Overlays' : 'Playback speed'}
-                          </button>
-                          {settingsPage === 'overlays' ? (
-                            overlayOptions.map(([value, label]) => (
-                              <button
-                                type="button"
-                                key={value}
-                                aria-pressed={overlayLog === value}
-                                title={value === 'rlog' && !hasRlogs ? 'No rlog is uploaded. Uses the qlog.' : value === 'rlog' ? 'Segments without an rlog use the qlog.' : undefined}
-                                onClick={() => {
-                                  setOverlayLog(value)
-                                  setSettingsPage('menu')
-                                }}
-                              >
-                                <span>{label}</span>
-                                {overlayLog === value ? <Check size={18} /> : null}
-                              </button>
-                            ))
-                          ) : settingsPage !== 'speed' ? (
-                            (settingsPage === 'main' ? mainOptions : cornerOptions).map(({ name, label, disabled, reason }) => {
-                              const selected = (settingsPage === 'main' ? (mainMap ? 'map' : cameraName) : settingsPage === 'left' ? bottomLeft : bottomRight) === name
-                              return (
-                                <button
-                                  type="button"
-                                  key={name}
-                                  aria-pressed={selected}
-                                  disabled={disabled}
-                                  title={disabled ? reason : undefined}
-                                  onClick={() => {
-                                    if (settingsPage === 'main') {
-                                      if (name === 'map') setMainMap(true)
-                                      else showCamera(name)
-                                    } else (settingsPage === 'left' ? setBottomLeft : setBottomRight)(name)
-                                    setSettingsPage('menu')
-                                  }}
-                                >
-                                  <span>{label}</span>
-                                  {selected ? <Check size={18} /> : null}
-                                </button>
-                              )
-                            })
-                          ) : (
-                            <>
-                              <div className="route-speed-value">{rate.toFixed(2)}x</div>
-                              <input aria-label="Playback speed" type="range" min="0.25" max="3" step="0.25" value={rate} onChange={(event) => changeRate(Number(event.target.value))} />
-                              <div className="route-speed-presets">
-                                {[0.5, 1, 1.25, 1.5, 2, 3].map((value) => (
-                                  <button type="button" key={value} aria-pressed={rate === value} onClick={() => changeRate(value)}>
-                                    {value}x
-                                  </button>
-                                ))}
-                              </div>
-                            </>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  ) : null}
                 </div>
                 <div
                   className="route-video-controls"
@@ -861,6 +750,118 @@ export function RoutePlayer({ routeId, children, cabana, onDbc, storage, loadLog
                     onSeek={seek}
                   />
                 </div>
+                {settingsOpen ? (
+                  <div
+                    className="route-settings-menu"
+                    ref={settingsMenu}
+                    role="group"
+                    aria-label="Playback settings"
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') setSettingsOpen(false)
+                    }}
+                  >
+                    {settingsPage === 'menu' ? (
+                      <>
+                        {(
+                          [
+                            ['main', 'Main', mainMap ? 'Map' : mainCamera.label],
+                            ['left', 'Bottom left', slotLabel(bottomLeft)],
+                            ['right', 'Bottom right', slotLabel(bottomRight)],
+                          ] as const
+                        ).map(([page, label, value]) => (
+                          <button type="button" key={page} onClick={() => setSettingsPage(page)}>
+                            <span>{label}</span>
+                            <span className="route-setting-value">
+                              {value}
+                              <ChevronRight size={16} />
+                            </span>
+                          </button>
+                        ))}
+                        <button type="button" onClick={() => setSettingsPage('speed')}>
+                          <span>Playback speed</span>
+                          <span className="route-setting-value">
+                            {rate}x<ChevronRight size={16} />
+                          </span>
+                        </button>
+                        <button type="button" role="switch" aria-checked={loop} onClick={() => setLoop(!loop)}>
+                          <span>Loop</span>
+                          <span className="route-setting-switch" />
+                        </button>
+                        <button type="button" aria-label="Driving overlays" disabled={!loadLog} onClick={() => setSettingsPage('overlays')}>
+                          <span>Overlays</span>
+                          <span className="route-setting-value">
+                            {overlayOptions.find(([value]) => value === overlayLog)?.[1]}
+                            <ChevronRight size={16} />
+                          </span>
+                        </button>
+                        {decoder?.mode === 'software' ? (
+                          <p className="route-setting-note" role="status">
+                            Software decoding: this browser cannot play HEVC video, so the app converts it. Playback uses more CPU.
+                          </p>
+                        ) : null}
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" className="route-settings-back" onClick={() => setSettingsPage('menu')}>
+                          <ChevronLeft size={18} />
+                          {settingsPage === 'main' ? 'Main' : settingsPage === 'left' ? 'Bottom left' : settingsPage === 'right' ? 'Bottom right' : settingsPage === 'overlays' ? 'Overlays' : 'Playback speed'}
+                        </button>
+                        {settingsPage === 'overlays' ? (
+                          overlayOptions.map(([value, label]) => (
+                            <button
+                              type="button"
+                              key={value}
+                              aria-pressed={overlayLog === value}
+                              title={value === 'rlog' && !hasRlogs ? 'No rlog is uploaded. Uses the qlog.' : value === 'rlog' ? 'Segments without an rlog use the qlog.' : undefined}
+                              onClick={() => {
+                                setOverlayLog(value)
+                                setSettingsPage('menu')
+                              }}
+                            >
+                              <span>{label}</span>
+                              {overlayLog === value ? <Check size={18} /> : null}
+                            </button>
+                          ))
+                        ) : settingsPage !== 'speed' ? (
+                          (settingsPage === 'main' ? mainOptions : cornerOptions).map(({ name, label, disabled, reason }) => {
+                            const selected = (settingsPage === 'main' ? (mainMap ? 'map' : cameraName) : settingsPage === 'left' ? bottomLeft : bottomRight) === name
+                            return (
+                              <button
+                                type="button"
+                                key={name}
+                                aria-pressed={selected}
+                                disabled={disabled}
+                                title={disabled ? reason : undefined}
+                                onClick={() => {
+                                  if (settingsPage === 'main') {
+                                    if (name === 'map') setMainMap(true)
+                                    else showCamera(name)
+                                  } else (settingsPage === 'left' ? setBottomLeft : setBottomRight)(name)
+                                  setSettingsPage('menu')
+                                }}
+                              >
+                                <span>{label}</span>
+                                {selected ? <Check size={18} /> : null}
+                              </button>
+                            )
+                          })
+                        ) : (
+                          <>
+                            <div className="route-speed-value">{rate.toFixed(2)}x</div>
+                            <input aria-label="Playback speed" type="range" min="0.25" max="3" step="0.25" value={rate} onChange={(event) => changeRate(Number(event.target.value))} />
+                            <div className="route-speed-presets">
+                              {[0.5, 1, 1.25, 1.5, 2, 3].map((value) => (
+                                <button type="button" key={value} aria-pressed={rate === value} onClick={() => changeRate(value)}>
+                                  {value}x
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : null}
               </>
             ) : (
               <div className="route-video-frame route-video-placeholder" style={{ aspectRatio: '16/9' }} role="status">

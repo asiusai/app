@@ -254,7 +254,12 @@ class CarLiveVideo(private val context: Context, private val session: DeviceSess
     fun selectCamera(index: Int) {
         if (index == camera || index !in CAMERAS.indices) return
         camera = index; state = null; switchedAt = SystemClock.elapsedRealtime()
-        sendCamera()
+        if (resources?.channel?.state() == DataChannel.State.OPEN) {
+            (sink as? CarVideoRenderer)?.clearFrame()
+            sendCamera()
+        } else if (!closed) {
+            restart()
+        }
         onChange()
     }
 

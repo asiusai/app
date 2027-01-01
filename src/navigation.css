@@ -449,8 +449,10 @@
 }
 .navigation-trip-facts {
   display: flex;
+  flex: 1;
   gap: 18px;
   min-width: 0;
+  overflow: hidden;
 }
 .navigation-trip-facts > div {
   display: grid;
@@ -590,6 +592,20 @@
   min-height: auto;
   margin: 0;
   padding: 0;
+}
+.device-sidebar .navigation-trip-summary {
+  gap: 8px;
+  padding: 10px 10px 10px 12px;
+}
+.device-sidebar .navigation-trip-facts {
+  gap: 10px;
+}
+.device-sidebar .navigation-trip-facts strong {
+  font-size: 18px;
+}
+.device-sidebar .navigation-trip-actions > button {
+  width: 36px;
+  height: 36px;
 }
 
 /* Phone landscape keeps the sheet beside the top view. */
