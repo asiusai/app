@@ -60,6 +60,8 @@ class DeviceSession private constructor(private val context: Context) {
     private var bleState = transport("bluetooth")
     private var ble: BleLink? = null
     private var bleBusy = false
+    private var blePairing = false
+    private var bleGeneration = 0
     private var bleAuthorized = false
     private var bleRetry: Job? = null
     private var bleRetryDelay = 500L
@@ -199,7 +201,7 @@ class DeviceSession private constructor(private val context: Context) {
         if (!relayReady && peers.has(selected) && !isStoragePeer(selected) && relay?.connected(selected) == true) {
             relayReady = true; relayConnectedAt = SystemClock.elapsedRealtime(); state("web", connected = true)
         }
-        if (pairing && !bleBusy) closeBluetooth()
+        if (pairing && (!bleBusy || !blePairing)) closeBluetooth()
         // Page switches reconfigure often. Write the encrypted store only when saved state changed.
         if (selected != previousSelected || relayChanged || devices.toString() != previousDevices) persist()
         tick()
@@ -352,8 +354,13 @@ class DeviceSession private constructor(private val context: Context) {
     suspend fun connectBluetooth(address: String, expected: String?, pair: Boolean): JSONObject {
         check(phoneSessionOpen || carActive) { "Open Asius to connect" }
         if (!pair && !expected.isNullOrEmpty()) check(!isStoragePeer(expected)) { "This app can view recordings only for this device" }
-        check(!bleBusy) { "Bluetooth is already connecting" }
-        bleBusy = true; bluetoothAttempts++; closeBluetooth()
+        if (bleBusy) {
+            check(pair && !blePairing) { "Bluetooth is already connecting" }
+            closeBluetooth()
+        }
+        closeBluetooth()
+        val revision = bleGeneration
+        bleBusy = true; blePairing = pair; bluetoothAttempts++
         val startedAt = SystemClock.elapsedRealtime()
         Log.d("AsiusBluetooth", "Connection attempt $bluetoothAttempts")
         state("bluetooth", connecting = true, peer = expected ?: "")
@@ -409,9 +416,11 @@ class DeviceSession private constructor(private val context: Context) {
         } catch (error: Exception) {
             Log.w("AsiusBluetooth", "Connection failed after ${SystemClock.elapsedRealtime() - startedAt} ms: ${error.javaClass.simpleName}")
             link.close(); if (ble === link) { ble = null; bleAuthorized = false }
-            if (phoneSessionOpen || carActive) state("bluetooth", peer = expected ?: link.peer, error = error.message ?: "Bluetooth connection failed")
+            if (revision == bleGeneration && (phoneSessionOpen || carActive)) state("bluetooth", peer = expected ?: link.peer, error = error.message ?: "Bluetooth connection failed")
             throw error
-        } finally { bleBusy = false; if (!pair) retryBluetooth() }
+        } finally {
+            if (revision == bleGeneration) { bleBusy = false; blePairing = false; if (!pair) retryBluetooth() }
+        }
     }
     private suspend fun receive(body: JSONObject, kind: String) {
         if (kind == "bluetooth" && body.optString("type") == "peer" && body.optString("to") != publicKey) return
@@ -599,6 +608,7 @@ class DeviceSession private constructor(private val context: Context) {
         state("web")
     }
     private fun closeBluetooth() {
+        bleGeneration++; bleBusy = false; blePairing = false
         bleRetry?.cancel(); bleRetry = null
         blePingId = ""; val link = ble; ble = null; bleAuthorized = false; link?.close(); rejectPending("bluetooth"); state("bluetooth", peer = link?.peer ?: selected)
     }

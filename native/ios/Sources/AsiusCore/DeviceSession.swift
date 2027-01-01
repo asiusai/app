@@ -34,6 +34,7 @@ import Foundation
     private var bleState = transport("bluetooth")
     private var bleAuthorized = false
     private var bleBusy = false
+    private var blePairing = false
     private var generation = 0
     private var bleGeneration = 0
     private var lastBleReceive = 0.0
@@ -168,7 +169,7 @@ import Foundation
         if !relayReady && peers[selected] != nil && !isStoragePeer(selected) && relay?.connected(selected) == true {
             relayReady = true; relayConnectedAt = Self.uptime; state("web", connected: true)
         }
-        if pairing && !bleBusy { closeBluetooth() }
+        if pairing && (!bleBusy || !blePairing) { closeBluetooth() }
         // Page switches reconfigure often. Write the Keychain only when saved state changed.
         if selected != previousSelected || devices != previousDevices || relayChanged { try persist() }
         tick(); emit("snapshot", snapshot())
@@ -272,13 +273,16 @@ import Foundation
         if self.opening === opening { self.opening = nil }
     }
     public func connectBluetooth(deviceId: String, expectedPeer: String?, pair: Bool) async throws -> SessionObject {
-        try require(!bleBusy, "Bluetooth is already connecting")
+        if bleBusy {
+            try require(pair && !blePairing, "Bluetooth is already connecting")
+            closeBluetooth()
+        }
         try require(identity != nil, "App identity is not loaded")
         if !pair, let expectedPeer { try require(!isStoragePeer(expectedPeer), "This app can view recordings only for this device") }
-        closeBluetooth(); bleBusy = true; bluetoothAttempts += 1
+        closeBluetooth(); bleBusy = true; blePairing = pair; bluetoothAttempts += 1
         let revision = bleGeneration
         state("bluetooth", connecting: true, peer: expectedPeer ?? "")
-        defer { if revision == bleGeneration { bleBusy = false } }
+        defer { if revision == bleGeneration { bleBusy = false; blePairing = false } }
         do {
             try await ble.open(deviceId: deviceId, expectedPeer: expectedPeer, pairing: pair, knownPeers: Set(peers.keys))
             try require(revision == bleGeneration && ble.connected, "Bluetooth connection was replaced")
@@ -302,7 +306,7 @@ import Foundation
             state("bluetooth", connected: true, peer: peer); syncClock(peer)
             return ["publicKey": peer, "deviceId": deviceId]
         } catch {
-            if revision == bleGeneration { bleBusy = false; closeBluetooth(); state("bluetooth", peer: expectedPeer ?? selected, error: error.localizedDescription) }
+            if revision == bleGeneration { bleBusy = false; blePairing = false; closeBluetooth(); state("bluetooth", peer: expectedPeer ?? selected, error: error.localizedDescription) }
             throw error
         }
     }
@@ -498,7 +502,7 @@ import Foundation
         rejectPending("web"); state("web")
     }
     private func closeBluetooth() {
-        bleGeneration += 1; bleBusy = false; bleAuthorized = false; pingId = ""
+        bleGeneration += 1; bleBusy = false; blePairing = false; bleAuthorized = false; pingId = ""
         ble.close(); rejectPending("bluetooth"); state("bluetooth", peer: selected)
     }
     public func close(kind: String? = nil) {

@@ -18,8 +18,12 @@ import XCTest
     var incomingPeer = ""
     var answer = true
     var pairingEnabled = true
+    var blockNonPairingOpen: AsyncReply<Void>? = nil
     func open(deviceId: String, expectedPeer: String?, pairing: Bool, knownPeers: Set<String>) async throws {
         if pairing && !pairingEnabled { throw SessionError("Pairing mode is off") }
+        if !pairing, let blocker = blockNonPairingOpen {
+            try await blocker.wait(seconds: 5, message: "Background reconnect timed out")
+        }
         connected = true
     }
     func send(_ text: String) async throws {
@@ -42,7 +46,10 @@ import XCTest
     func deliver(_ body: SessionObject) throws {
         onMessage?(try json(["type": "peer", "to": incomingPeer, "from": peer, "payload": json(secure.encrypt(incomingPeer, text: json(body)))]))
     }
-    func close() { connected = false; secure.clear() }
+    func close() {
+        connected = false; secure.clear()
+        blockNonPairingOpen?.fail(SessionError("Bluetooth disconnected")); blockNonPairingOpen = nil
+    }
 }
 @MainActor private final class TestRelay: RelayConnection {
     var onMessage: ((SessionObject) -> Void)?
@@ -231,5 +238,28 @@ final class SessionTests: XCTestCase {
         session.setActive(false)
         XCTAssertFalse(relay.isConnected)
         session.close()
+    }
+    @MainActor func testExplicitPairingCancelsBackgroundBluetoothReconnect() async throws {
+        let store = MemoryStore(); let device = DeviceLink()
+        let offlinePeer = try SessionCrypto().publicKey
+        store.state = [
+            "privateKey": try SessionCrypto().privateKey,
+            "peers": [offlinePeer: ["publicKey": offlinePeer, "label": "Office"]],
+            "bluetoothDevices": [offlinePeer: "offline-peripheral"],
+            "selected": offlinePeer,
+        ]
+        let session = DeviceSession(store: store, bluetooth: device, automatic: false)
+        defer { session.close() }
+        _ = try session.initialize()
+        device.blockNonPairingOpen = AsyncReply<Void>()
+        let bgReconnect = Task { try await session.connectBluetooth(deviceId: "offline-peripheral", expectedPeer: offlinePeer, pair: false) }
+        try await Task.sleep(nanoseconds: 20_000_000)
+
+        // Entering pairing mode and pairing a new device must preempt the stuck background reconnect.
+        try session.configure(["peer": offlinePeer, "pairing": true])
+        let paired = try await session.connectBluetooth(deviceId: "bench-peripheral", expectedPeer: nil, pair: true)
+        XCTAssertEqual(paired["publicKey"] as? String, device.peer)
+        XCTAssertEqual(session.selectedPeer, device.peer)
+        do { _ = try await bgReconnect.value; XCTFail("Expected background reconnect to be cancelled") } catch {}
     }
 }
